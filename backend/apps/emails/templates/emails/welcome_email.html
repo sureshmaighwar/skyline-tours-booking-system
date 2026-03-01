@@ -1,0 +1,9 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Welcome - {{ hotel_name }}{% endblock %}
+{% block content %}
+<h1>Welcome, {{ user_name }}!</h1>
+<p>Thank you for registering with {{ hotel_name }}. We're excited to have you.</p>
+<p>You can now book rooms, manage your reservations, and enjoy a seamless stay with us.</p>
+<p>If you have any questions, reply to this email or contact us at {{ hotel_contact }}.</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}

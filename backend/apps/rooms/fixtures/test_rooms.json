@@ -1,0 +1,44 @@
+[
+  {
+    "model": "rooms.roomtype",
+    "pk": 1,
+    "fields": {
+      "code": "single",
+      "name": "Single",
+      "description": "Single bed room",
+      "created_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "rooms.roomtype",
+    "pk": 2,
+    "fields": {
+      "code": "double",
+      "name": "Double",
+      "description": "Double bed room",
+      "created_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "rooms.room",
+    "pk": 1,
+    "fields": {
+      "uuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "room_number": "101",
+      "room_type": 1,
+      "bed_type": "Queen",
+      "room_size_sqft": 250,
+      "price_per_night": "99.00",
+      "description": "Cozy single",
+      "images": [],
+      "status": "available",
+      "floor_number": 1,
+      "max_occupancy": 2,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z",
+      "name": "Room 101",
+      "capacity": 2,
+      "is_available": true
+    }
+  }
+]

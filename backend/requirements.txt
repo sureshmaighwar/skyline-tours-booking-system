@@ -1,0 +1,42 @@
+# Skyline Tours Room Booking - Backend dependencies
+# Django 5.x
+Django>=5.0,<6
+djangorestframework>=3.14,<4
+djangorestframework-simplejwt>=5.3,<6
+django-filter>=23.5,<24
+django-cors-headers>=4.3,<5
+# Database
+psycopg[binary]>=3.1,<4
+# Async & Channels
+channels>=4.0,<5
+channels-redis>=4.2,<5
+daphne>=4.0,<5
+# Celery & Redis
+celery>=5.3,<6
+redis>=5.0,<6
+django-celery-beat>=2.5,<3
+django-celery-results>=2.5,<3
+django-redis>=5.4,<6
+# ASGI
+asgiref>=3.7,<4
+# Utils
+python-dotenv>=1.0,<2
+# OAuth (Google id_token verification)
+google-auth>=2.27,<3
+# django-allauth for OAuth (web flows; API uses token-based /api/auth/google and /api/auth/facebook)
+django-allauth>=0.63.0,<0.64
+requests>=2.31,<3
+# Door locks: encryption, MQTT
+cryptography>=42.0,<43
+paho-mqtt>=2.0,<3
+# Admin reports export
+openpyxl>=3.1,<4
+reportlab>=4.0,<5
+# Email (SendGrid)
+sendgrid>=6.11,<7
+
+# Testing
+pytest-django>=4.5,<5
+pytest-cov>=4.1,<5
+pytest-asyncio>=0.23,<1
+factory-boy>=3.3,<4

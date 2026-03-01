@@ -1,0 +1,20 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Payment Receipt - {{ booking_reference }}{% endblock %}
+{% block content %}
+<h1>Payment Received</h1>
+<p>Hi {{ user_name }},</p>
+<p>We have received your payment. Your booking is confirmed.</p>
+<div class="highlight">
+  <strong>Reference:</strong> {{ booking_reference }}
+</div>
+<table class="info">
+  <tr><td>Room</td><td>{{ room_number }}</td></tr>
+  <tr><td>Check-in</td><td>{{ check_in_date }}</td></tr>
+  <tr><td>Check-out</td><td>{{ check_out_date }}</td></tr>
+  <tr><td>Amount paid</td><td>${{ total_price }}</td></tr>
+  <tr><td>Transaction</td><td>{{ transaction_id }}</td></tr>
+  <tr><td>Payment method</td><td>{{ payment_method }}</td></tr>
+</table>
+<p>We look forward to seeing you!</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}

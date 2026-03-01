@@ -1,0 +1,23 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Booking Cancelled - {{ booking_reference }}{% endblock %}
+{% block content %}
+<h1>Booking Cancelled</h1>
+<p>Hi {{ user_name }},</p>
+<p>Your booking has been cancelled as requested.</p>
+<div class="highlight">
+  <strong>Reference:</strong> {{ booking_reference }}
+</div>
+<table class="info">
+  <tr><td>Room</td><td>{{ room_number }}</td></tr>
+  <tr><td>Check-in</td><td>{{ check_in_date }}</td></tr>
+  <tr><td>Check-out</td><td>{{ check_out_date }}</td></tr>
+  {% if refund_amount %}
+  <tr><td>Refund amount</td><td>${{ refund_amount }}</td></tr>
+  {% endif %}
+</table>
+{% if refund_amount %}
+<p>Refunds are processed within 5–10 business days to your original payment method.</p>
+{% endif %}
+<p>We hope to see you again in the future.</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}

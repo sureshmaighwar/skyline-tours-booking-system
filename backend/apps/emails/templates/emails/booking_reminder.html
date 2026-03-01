@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Reminder: Check-in tomorrow - {{ booking_reference }}{% endblock %}
+{% block content %}
+<h1>Check-in Tomorrow</h1>
+<p>Hi {{ user_name }},</p>
+<p>This is a friendly reminder that your check-in is tomorrow.</p>
+<div class="highlight">
+  <strong>Reference:</strong> {{ booking_reference }}
+</div>
+<table class="info">
+  <tr><td>Room</td><td>{{ room_number }}</td></tr>
+  <tr><td>Check-in</td><td>{{ check_in_date }}</td></tr>
+  <tr><td>Check-out</td><td>{{ check_out_date }}</td></tr>
+</table>
+<p>See you soon at {{ hotel_name }}!</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}

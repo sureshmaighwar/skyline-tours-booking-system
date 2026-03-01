@@ -1,0 +1,12 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Thank you for staying with us - {{ hotel_name }}{% endblock %}
+{% block content %}
+<h1>Thank You!</h1>
+<p>Hi {{ user_name }},</p>
+<p>We hope you enjoyed your stay at {{ hotel_name }}. Thank you for choosing us.</p>
+<p>We'd love to hear about your experience. Your feedback helps us improve.</p>
+<p><a href="{{ review_url }}?ref={{ booking_reference }}" class="btn">Leave a review</a></p>
+<p>Reference: {{ booking_reference }} | Room: {{ room_number }} | Check-out: {{ check_out_date }}</p>
+<p>We hope to see you again soon.</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}
