@@ -1,0 +1,262 @@
+<p align="center">
+  <img src="https://img.shields.io/badge/Skyline%20Tours-Room%20Booking-0ea5e9?style=for-the-badge&labelColor=0c4a6e" alt="Skyline Tours" />
+</p>
+
+<h1 align="center">🏨 Skyline Tours Room Booking System</h1>
+
+<p align="center">
+  <strong>Modern room reservation platform</strong> — Django REST API + React Native (Expo) mobile app
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-2.2-8b5cf6?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Django-5.x-092e20?style=flat-square&logo=django" alt="Django" />
+  <img src="https://img.shields.io/badge/React%20Native-Expo-000020?style=flat-square&logo=expo" alt="Expo" />
+  <img src="https://img.shields.io/badge/PostgreSQL-14+-336791?style=flat-square&logo=postgresql" alt="PostgreSQL" />
+  <img src="https://img.shields.io/badge/Redis-7+-dc382d?style=flat-square&logo=redis" alt="Redis" />
+  <img src="https://img.shields.io/badge/license-Proprietary-64748b?style=flat-square" alt="License" />
+</p>
+
+<p align="center">
+  <sub>Backend API (unchanged) · Mobile-first client · Auth, rooms, bookings, payments, smart locks</sub>
+</p>
+
+---
+
+## 📑 Table of contents
+
+| | |
+|---|---|
+| [📱 Mobile app](#-mobile-app) | [📚 Documentation](#-documentation) |
+| [🏃 Quick start](#-quick-start) | [🗂️ Project structure](#️-project-structure) |
+| [🛠️ Tech stack](#️-tech-stack) | [⚙️ Environment](#️-environment) |
+| [🔀 Push to GitHub](docs/GIT_PUSH_GUIDE.md) | Branch strategy, commits, script |
+
+---
+
+## ✨ What’s inside
+
+> **One backend, one mobile app.**  
+> The **Django REST API** powers auth, rooms, bookings, door locks, and payments. The **React Native + Expo** app is the primary client — iOS, Android, and web from a single codebase.
+
+| | Feature |
+|---|--------|
+| 🔐 | **Auth** — JWT, email verification, password reset |
+| 🛏️ | **Rooms** — Catalog, availability, amenities |
+| 📅 | **Bookings** — Reservations, holds, reviews |
+| 🔒 | **Smart locks** — Unlock, access logs, card management |
+| 💳 | **Payments** — Gateway integration, webhooks, refunds |
+| 🔧 | **Maintenance** — Room schedules (cleaning, repair, inspection) |
+
+---
+
+## 📱 Mobile app
+
+The **mobile app** is the main user-facing client. It uses the Django API for auth, rooms, bookings, and payments.
+
+| Topic | Link |
+|-------|------|
+| 📲 **Mobile setup & run** | [mobile/README.md](mobile/README.md) |
+| ⚡ **Quick start (5 min)** | [mobile/QUICK_START.md](mobile/QUICK_START.md) |
+| 🏗️ **Mobile architecture** | [docs/MOBILE_ARCHITECTURE.md](docs/MOBILE_ARCHITECTURE.md) |
+| 📦 **Shared code** | [shared/README.md](shared/README.md) · [docs/CODE_SHARING_GUIDE.md](docs/CODE_SHARING_GUIDE.md) |
+
+**Run locally:**
+
+```bash
+cd skyline_booking/mobile
+npm install
+npx expo start          # Dev server
+npm run ios             # iOS simulator
+npm run android         # Android emulator
+npm run web             # Web (Expo)
+```
+
+**Build (EAS):** See [mobile/README.md#build](mobile/README.md#build) for `eas build` profiles.
+
+---
+
+## 📚 Documentation
+
+| Document | Description |
+|----------|-------------|
+| [📋 DOCUMENTATION_MAP](docs/DOCUMENTATION_MAP.md) | **Start here** — where to find each doc |
+| [📂 FILE_STRUCTURE](docs/FILE_STRUCTURE.md) | File tree and URL mount points |
+| [📖 PROJECT_OVERVIEW](docs/PROJECT_OVERVIEW.md) | Module-by-module analysis |
+| [🏛️ ARCHITECTURE](docs/ARCHITECTURE.md) | System design, data flow, app roles |
+| [🔌 API_REFERENCE](docs/API_REFERENCE.md) | REST endpoints (auth, rooms, bookings, locks, payments, maintenance) |
+| [📥 INSTALLATION_GUIDE](docs/INSTALLATION_GUIDE.md) | Step-by-step setup (Python, Postgres, Redis, Node, Docker) |
+| [🗄️ DATABASE_SETUP](docs/DATABASE_SETUP.md) | Database creation and Django migrations |
+| [🖥️ Backend README](backend/README.md) | Django apps, commands, environment |
+| [🧪 Backend API testing](backend/docs/API_TESTING_THUNDER_CLIENT.md) | Thunder Client (URLs, body, headers) |
+| [📱 Mobile README](mobile/README.md) | React Native + Expo, EAS build, troubleshooting |
+| [🏗️ Mobile architecture](docs/MOBILE_ARCHITECTURE.md) | Navigation, state, API, offline, security |
+| [📦 Code sharing](docs/CODE_SHARING_GUIDE.md) | Shared vs platform-specific |
+| [🔄 Migration guide](docs/MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
+
+---
+
+## 🏃 Quick start
+
+### 1️⃣ Backend
+
+```bash
+cd skyline_booking/backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp ../.env.example ../.env
+# Edit ../.env with your DB and Redis settings
+python manage.py migrate
+python manage.py runserver
+```
+
+| | URL |
+|---|-----|
+| 🌐 **API** | http://localhost:8000 |
+| 👤 **Admin** | http://localhost:8000/admin |
+
+### 2️⃣ Mobile app
+
+```bash
+cd skyline_booking/mobile
+cp .env.example .env
+# Edit .env: EXPO_PUBLIC_API_URL=http://localhost:8000/api, EXPO_PUBLIC_WS_URL=ws://localhost:8000/ws
+npm install
+npx expo start
+```
+
+Run on iOS simulator, Android emulator, or device via Expo Go.  
+→ **Full setup:** [mobile/README.md](mobile/README.md) · **5-minute:** [mobile/QUICK_START.md](mobile/QUICK_START.md)
+
+### 3️⃣ Docker (optional)
+
+From project root:
+
+```bash
+cp .env.example .env
+docker compose up -d
+```
+
+| Service | Endpoint |
+|---------|----------|
+| Backend | http://localhost:8000 |
+| PostgreSQL | localhost:5432 |
+| Redis | localhost:6379 |
+
+---
+
+## 🗂️ Project structure
+
+```
+skyline_booking/
+├── backend/                 # Django 5.x API
+│   ├── config/              # Settings, URLs, ASGI/WSGI, Celery
+│   ├── apps/
+│   │   ├── accounts/        # Auth & users
+│   │   ├── rooms/           # Room catalog & availability
+│   │   ├── bookings/        # Reservations, holds, reviews
+│   │   ├── door_locks/      # Smart lock integration
+│   │   ├── payments/        # Payments & gateway
+│   │   └── maintenance/     # Room maintenance schedules
+│   ├── manage.py
+│   └── requirements.txt
+├── mobile/                   # React Native + Expo app
+│   ├── app/                  # Expo Router (file-based routing)
+│   │   ├── _layout.tsx      # Root layout, providers
+│   │   ├── index.tsx
+│   │   ├── (auth)/          # login, register, forgot-password
+│   │   ├── (tabs)/          # Home, Rooms, Bookings, Profile
+│   │   ├── (rooms)/         # list, [id]
+│   │   ├── (booking)/       # checkout, confirmation
+│   │   └── (account)/       # profile, bookings
+│   ├── src/                  # components, navigation, hooks, store
+│   ├── assets/
+│   ├── app.json              # Expo config (scheme, plugins)
+│   ├── eas.json              # EAS Build (dev, preview, production)
+│   └── ...
+├── shared/                   # Shared code (types, services, store, validators)
+│   ├── types/
+│   ├── services/
+│   ├── store/
+│   ├── utils/
+│   ├── validators/
+│   └── constants/
+├── docs/                     # Central documentation
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+---
+
+## 🛠️ Tech stack
+
+<table>
+<tr>
+<td width="50%">
+
+**Backend**
+
+- **Django 5.x** — Web framework  
+- **Django REST Framework** — REST API  
+- **Django Channels** — WebSockets (ASGI)  
+- **Celery** — Task queue (Redis broker)  
+- **PostgreSQL** — Database  
+- **Redis** — Cache, Celery broker, Channel layer  
+- **CORS** — Allowed origins from `.env`  
+- **JWT** — `djangorestframework-simplejwt`  
+
+</td>
+<td width="50%">
+
+**Mobile**
+
+- **React Native** — Mobile UI  
+- **Expo** — Build tooling, OTA, native modules  
+- **Expo Router** — File-based routing  
+- **TypeScript** — Typing  
+- **React Navigation** — Stack & bottom tabs  
+- **React Native Paper** — UI components  
+- **NativeWind** — Tailwind for RN  
+- **Zustand** — State · **Axios** — API · **Zod** — Validation  
+- **Expo Secure Store** — Token storage  
+- **Expo Notifications** — Push notifications  
+
+</td>
+</tr>
+</table>
+
+---
+
+## 📋 Prerequisites
+
+| | Requirement |
+|---|--------------|
+| 🐍 | Python 3.11+ |
+| 📦 | Node.js 18+ |
+| 🐘 | PostgreSQL 14+ |
+| 🔴 | Redis 7+ |
+| 📱 | Expo CLI (optional: `npx expo`) |
+
+---
+
+## ⚙️ Environment
+
+Copy **`.env.example`** → **`.env`** in project root (backend). Copy **`mobile/.env.example`** → **`mobile/.env`** for the app.
+
+| Layer | Key variables |
+|-------|----------------|
+| **Backend** | `DJANGO_SECRET_KEY`, `POSTGRES_*`, `REDIS_URL`, `CELERY_*`, `CORS_ALLOWED_ORIGINS` |
+| **Mobile** | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_SCHEME` · optional: `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_FIREBASE_API_KEY` |
+
+---
+
+<p align="center">
+  <strong>Proprietary</strong> — Skyline Tours
+</p>
+
+<p align="center">
+  <sub>Room Booking System v2.2</sub>
+</p>

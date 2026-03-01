@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+*.so
+*.egg
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Environment
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+.idea/
+.vscode/
+*.sublime-*
+
+# Backend
+*.sqlite3
+*.db
+media/
+staticfiles/
+*.pot
+*.mo
+
+# Mobile (Expo / React Native)
+.expo/
+dist/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+.expo-shared/
+
+# Shared package build
+shared/dist/
+shared/*.tsbuildinfo
+
+# EAS
+.easignore
+
+# Testing / coverage
+.coverage
+htmlcov/
+.pytest_cache/
+*.cover
+
+# Misc
+*.bak
+*.tmp
