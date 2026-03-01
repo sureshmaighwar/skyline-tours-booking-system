@@ -1,0 +1,93 @@
+# Documentation Map — Skyline Tours Room Booking
+
+Single reference for **where each piece of documentation lives**. All paths are relative to **`skyline_booking/`** (project root).
+
+---
+
+## 1. Project root (`skyline_booking/`)
+
+| File | Purpose |
+|------|---------|
+| **README.md** | Project overview, version, stack, quick start (backend + mobile), tech summary, env, links to docs |
+| **.env.example** | Template for `.env` (Django, Postgres, Redis, CORS, optional USE_LOCAL_CACHE, etc.) |
+
+---
+
+## 2. Central docs (`docs/`)
+
+| File | Purpose |
+|------|---------|
+| **docs/README.md** | Index of all documentation (this folder, backend, mobile, shared) |
+| **docs/DOCUMENTATION_MAP.md** | This file — where to find each doc |
+| **docs/PROJECT_OVERVIEW.md** | Module-by-module analysis: backend config & apps, mobile, shared, data flow |
+| **docs/FILE_STRUCTURE.md** | Full file tree and URL mount points |
+| **docs/ARCHITECTURE.md** | System design, backend apps, data flow, tech stack |
+| **docs/API_REFERENCE.md** | REST API endpoints (auth, rooms, bookings, locks, payments, maintenance, admin) |
+| **docs/INSTALLATION_GUIDE.md** | Step-by-step installation (Python, Postgres, Redis, Node, venv, migrate, .env, servers, Celery, Docker) |
+| **docs/DATABASE_SETUP.md** | Database creation, credentials, Django migrations, table list |
+| **docs/MOBILE_ARCHITECTURE.md** | Mobile app: navigation, state, API, offline strategy, security |
+| **docs/MOBILE_MIGRATION_GUIDE.md** | Why React Native, what changed, what stayed same |
+| **docs/CODE_SHARING_GUIDE.md** | What lives in shared vs platform-specific; imports; testing |
+| **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
+| **docs/GIT_PUSH_GUIDE.md** | Push to GitHub: branch strategy (main, backend, frontend, shared, docs), meaningful commits, script |
+
+---
+
+## 3. Backend
+
+| File | Purpose |
+|------|---------|
+| **backend/README.md** | Django apps list, commands (migrate, runserver, celery, create_staff_user), env, URL layout |
+| **backend/apps/README.md** | Overview of all apps with links to each app’s README |
+| **backend/apps/accounts/README.md** | User model, auth API, serializers, backends, utils |
+| **backend/apps/rooms/README.md** | RoomType, Amenity, Room, availability, filters, API |
+| **backend/apps/bookings/README.md** | Booking, BookingHold, Review, Celery tasks, API |
+| **backend/apps/door_locks/README.md** | DoorLock, AccessLog, LockService, encryption, API |
+| **backend/apps/payments/README.md** | Payment model, PaymentService, Celery tasks, API, webhook |
+| **backend/apps/maintenance/README.md** | MaintenanceSchedule model, API |
+| **backend/docs/API_TESTING_THUNDER_CLIENT.md** | How to run backend and test all APIs with Thunder Client (full URLs, body, headers) |
+| **backend/docs/REDIS_SETUP_GUIDE.md** | Redis setup on Windows (Docker, WSL, Memurai); USE_LOCAL_CACHE |
+| **backend/docs/STAFF_ACCOUNTS_GUIDE.md** | Creating Super Admin and Staff users (CLI and Django admin) |
+| **backend/docs/TESTING.md** | Backend testing (pytest, coverage) |
+| **backend/docs/SECURITY_CHECKLIST.md** | Pre-production security checklist |
+| **backend/docs/EMAIL_NOTIFICATIONS.md** | Email notification system |
+| **backend/docs/WEBSOCKET_API.md** | WebSocket endpoints and auth |
+
+---
+
+## 4. Mobile
+
+| File | Purpose |
+|------|---------|
+| **mobile/README.md** | React Native + Expo setup, EAS build, simulator/emulator, path aliases, troubleshooting |
+| **mobile/QUICK_START.md** | 5-minute mobile setup |
+
+---
+
+## 5. Shared
+
+| File | Purpose |
+|------|---------|
+| **shared/README.md** | Shared package: types, services, store, utils, validators; how to import; examples |
+
+---
+
+## 6. Optional: editor docs
+
+If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its contents into **skyline_booking/docs/editor/** so all docs live under the project. See **docs/editor/README.md**.
+
+---
+
+## 7. Quick lookup
+
+| Need | Document |
+|------|----------|
+| Run the project | [README.md](../README.md) (Quick start) or [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) |
+| API endpoints | [API_REFERENCE.md](API_REFERENCE.md) · [backend/docs/API_TESTING_THUNDER_CLIENT.md](../backend/docs/API_TESTING_THUNDER_CLIENT.md) |
+| Backend organization | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [backend/README.md](../backend/README.md) |
+| File/folder layout | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) |
+| Shared code usage | [shared/README.md](../shared/README.md) · [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) |
+| Mobile architecture | [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md) |
+| Database and migrations | [DATABASE_SETUP.md](DATABASE_SETUP.md) · [backend/README.md](../backend/README.md) |
+| Redis without Docker | [backend/docs/REDIS_SETUP_GUIDE.md](../backend/docs/REDIS_SETUP_GUIDE.md) |
+| Super Admin / Staff accounts | [backend/docs/STAFF_ACCOUNTS_GUIDE.md](../backend/docs/STAFF_ACCOUNTS_GUIDE.md) |
