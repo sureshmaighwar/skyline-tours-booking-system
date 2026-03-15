@@ -109,6 +109,41 @@ class CustomerRoleUpdateSerializer(serializers.Serializer):
     )
 
 
+class CustomerCreateUpdateSerializer(serializers.Serializer):
+    """POST /customers/ (create) and PUT/PATCH /customers/{id}/ (update)."""
+    email = serializers.EmailField(required=True)
+    first_name = serializers.CharField(required=False, allow_blank=True, default="")
+    last_name = serializers.CharField(required=False, allow_blank=True, default="")
+    phone = serializers.CharField(required=False, allow_blank=True, default="")
+    password = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+
+class EmployeeListSerializer(serializers.Serializer):
+    """Admin employee list."""
+    id = serializers.UUIDField(source="uuid", read_only=True)
+    email = serializers.EmailField(read_only=True)
+    username = serializers.CharField(read_only=True)
+    first_name = serializers.CharField(read_only=True)
+    last_name = serializers.CharField(read_only=True)
+    phone = serializers.CharField(read_only=True)
+    role = serializers.CharField(read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+    date_joined = serializers.DateTimeField(read_only=True)
+
+
+class EmployeeCreateUpdateSerializer(serializers.Serializer):
+    """POST /employees/ (create) and PUT/PATCH /employees/{id}/ (update)."""
+    email = serializers.EmailField(required=True)
+    first_name = serializers.CharField(required=False, allow_blank=True, default="")
+    last_name = serializers.CharField(required=False, allow_blank=True, default="")
+    phone = serializers.CharField(required=False, allow_blank=True, default="")
+    password = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    role = serializers.ChoiceField(
+        choices=["super_admin", "manager", "receptionist", "maintenance"],
+        required=True,
+    )
+
+
 class RevenueReportSerializer(serializers.Serializer):
     """GET /reports/revenue/ - date range, room type filters."""
     start_date = serializers.DateField(required=False)
@@ -135,7 +170,7 @@ class CustomerReportSerializer(serializers.Serializer):
 
 
 class ReportExportSerializer(serializers.Serializer):
-    """POST /reports/export/ - format and report type."""
+    """POST /reports/export/ - format, report type, and optional columns to include."""
     format = serializers.ChoiceField(choices=["csv", "excel", "pdf"], required=True)
     report_type = serializers.ChoiceField(
         choices=["revenue", "occupancy", "customers", "bookings"],
@@ -143,6 +178,11 @@ class ReportExportSerializer(serializers.Serializer):
     )
     start_date = serializers.DateField(required=False)
     end_date = serializers.DateField(required=False)
+    columns = serializers.ListField(
+        child=serializers.CharField(allow_blank=False),
+        required=False,
+        allow_empty=True,
+    )
 
 
 class CustomerListSerializer(serializers.Serializer):
@@ -175,7 +215,23 @@ class CustomerDetailSerializer(serializers.Serializer):
     booking_history = serializers.ListField(required=False)
 
 
+class SystemHealthLogsQuerySerializer(serializers.Serializer):
+    """Query params for GET /system-health/logs/."""
+    severity = serializers.ChoiceField(choices=["critical", "error", "warning", "info"], required=False)
+    module = serializers.CharField(required=False)
+    search = serializers.CharField(required=False)
+    date_from = serializers.DateTimeField(required=False)
+    date_to = serializers.DateTimeField(required=False)
+    page = serializers.IntegerField(required=False, default=1)
+    page_size = serializers.IntegerField(required=False, default=20)
+
+
 class SettingsSerializer(serializers.Serializer):
-    """GET/PUT /settings/ - cancellation policy, email templates."""
+    """GET/PUT /settings/update/ - general, booking, payment, email, security."""
+    property_name = serializers.CharField(required=False, allow_blank=True)
+    address = serializers.CharField(required=False, allow_blank=True)
+    contact_info = serializers.CharField(required=False, allow_blank=True)
     cancellation_policy = serializers.JSONField(required=False)
     email_templates = serializers.JSONField(required=False)
+    payment_notes = serializers.CharField(required=False, allow_blank=True)
+    security_notes = serializers.CharField(required=False, allow_blank=True)

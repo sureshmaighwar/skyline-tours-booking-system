@@ -74,6 +74,8 @@ class Room(models.Model):
     )
     floor_number = models.IntegerField(default=1)
     max_occupancy = models.PositiveIntegerField(default=1)
+    number_of_beds = models.PositiveIntegerField(default=1)
+    number_of_washrooms = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     # Legacy (from initial migration)

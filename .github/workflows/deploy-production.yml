@@ -1,0 +1,33 @@
+# Deploy to production on merge to main
+name: Deploy Production
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to production (SSH)
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          script: |
+            cd ${{ secrets.PROD_APP_DIR }}
+            git fetch origin main && git reset --hard origin/main
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml build web celery celery-beat
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+            docker compose exec -T web python manage.py migrate --noinput
+            docker compose exec -T web python manage.py collectstatic --noinput
+
+      - name: Health check
+        run: |
+          sleep 15
+          curl -sf "${{ secrets.PROD_HEALTH_URL }}/api/health/" || exit 1
+        continue-on-error: true

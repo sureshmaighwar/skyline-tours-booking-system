@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+{% block title %}New contact form – {{ hotel_name }}{% endblock %}
+{% block content %}
+<h1>New contact form submission</h1>
+<table class="info">
+  <tr><td>Name</td><td>{{ name }}</td></tr>
+  <tr><td>Email</td><td>{{ email }}</td></tr>
+  <tr><td>Phone</td><td>{{ phone }}</td></tr>
+  <tr><td>Subject</td><td>{{ subject }}</td></tr>
+</table>
+<div class="highlight">
+  <strong>Message:</strong><br>
+  {{ message }}
+</div>
+<p>Reply to {{ email }} to respond.</p>
+<p>— {{ hotel_name }}</p>
+{% endblock %}

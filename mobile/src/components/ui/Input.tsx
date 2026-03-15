@@ -1,166 +1,108 @@
 /**
- * Text Input with label, error, secure toggle, icon, and keyboard options.
+ * Text input with label, error, secure toggle, optional icons. RTL-aware.
+ * Design system: min height 44px, border radius 8px, padding 12px, focus/error from theme.
  */
 import React, { useState } from "react";
-import {
-  View,
-  TextInput as RNTextInput,
-  Text,
-  StyleSheet,
-  ViewStyle,
-  TouchableOpacity,
-} from "react-native";
-import type { TextInputProps as RNTextInputProps } from "react-native";
-import { colors, spacing, typography, radius } from "./theme";
+import { View, TextInput, Text, Pressable, I18nManager, StyleSheet } from "react-native";
+import { cn } from "./Button";
+import { colors, radius, typography } from "./theme";
 
-export interface InputProps extends Omit<RNTextInputProps, "style"> {
+const inputStyles = StyleSheet.create({
+  wrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.white,
+    paddingHorizontal: 12,
+  },
+  wrapError: { borderColor: colors.error },
+  input: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: typography.base.fontSize,
+    color: colors.gray900,
+  },
+});
+
+export interface InputProps extends Omit<React.ComponentProps<typeof TextInput>, "style"> {
   label?: string;
   error?: string;
-  secureTextEntry?: boolean;
+  containerClassName?: string;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
-  containerStyle?: ViewStyle;
-  inputStyle?: ViewStyle;
+  secureTextEntry?: boolean;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
-  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "visible-password";
+  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "decimal-pad" | "url";
+  accessibilityLabel?: string;
+  accessibilityLabelPasswordVisible?: string;
+  accessibilityLabelPasswordHidden?: string;
+  className?: string;
 }
 
 export function Input({
   label,
   error,
-  secureTextEntry = false,
+  containerClassName,
   leftIcon,
   rightIcon,
-  containerStyle,
-  inputStyle,
-  autoCapitalize = "none",
+  secureTextEntry = false,
+  autoCapitalize,
   keyboardType = "default",
-  ...rest
+  accessibilityLabel,
+  accessibilityLabelPasswordVisible,
+  accessibilityLabelPasswordHidden,
+  className,
+  ...props
 }: InputProps) {
-  const [secure, setSecure] = useState(secureTextEntry);
-  const [isFocused, setIsFocused] = useState(false);
+  const [secure, setSecure] = useState(!!secureTextEntry);
+  const isRTL = I18nManager.isRTL;
 
   return (
-    <View style={[styles.container, containerStyle]}>
+    <View className={cn("mb-4", containerClassName)}>
       {label ? (
-        <Text
-          accessibilityRole="text"
-          style={[styles.label, error ? styles.labelError : null]}
-        >
+        <Text className="text-gray-700 font-medium mb-1.5 text-sm" accessibilityRole="text">
           {label}
         </Text>
       ) : null}
-      <View
-        style={[
-          styles.inputWrap,
-          isFocused && styles.inputFocused,
-          error ? styles.inputError : null,
-        ]}
-      >
-        {leftIcon ? <View style={styles.leftIcon}>{leftIcon}</View> : null}
-        <RNTextInput
-          style={[styles.input, leftIcon ? styles.inputWithLeftIcon : null, inputStyle]}
+      <View style={[inputStyles.wrap, error && inputStyles.wrapError]}>
+        {leftIcon ? <View className={cn("mr-2", isRTL && "ml-2 mr-0")}>{leftIcon}</View> : null}
+        <TextInput
+          style={[inputStyles.input, isRTL && { textAlign: "right" }]}
           placeholderTextColor={colors.gray500}
-          onFocus={(e) => {
-            setIsFocused(true);
-            rest.onFocus?.(e);
-          }}
-          onBlur={(e) => {
-            setIsFocused(false);
-            rest.onBlur?.(e);
-          }}
+          secureTextEntry={secure}
           autoCapitalize={autoCapitalize}
           keyboardType={keyboardType}
-          secureTextEntry={secure}
-          accessibilityLabel={label}
-          accessibilityHint={error}
-          accessibilityState={{ disabled: rest.editable === false }}
-          {...rest}
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityRole="none"
+          accessibilityState={props.editable === false ? { disabled: true } : undefined}
+          {...props}
         />
         {secureTextEntry ? (
-          <TouchableOpacity
+          <Pressable
             onPress={() => setSecure((s) => !s)}
-            style={styles.secureToggle}
+            hitSlop={8}
+            className="p-1"
             accessibilityRole="button"
-            accessibilityLabel={secure ? "Show password" : "Hide password"}
+            accessibilityLabel={
+              secure
+                ? (accessibilityLabelPasswordHidden ?? "Show password")
+                : (accessibilityLabelPasswordVisible ?? "Hide password")
+            }
           >
-            <Text style={styles.secureToggleText}>{secure ? "Show" : "Hide"}</Text>
-          </TouchableOpacity>
+            <Text className="text-base text-gray-500">{secure ? "Show" : "Hide"}</Text>
+          </Pressable>
         ) : rightIcon ? (
-          <View style={styles.rightIcon}>{rightIcon}</View>
+          <View className={cn("ml-2", isRTL && "mr-2 ml-0")}>{rightIcon}</View>
         ) : null}
       </View>
       {error ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={styles.errorText}
-        >
+        <Text className="text-error text-sm mt-1" accessibilityRole="alert">
           {error}
         </Text>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: spacing[4],
-  },
-  label: {
-    ...typography.sm,
-    fontWeight: "500",
-    color: colors.gray700,
-    marginBottom: spacing[1],
-  },
-  labelError: {
-    color: colors.error,
-  },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.gray300,
-    borderRadius: radius.md,
-    backgroundColor: colors.white,
-    minHeight: 48,
-  },
-  inputFocused: {
-    borderColor: colors.primary,
-  },
-  inputError: {
-    borderColor: colors.error,
-  },
-  input: {
-    flex: 1,
-    ...typography.base,
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[4],
-    color: colors.gray900,
-  },
-  inputWithLeftIcon: {
-    paddingLeft: spacing[2],
-  },
-  leftIcon: {
-    paddingLeft: spacing[4],
-  },
-  rightIcon: {
-    paddingRight: spacing[4],
-  },
-  secureToggle: {
-    paddingHorizontal: spacing[4],
-    paddingVertical: spacing[2],
-  },
-  secureToggleText: {
-    ...typography.sm,
-    color: colors.primary,
-    fontWeight: "500",
-  },
-  errorText: {
-    ...typography.xs,
-    color: colors.error,
-    marginTop: spacing[1],
-    marginLeft: spacing[1],
-  },
-});
-
-export default Input;

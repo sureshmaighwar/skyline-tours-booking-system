@@ -1,8 +1,8 @@
 /**
- * BottomNav: tab bar with icons, labels, active state, optional notification badge.
+ * BottomNav: tab bar with icons, labels, active state, optional notification badge. Multi-language labels (pass translated). RTL-aware.
  */
 import React from "react";
-import { View, Text, Pressable, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, Pressable, StyleSheet, ViewStyle, I18nManager } from "react-native";
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface TabItem {
@@ -21,7 +21,7 @@ export interface BottomNavProps {
 
 export function BottomNav({ tabs, activeKey, onTabPress, style }: BottomNavProps) {
   return (
-    <View style={[styles.container, style]} accessibilityRole="tablist">
+    <View style={[styles.container, I18nManager.isRTL && styles.containerRTL, style]} accessibilityRole="tablist">
       {tabs.map((tab) => {
         const isActive = tab.key === activeKey;
         return (
@@ -68,6 +68,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.gray200,
     minHeight: 64,
+  },
+  containerRTL: {
+    flexDirection: "row-reverse",
   },
   tab: {
     flex: 1,

@@ -7,10 +7,15 @@ export interface User {
   uuid: string;
   email: string;
   name?: string;
+  first_name?: string;
+  last_name?: string;
   phone?: string;
   role?: string;
   auth_provider?: string;
   is_verified?: boolean;
+  email_verified?: boolean;
+  phone_verified?: boolean;
+  date_of_birth?: string | null;
   created_at?: string;
 }
 
@@ -29,7 +34,7 @@ export interface Room {
 }
 
 export interface Booking {
-  id: number;
+  id: number | string;
   uuid: string;
   booking_reference: string;
   room: number | Room;

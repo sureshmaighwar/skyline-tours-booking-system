@@ -1,0 +1,2 @@
+# Place SSL certificates here for HTTPS (e.g. Let's Encrypt fullchain.pem, privkey.pem).
+# Do not commit real keys. Add to .gitignore: nginx/ssl/*.pem nginx/ssl/*.key

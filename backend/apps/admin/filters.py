@@ -41,3 +41,28 @@ class AdminCustomerFilter(rf.FilterSet):
     class Meta:
         model = User
         fields = ["role", "is_verified"]
+
+
+class AdminEmployeeFilter(rf.FilterSet):
+    role = rf.ChoiceFilter(choices=[
+        ("super_admin", "Super Admin"),
+        ("manager", "Manager"),
+        ("receptionist", "Receptionist"),
+        ("maintenance", "Maintenance"),
+    ])
+    search = rf.CharFilter(method="filter_search")
+
+    class Meta:
+        model = User
+        fields = ["role"]
+
+    def filter_search(self, qs, name, value):
+        if not value:
+            return qs
+        return qs.filter(
+            Q(email__icontains=value)
+            | Q(username__icontains=value)
+            | Q(first_name__icontains=value)
+            | Q(last_name__icontains=value)
+            | Q(phone__icontains=value)
+        )

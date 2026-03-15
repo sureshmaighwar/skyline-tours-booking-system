@@ -2,12 +2,13 @@
  * BookingCard: reference, room info, dates, status badge, total price, action buttons.
  */
 import React from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet, I18nManager } from "react-native";
 import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { colors, spacing, typography, radius, shadows } from "./theme";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
-import type { Booking, Room } from "@shared/types";
+import type { Booking, Room } from "@/shared";
 
 export interface BookingCardProps {
   booking: Booking;
@@ -17,9 +18,9 @@ export interface BookingCardProps {
   onPrimaryAction?: () => void;
 }
 
-function getRoomDisplay(room: number | Room): string {
-  if (typeof room === "object" && room?.room_number) return `Room ${room.room_number}`;
-  return `Room #${room}`;
+function getRoomDisplay(room: number | Room, roomLabel: string): string {
+  if (typeof room === "object" && room?.room_number) return `${roomLabel} ${room.room_number}`;
+  return `${roomLabel} #${room}`;
 }
 
 export function BookingCard({
@@ -29,7 +30,8 @@ export function BookingCard({
   primaryActionLabel,
   onPrimaryAction,
 }: BookingCardProps) {
-  const roomDisplay = getRoomDisplay(booking.room);
+  const { t } = useTranslation();
+  const roomDisplay = getRoomDisplay(booking.room, t("ui.room"));
   const checkIn = booking.check_in_date ? format(new Date(booking.check_in_date), "MMM d, yyyy") : "—";
   const checkOut = booking.check_out_date ? format(new Date(booking.check_out_date), "MMM d, yyyy") : "—";
   const status = booking.booking_status ?? "confirmed";
@@ -43,8 +45,8 @@ export function BookingCard({
       : "info";
 
   return (
-    <View style={[styles.card, shadows.md]}>
-      <View style={styles.header}>
+    <View style={[styles.card, shadows.md, I18nManager.isRTL && styles.cardRTL]}>
+      <View style={[styles.header, I18nManager.isRTL && styles.headerRTL]}>
         <Text style={styles.ref}>#{booking.booking_reference}</Text>
         <Badge variant={statusVariant} size="sm">
           {status}
@@ -52,23 +54,23 @@ export function BookingCard({
       </View>
       <Text style={styles.room}>{roomDisplay}</Text>
       <View style={styles.dates}>
-        <Text style={styles.dateLabel}>Check-in</Text>
+        <Text style={styles.dateLabel}>{t("ui.check_in")}</Text>
         <Text style={styles.dateValue}>{checkIn}</Text>
       </View>
       <View style={styles.dates}>
-        <Text style={styles.dateLabel}>Check-out</Text>
+        <Text style={styles.dateLabel}>{t("ui.check_out")}</Text>
         <Text style={styles.dateValue}>{checkOut}</Text>
       </View>
-      <View style={styles.row}>
-        <Text style={styles.priceLabel}>Total</Text>
+      <View style={[styles.row, I18nManager.isRTL && styles.rowRTL]}>
+        <Text style={styles.priceLabel}>{t("ui.total")}</Text>
         <Text style={styles.price}>${booking.total_price}</Text>
       </View>
       {paymentStatus !== "paid" ? (
         <Badge variant="warning" size="sm" style={styles.paymentBadge}>
-          Payment: {paymentStatus}
+          {t("ui.payment")}: {t("ui.pending")}
         </Badge>
       ) : null}
-      <View style={styles.actions}>
+      <View style={[styles.actions, I18nManager.isRTL && styles.actionsRTL]}>
         {primaryActionLabel && onPrimaryAction ? (
           <Button
             title={primaryActionLabel}
@@ -78,10 +80,10 @@ export function BookingCard({
           />
         ) : null}
         {onView ? (
-          <Button title="View" onPress={onView} size="sm" variant="outline" />
+          <Button title={t("ui.view")} onPress={onView} size="sm" variant="outline" />
         ) : null}
         {onCancel ? (
-          <Button title="Cancel" onPress={onCancel} size="sm" variant="danger" />
+          <Button title={t("common.cancel")} onPress={onCancel} size="sm" variant="danger" />
         ) : null}
       </View>
     </View>
@@ -95,11 +97,17 @@ const styles = StyleSheet.create({
     padding: spacing[4],
     marginBottom: spacing[4],
   },
+  cardRTL: {
+    writingDirection: "rtl",
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: spacing[2],
+  },
+  headerRTL: {
+    flexDirection: "row-reverse",
   },
   ref: {
     ...typography.sm,
@@ -135,6 +143,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.gray200,
   },
+  rowRTL: {
+    flexDirection: "row-reverse",
+  },
   priceLabel: {
     ...typography.sm,
     color: colors.gray600,
@@ -152,6 +163,9 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: spacing[2],
     marginTop: spacing[4],
+  },
+  actionsRTL: {
+    flexDirection: "row-reverse",
   },
 });
 

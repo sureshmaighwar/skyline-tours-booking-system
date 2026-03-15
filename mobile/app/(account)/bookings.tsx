@@ -1,90 +1,150 @@
 /**
- * Bookings: tabs (Upcoming, Completed, Cancelled), booking cards list, pull to refresh.
+ * My Bookings: tabs (All, Upcoming, Completed, Cancelled), search, booking cards,
+ * View details, Cancel, Download invoice, Write review. Empty states. RTL, i18n.
  */
 import React, { useState } from "react";
-import { View, Text, StyleSheet, FlatList, RefreshControl, Pressable } from "react-native";
-import { BookingCard } from "@/components/ui";
-import { colors, spacing, typography } from "@/components/ui/theme";
+import {
+  View,
+  Text,
+  FlatList,
+  RefreshControl,
+  Pressable,
+  I18nManager,
+  ActivityIndicator,
+} from "react-native";
+import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { BookingCard, Button, SearchBar } from "@/components/ui";
+import { getBookings } from "@/services/bookings.service";
+import type { Booking } from "@/shared";
+import { colors } from "@/components/ui/theme";
 
-type TabKey = "upcoming" | "completed" | "cancelled";
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "upcoming", label: "Upcoming" },
-  { key: "completed", label: "Completed" },
-  { key: "cancelled", label: "Cancelled" },
+type TabKey = "all" | "upcoming" | "completed" | "cancelled";
+const TABS: { key: TabKey; labelKey: string }[] = [
+  { key: "all", labelKey: "bookings.all" },
+  { key: "upcoming", labelKey: "bookings.upcoming" },
+  { key: "completed", labelKey: "bookings.completed" },
+  { key: "cancelled", labelKey: "bookings.cancelled" },
 ];
 
-const PLACEHOLDER_BOOKINGS: { id: number; booking_reference: string; room: number; check_in_date: string; check_out_date: string; total_price: string; booking_status: string; payment_status: string }[] = [];
+function statusToTab(status: string): TabKey {
+  const s = (status || "").toLowerCase();
+  if (s === "cancelled") return "cancelled";
+  if (s === "completed" || s === "checked_out") return "completed";
+  return "upcoming";
+}
 
 export default function BookingsScreen() {
-  const [activeTab, setActiveTab] = useState<TabKey>("upcoming");
-  const [refreshing, setRefreshing] = useState(false);
+  const { t } = useTranslation();
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<TabKey>("all");
+  const [search, setSearch] = useState("");
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await new Promise((r) => setTimeout(r, 600));
-    setRefreshing(false);
-  };
+  const {
+    data,
+    isLoading,
+    isRefetching,
+    refetch,
+  } = useQuery({
+    queryKey: ["bookings", activeTab, search],
+    queryFn: () =>
+      getBookings({
+        booking_status: activeTab,
+        search: search.trim() || undefined,
+        page_size: 50,
+      }),
+  });
+
+  const results = data?.results ?? [];
+  const filtered =
+    activeTab === "all"
+      ? results
+      : results.filter((b) => statusToTab(b.booking_status) === activeTab);
+
+  const isRTL = I18nManager.isRTL;
+  const rowClass = isRTL ? "flex-row-reverse" : "flex-row";
 
   return (
-    <View style={styles.container}>
-      <View style={styles.tabs}>
-        {TABS.map(({ key, label }) => (
+    <View className="flex-1 bg-gray-50">
+      <View className={`px-4 pt-2 pb-2 ${rowClass} flex-wrap gap-2`}>
+        {TABS.map(({ key, labelKey }) => (
           <Pressable
             key={key}
-            style={[styles.tab, activeTab === key && styles.tabActive]}
             onPress={() => setActiveTab(key)}
+            className={`px-4 py-2 rounded-lg ${activeTab === key ? "bg-primary" : "bg-gray-200"}`}
           >
-            <Text style={[styles.tabText, activeTab === key && styles.tabTextActive]}>{label}</Text>
+            <Text
+              className={`text-sm font-medium ${activeTab === key ? "text-white" : "text-gray-700"}`}
+            >
+              {t(labelKey)}
+            </Text>
           </Pressable>
         ))}
       </View>
+      <View className="px-4 pb-2">
+        <SearchBar
+          value={search}
+          onChangeText={setSearch}
+          placeholder={t("common.search")}
+        />
+      </View>
 
-      <FlatList
-        data={PLACEHOLDER_BOOKINGS}
-        keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={PLACEHOLDER_BOOKINGS.length === 0 ? styles.emptyContainer : styles.listContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No {activeTab} bookings</Text>
-            <Text style={styles.emptySubtitle}>Bookings will appear here.</Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <BookingCard
-            booking={{
-              id: item.id,
-              uuid: "",
-              booking_reference: item.booking_reference,
-              room: item.room,
-              check_in_date: item.check_in_date,
-              check_out_date: item.check_out_date,
-              total_price: item.total_price,
-              booking_status: item.booking_status,
-              payment_status: item.payment_status,
-            }}
-          />
-        )}
-      />
+      {isLoading ? (
+        <View className="flex-1 justify-center items-center">
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => String(item.id)}
+          contentContainerStyle={
+            filtered.length === 0
+              ? { flex: 1 }
+              : { padding: 16, paddingBottom: 32 }
+          }
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching && !isLoading}
+              onRefresh={() => refetch()}
+              colors={[colors.primary]}
+            />
+          }
+          ListEmptyComponent={
+            <View className="flex-1 justify-center items-center py-12 px-6">
+              <MaterialCommunityIcons
+                name="calendar-blank-outline"
+                size={56}
+                color={colors.gray400}
+                style={{ marginBottom: 16 }}
+              />
+              <Text className="text-lg font-semibold text-gray-800 mb-2 text-center">
+                {t("bookings.no_bookings")}
+              </Text>
+              <Text className="text-gray-500 text-center mb-6">
+                {t("bookings.no_bookings_subtitle")}
+              </Text>
+              <Button
+                title={t("rooms.view_details")}
+                variant="outline"
+                onPress={() => router.push("/(tabs)/rooms")}
+              />
+            </View>
+          }
+          renderItem={({ item }: { item: Booking }) => (
+            <BookingCard
+              booking={item}
+              onView={() => router.push(`/(account)/booking/${item.id}`)}
+              onCancel={
+                statusToTab(item.booking_status) === "upcoming"
+                  ? () => router.push(`/(account)/booking/${item.id}?cancel=1`)
+                  : undefined
+              }
+            />
+          )}
+        />
+      )}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  tabs: { flexDirection: "row", padding: spacing[4], gap: spacing[2] },
-  tab: {
-    paddingVertical: spacing[2],
-    paddingHorizontal: spacing[4],
-    borderRadius: 8,
-    backgroundColor: colors.gray100,
-  },
-  tabActive: { backgroundColor: colors.primary },
-  tabText: { ...typography.sm, fontWeight: "500", color: colors.gray700 },
-  tabTextActive: { color: colors.white },
-  listContent: { padding: spacing[4], paddingBottom: spacing[8] },
-  emptyContainer: { flex: 1 },
-  empty: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing[8] },
-  emptyTitle: { ...typography.lg, fontWeight: "600", marginBottom: spacing[2], color: colors.gray800 },
-  emptySubtitle: { ...typography.sm, color: colors.gray500 },
-});

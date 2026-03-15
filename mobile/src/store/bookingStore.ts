@@ -1,4 +1,4 @@
 /**
  * Re-export booking store from shared.
  */
-export { useBookingStore } from "@shared/store/bookingStore";
+export { useBookingStore } from "@/shared";

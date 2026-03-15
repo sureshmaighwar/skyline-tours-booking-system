@@ -1,26 +1,6 @@
-/**
- * Entry: loading while AppNavigator redirects to (auth)/login or (tabs) (Home).
- */
-import { View, ActivityIndicator, Text, StyleSheet } from "react-native";
+import { Redirect } from "expo-router";
 
+// Main entry point. Redirects to the main tab layout.
 export default function Index() {
-  return (
-    <View style={styles.center}>
-      <ActivityIndicator size="large" />
-      <Text style={styles.text}>Loading…</Text>
-    </View>
-  );
+  return <Redirect href="/(tabs)" />;
 }
-
-const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 12,
-  },
-  text: {
-    fontSize: 14,
-    color: "#666",
-  },
-});

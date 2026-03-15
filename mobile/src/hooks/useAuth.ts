@@ -3,19 +3,23 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useAuthStore } from "@/store/authStore";
-import { getProfile } from "@shared/services/auth.service";
-import { setTokenGetter } from "@shared/services/api";
+import { clearRoomsFilters } from "@/store/roomsStore";
+import { getProfile } from "@/shared";
+import { setTokenGetter } from "@/shared";
+import { clearTokens } from "@/services/auth.service";
 
 export function useAuth() {
   const { user, token, isAuthenticated, login, logout: storeLogout, setUser } = useAuthStore();
   const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     if (refreshTimeoutRef.current) {
       clearTimeout(refreshTimeoutRef.current);
       refreshTimeoutRef.current = null;
     }
     setTokenGetter(() => null);
+    await clearTokens();
+    clearRoomsFilters();
     storeLogout();
   }, [storeLogout]);
 

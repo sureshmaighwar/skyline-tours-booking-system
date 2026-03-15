@@ -1,8 +1,9 @@
 /**
- * Toast: success, error, warning, info. Auto-dismiss, position, optional action.
+ * Toast: success, error, warning, info. Auto-dismiss, position, optional action. Multi-language messages.
  */
 import React, { useEffect } from "react";
-import { View, Text, StyleSheet, Pressable, Dimensions } from "react-native";
+import { View, Text, StyleSheet, Pressable, Dimensions, I18nManager } from "react-native";
+import { useTranslation } from "react-i18next";
 import { colors, spacing, typography, radius } from "./theme";
 
 export type ToastVariant = "success" | "error" | "warning" | "info";
@@ -32,11 +33,12 @@ export function Toast({
   position = "bottom",
   visible,
   onDismiss,
-  autoDismissMs = 4000,
+  autoDismissMs = 5000,
   actionLabel,
   onAction,
 }: ToastProps) {
   const v = variantStyles[variant];
+  const { t } = useTranslation();
 
   useEffect(() => {
     if (!visible || !autoDismissMs) return;
@@ -51,15 +53,16 @@ export function Toast({
       style={[
         styles.container,
         position === "top" ? styles.top : styles.bottom,
+        I18nManager.isRTL && { left: spacing[4], right: spacing[4] },
       ]}
       accessibilityLiveRegion="polite"
       accessibilityRole="alert"
     >
-      <View style={[styles.toast, { backgroundColor: v.bg }]}>
+      <View style={[styles.toast, { backgroundColor: v.bg }, I18nManager.isRTL && styles.toastRTL]}>
         <Text style={[styles.message, { color: v.text }]} numberOfLines={2}>
           {message}
         </Text>
-        <View style={styles.actions}>
+        <View style={[styles.actions, I18nManager.isRTL && styles.actionsRTL]}>
           {actionLabel && onAction ? (
             <Pressable
               onPress={onAction}
@@ -73,10 +76,10 @@ export function Toast({
           <Pressable
             onPress={onDismiss}
             accessibilityRole="button"
-            accessibilityLabel="Dismiss"
+            accessibilityLabel={t("ui.dismiss_toast")}
             style={styles.actionBtn}
           >
-            <Text style={styles.actionText}>Dismiss</Text>
+            <Text style={styles.actionText}>{t("common.dismiss")}</Text>
           </Pressable>
         </View>
       </View>
@@ -100,9 +103,12 @@ const styles = StyleSheet.create({
     bottom: spacing[12],
   },
   toast: {
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     padding: spacing[4],
     maxWidth: width - spacing[8],
+  },
+  toastRTL: {
+    flexDirection: "row-reverse",
   },
   message: {
     ...typography.sm,
@@ -112,6 +118,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[4],
+  },
+  actionsRTL: {
+    flexDirection: "row-reverse",
   },
   actionBtn: {
     paddingVertical: spacing[1],

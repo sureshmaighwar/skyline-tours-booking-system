@@ -1,5 +1,5 @@
 /**
- * Modal: bottom sheet or full screen, header with close, scrollable content.
+ * Modal: bottom sheet or full screen, header with close, scrollable content. RTL-aware.
  */
 import React from "react";
 import {
@@ -10,7 +10,9 @@ import {
   ScrollView,
   StyleSheet,
   ViewStyle,
+  I18nManager,
 } from "react-native";
+import { useTranslation } from "react-i18next";
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface ModalProps {
@@ -32,6 +34,7 @@ export function Modal({
   scrollable = true,
   contentStyle,
 }: ModalProps) {
+  const { t } = useTranslation();
   const ContentWrapper = scrollable ? ScrollView : View;
   const contentProps = scrollable
     ? { contentContainerStyle: [styles.scrollContent, contentStyle] as ViewStyle }
@@ -44,14 +47,14 @@ export function Modal({
       animationType={fullScreen ? "slide" : "fade"}
       onRequestClose={onClose}
       accessibilityViewIsModal
-      accessibilityLabel={title ?? "Modal"}
+      accessibilityLabel={title ?? t("ui.close_modal")}
     >
       <Pressable style={[styles.backdrop, fullScreen && styles.backdropFull]} onPress={onClose}>
         <Pressable
           style={[styles.panel, fullScreen && styles.panelFull]}
           onPress={(e) => e.stopPropagation()}
         >
-          <View style={styles.header}>
+          <View style={[styles.header, I18nManager.isRTL && styles.headerRTL]}>
             {title ? (
               <Text style={styles.title} numberOfLines={1}>
                 {title}
@@ -61,7 +64,7 @@ export function Modal({
               onPress={onClose}
               hitSlop={12}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t("ui.close_modal")}
               style={styles.closeBtn}
             >
               <Text style={styles.closeText}>✕</Text>
@@ -100,6 +103,9 @@ const styles = StyleSheet.create({
     padding: spacing[4],
     borderBottomWidth: 1,
     borderBottomColor: colors.gray200,
+  },
+  headerRTL: {
+    flexDirection: "row-reverse",
   },
   title: {
     ...typography.lg,

@@ -1,6 +1,8 @@
 """
 Accounts app API views - registration, login, logout, OAuth, verification, password reset.
 """
+import logging
+import threading
 from django.conf import settings
 from django.contrib.auth import get_user_model, authenticate
 from rest_framework import status
@@ -36,6 +38,7 @@ from .throttling import (
 from . import tasks as account_tasks
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 def get_tokens_for_user(user):
@@ -55,33 +58,61 @@ class RegisterView(APIView):
 
     def post(self, request):
         ser = UserCreateSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
+        if not ser.is_valid():
+            return Response(
+                {
+                    "success": False,
+                    "message": "Validation failed.",
+                    "errors": ser.errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         user = ser.save()
         token = create_email_verification_token(user)
-        # Queue emails; if Redis/Celery broker is down, run tasks synchronously so request still succeeds
-        self._send_verification_email(user.pk, token)
-        self._send_welcome_email(user.pk)
+        # Queue emails; never let email failures cause 500 — registration always succeeds
+        try:
+            self._send_verification_email(user.pk, token)
+            self._send_welcome_email(user.pk)
+        except Exception as e:
+            logger.warning("Registration emails could not be sent for user %s: %s", user.pk, e, exc_info=True)
+        user_data = UserSerializer(user).data
         payload = {
-            "message": "Registration successful. Verify your email.",
-            "user": UserSerializer(user).data,
+            "success": True,
+            "data": {
+                "user": user_data,
+                "email": user.email,
+            },
+            "message": "Registration successful. Please verify your email.",
         }
         if getattr(settings, "DEBUG", False):
-            payload["verification_token"] = token
+            payload["data"] = {**payload["data"], "verification_token": token}
         return Response(payload, status=status.HTTP_201_CREATED)
 
     def _send_verification_email(self, user_id, token):
+        """Queue verification email. If broker is down, run in thread so response is not blocked."""
         try:
             account_tasks.send_verification_email.delay(user_id, token)
-        except (ConnectionError, OSError):
-            account_tasks.send_verification_email.apply(args=(user_id, token))
+        except Exception:
+            def _run():
+                try:
+                    account_tasks.send_verification_email.apply(args=(user_id, token))
+                except Exception as e:
+                    logger.warning("Verification email failed for user_id=%s: %s", user_id, e)
+            threading.Thread(target=_run, daemon=True).start()
 
     def _send_welcome_email(self, user_id):
+        """Queue welcome email. If broker is down, run in thread so response is not blocked."""
         try:
             from apps.emails.tasks import send_welcome_email
             send_welcome_email.delay(user_id)
-        except (ConnectionError, OSError):
-            from apps.emails.tasks import send_welcome_email
-            send_welcome_email.apply(args=(user_id,))
+        except Exception:
+            def _run():
+                try:
+                    from apps.emails.tasks import send_welcome_email
+                    send_welcome_email.apply(args=(user_id,))
+                except Exception as e:
+                    logger.warning("Welcome email failed for user_id=%s: %s", user_id, e)
+            threading.Thread(target=_run, daemon=True).start()
 
 
 class LoginView(APIView):

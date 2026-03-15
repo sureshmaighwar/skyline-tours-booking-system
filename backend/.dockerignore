@@ -1,0 +1,57 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Python
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+*.pyo
+.Python
+*.so
+.eggs
+*.egg
+*.egg-info
+dist
+build
+
+# IDE / OS
+.idea
+.vscode
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Testing / coverage
+.pytest_cache
+.coverage
+htmlcov
+*.cover
+
+# Local env (use build args or env at runtime)
+.env
+.env.*
+!.env.example
+
+# Media and static (generated at runtime or by collectstatic)
+media/
+staticfiles/
+
+# Docs and scripts (not needed in image)
+docs/
+*.md
+scripts/
+
+# Tests
+tests/
+test_*
+pytest.ini
+
+# Misc
+*.log
+*.tmp
+*.bak

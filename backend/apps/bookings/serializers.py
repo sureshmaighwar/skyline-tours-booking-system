@@ -91,8 +91,9 @@ class BookingDetailSerializer(serializers.ModelSerializer):
 
 
 class BookingCreateSerializer(serializers.ModelSerializer):
-    """Create booking: validates availability, calculates total_price (nights × price + tax)."""
-    room_id = serializers.UUIDField(write_only=True)
+    """Create booking: room_id (uuid or pk) or room (pk), dates, guest_count. Frontend may send 'room' as id."""
+    room_id = serializers.CharField(write_only=True, required=False)
+    room = serializers.IntegerField(write_only=True, required=False)
     check_in_date = serializers.DateField()
     check_out_date = serializers.DateField()
     guest_count = serializers.IntegerField(default=1, min_value=1)
@@ -100,22 +101,21 @@ class BookingCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Booking
-        fields = ["room_id", "check_in_date", "check_out_date", "guest_count", "special_requests"]
-
-    def validate_room_id(self, value):
-        try:
-            Room.objects.get(uuid=value)
-        except Room.DoesNotExist:
-            raise serializers.ValidationError("Room not found.")
-        return value
+        fields = ["room_id", "room", "check_in_date", "check_out_date", "guest_count", "special_requests"]
 
     def validate(self, attrs):
+        room_id = attrs.pop("room_id", None)
+        room_pk = attrs.pop("room", None)
+        room_value = room_id or room_pk
+        if room_value is None:
+            raise serializers.ValidationError({"room": "Room is required."})
+        room = _resolve_room(room_value)
+        attrs["room"] = room
         if attrs["check_out_date"] <= attrs["check_in_date"]:
             raise serializers.ValidationError({"check_out_date": "Must be after check_in_date."})
         today = timezone.now().date()
         if attrs["check_in_date"] < today:
             raise serializers.ValidationError({"check_in_date": "Check-in date must be today or in the future."})
-        room = Room.objects.select_related("room_type").prefetch_related("amenities").get(uuid=attrs["room_id"])
         if room.status != RoomStatus.AVAILABLE:
             raise serializers.ValidationError({"room_id": "Room is not available for booking."})
         if attrs["guest_count"] > room.max_occupancy:
@@ -139,7 +139,6 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         base = room.price_per_night * nights
         tax = base * _tax_rate()
         attrs["total_price"] = base + tax
-        attrs["room"] = room
         return attrs
 
     def create(self, validated_data):

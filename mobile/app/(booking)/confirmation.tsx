@@ -1,55 +1,127 @@
 /**
- * Confirmation: success placeholder, booking reference, details summary, action buttons.
+ * Confirmation: success / failed state. Params: success, reference, error.
+ * View Booking, Download Receipt, Retry, Contact Support. RTL, i18n.
  */
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, ScrollView, StyleSheet, I18nManager, Alert } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
+import { useTranslation } from "react-i18next";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Button } from "@/components/ui";
 import { colors, spacing, typography } from "@/components/ui/theme";
 
 export default function ConfirmationScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ bookingId?: string }>();
-  const ref = params.bookingId ?? "SKY-XXXXXX";
+  const { t } = useTranslation();
+  const isRTL = I18nManager.isRTL;
+  const params = useLocalSearchParams<{
+    success?: string;
+    reference?: string;
+    error?: string;
+  }>();
+
+  const success = params.success === "true";
+  const reference = params.reference ?? "—";
+  const errorMessage = params.error ?? t("payment.failed");
+
+  const handleDownloadReceipt = () => {
+    router.push("/(tabs)/bookings");
+    Alert.alert(
+      t("booking.download_receipt"),
+      t("booking.open_booking_for_receipt", { defaultValue: "Open a booking from your list to download the receipt." })
+    );
+  };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.emoji}>✓</Text>
-      <Text style={styles.title}>Booking confirmed</Text>
-      <Text style={styles.message}>Thank you for booking with Skyline Tours.</Text>
-
-      <View style={styles.card}>
-        <Text style={styles.ref}>Reference: {ref}</Text>
-        <Text style={styles.detail}>Room • Check-in – Check-out</Text>
-        <Text style={styles.detail}>Total: $0.00 (placeholder)</Text>
-      </View>
-
-      <View style={styles.actions}>
-        <Button title="View booking" onPress={() => router.push("/(account)/bookings")} variant="outline" />
-        <Button title="Back to rooms" onPress={() => router.replace("/(rooms)")} />
-      </View>
-    </View>
+    <ScrollView contentContainerStyle={styles.container}>
+      {success ? (
+        <>
+          <View style={styles.iconWrap}>
+            <MaterialCommunityIcons name="check-circle" size={72} color={colors.success} />
+          </View>
+          <Text style={styles.title}>{t("payment.success")}</Text>
+          <Text style={styles.ref}>
+            {t("booking.reference")}: {reference}
+          </Text>
+          <View style={[styles.actions, isRTL && styles.actionsRTL]}>
+            <Button
+              title={t("booking.view_booking")}
+              onPress={() => router.push("/(tabs)/bookings")}
+              variant="outline"
+              className="flex-1"
+            />
+            <Button
+              title={t("booking.download_receipt")}
+              onPress={handleDownloadReceipt}
+              variant="outline"
+              size="sm"
+              className="flex-1"
+            />
+          </View>
+          <Button
+            title={t("nav.rooms")}
+            onPress={() => router.replace("/(tabs)/rooms")}
+            className="mt-4 w-full"
+          />
+        </>
+      ) : (
+        <>
+          <View style={styles.iconWrap}>
+            <MaterialCommunityIcons name="close-circle" size={72} color={colors.error} />
+          </View>
+          <Text style={styles.title}>{t("payment.failed")}</Text>
+          <Text style={styles.message}>{errorMessage}</Text>
+          <View style={[styles.actions, isRTL && styles.actionsRTL]}>
+            <Button
+              title={t("common.retry")}
+              onPress={() => router.back()}
+              variant="primary"
+              className="flex-1"
+            />
+            <Button
+              title={t("contact.support")}
+              onPress={() => router.push("/(tabs)/profile")}
+              variant="outline"
+              className="flex-1"
+            />
+          </View>
+        </>
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     padding: spacing[6],
     justifyContent: "center",
     alignItems: "center",
   },
-  emoji: { fontSize: 48, marginBottom: spacing[4] },
-  title: { ...typography["2xl"], fontWeight: "700", marginBottom: spacing[2], textAlign: "center", color: colors.gray900 },
-  message: { ...typography.sm, color: colors.gray600, marginBottom: spacing[6], textAlign: "center" },
-  card: {
-    width: "100%",
-    padding: spacing[4],
-    backgroundColor: colors.gray50,
-    borderRadius: 12,
-    marginBottom: spacing[6],
+  iconWrap: { marginBottom: spacing[4] },
+  title: {
+    ...typography["2xl"],
+    fontWeight: "700",
+    marginBottom: spacing[2],
+    textAlign: "center",
+    color: colors.gray900,
   },
-  ref: { ...typography.lg, fontWeight: "600", marginBottom: spacing[2], color: colors.gray900 },
-  detail: { ...typography.sm, color: colors.gray600 },
-  actions: { width: "100%", gap: spacing[3] },
+  ref: {
+    ...typography.lg,
+    fontWeight: "600",
+    marginBottom: spacing[4],
+    color: colors.gray700,
+  },
+  message: {
+    ...typography.sm,
+    color: colors.gray600,
+    marginBottom: spacing[4],
+    textAlign: "center",
+  },
+  actions: {
+    flexDirection: "row",
+    gap: spacing[3],
+    width: "100%",
+  },
+  actionsRTL: { flexDirection: "row-reverse" },
 });

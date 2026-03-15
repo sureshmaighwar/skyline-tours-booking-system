@@ -30,6 +30,15 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/CODE_SHARING_GUIDE.md** | What lives in shared vs platform-specific; imports; testing |
 | **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
 | **docs/GIT_PUSH_GUIDE.md** | Push to GitHub: branch strategy (main, backend, frontend, shared, docs), meaningful commits, script |
+| **docs/DEPLOYMENT_GUIDE.md** | Step-by-step deployment (Docker, Nginx, SSL, scripts, CI/CD) |
+| **docs/BACKUP_RESTORE.md** | Database and media backup/restore, S3, retention |
+| **docs/MONITORING.md** | Health, metrics, Sentry, logging, alerts |
+| **docs/DOCKER_HUB_DEPLOY.md** | Build and push images (sainsuresh/*) to Docker Hub; deploy with one command |
+| **docs/DOCKER_HUB_BUILD_PUSH.md** | Apna backend/db image build karke Docker Hub par push (step-by-step + script) |
+| **docs/DOCKER_HUB_TEST.md** | Hub images ko test/verify: web container, health, migrate, logs |
+| **docs/ANALYSIS_AND_VALIDATION_GUIDE.md** | Full project analysis (backend, mobile, Docker, env) + step-by-step local validation guide |
+| **docs/COMPLETE_PROJECT_GUIDE.md** | **Single comprehensive guide** — backend apps, APIs, auth, security, DB, mobile, design, shared, env (module-by-module) |
+| **docs/ADMIN_GUIDE.md** | Admin dashboard: stats, bookings, rooms, customers, employees, reports, system health, settings |
 
 ---
 
@@ -82,8 +91,11 @@ If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its c
 
 | Need | Document |
 |------|----------|
+| **Full project guide (APIs, auth, DB, mobile, design)** | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) |
 | Run the project | [README.md](../README.md) (Quick start) or [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) |
+| Full analysis + validate locally | [ANALYSIS_AND_VALIDATION_GUIDE.md](ANALYSIS_AND_VALIDATION_GUIDE.md) |
 | API endpoints | [API_REFERENCE.md](API_REFERENCE.md) · [backend/docs/API_TESTING_THUNDER_CLIENT.md](../backend/docs/API_TESTING_THUNDER_CLIENT.md) |
+| Admin dashboard & APIs | [ADMIN_GUIDE.md](ADMIN_GUIDE.md) |
 | Backend organization | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [backend/README.md](../backend/README.md) |
 | File/folder layout | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) |
 | Shared code usage | [shared/README.md](../shared/README.md) · [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) |

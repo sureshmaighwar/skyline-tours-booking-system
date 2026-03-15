@@ -1,0 +1,32 @@
+# Deploy to staging on merge to develop
+name: Deploy Staging
+
+on:
+  push:
+    branches: [develop]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to staging (SSH)
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          script: |
+            cd ${{ secrets.STAGING_APP_DIR }}
+            git fetch origin develop && git reset --hard origin/develop
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml build web celery celery-beat
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+            docker compose exec -T web python manage.py migrate --noinput
+            docker compose exec -T web python manage.py collectstatic --noinput
+
+      - name: Health check
+        run: |
+          sleep 10
+          curl -sf "${{ secrets.STAGING_HEALTH_URL }}/api/health/" || exit 1
+        continue-on-error: true

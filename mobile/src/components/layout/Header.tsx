@@ -1,0 +1,322 @@
+/**
+ * Professional navigation header: sticky, Stayline logo, nav links (desktop), language, currency, auth.
+ * Mobile: hamburger opens MobileNavDrawer. Supports showBack and title for backward compatibility.
+ */
+import React, { useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  useWindowDimensions,
+  StyleSheet,
+  Platform,
+  I18nManager,
+} from "react-native";
+import { useRouter, usePathname } from "expo-router";
+import { useTranslation } from "@/hooks/useTranslation";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuthStore } from "@/store/authStore";
+import type { AuthState } from "@/shared";
+import { LanguageSwitcher } from "@/components/ui";
+import { MobileNavDrawer } from "./MobileNavDrawer";
+
+const HEADER_HEIGHT_DESKTOP = 80;
+const HEADER_HEIGHT_MOBILE = 60;
+const TOUCH_MIN = 44;
+const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+
+const NAV_LINKS: { path: string; labelKey: string }[] = [
+  { path: "/(tabs)", labelKey: "nav.home" },
+  { path: "/(tabs)/rooms", labelKey: "nav.rooms" },
+  { path: "/(tabs)/about", labelKey: "nav.about" },
+  { path: "/(tabs)/contact", labelKey: "nav.contact" },
+];
+
+function isPathActive(pathname: string, path: string): boolean {
+  if (path === "/(tabs)") return pathname === "/(tabs)" || pathname === "/";
+  return pathname?.startsWith(path);
+}
+
+export interface HeaderProps {
+  title?: string;
+  showBack?: boolean;
+  className?: string;
+}
+
+export function Header({ title, showBack = false }: HeaderProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const { t } = useTranslation();
+  const token = useAuthStore((s: AuthState) => s.token);
+  const isRTL = I18nManager.isRTL;
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const logoScale = useSharedValue(1);
+
+  const isDesktop = width >= 768;
+  const headerHeight = isDesktop ? HEADER_HEIGHT_DESKTOP : HEADER_HEIGHT_MOBILE;
+  const paddingTop = Platform.OS === "ios" ? insets.top : 12;
+
+  const handleBack = useCallback(() => {
+    try {
+      if (router.canGoBack()) router.back();
+      else router.replace("/(tabs)");
+    } catch {
+      router.replace("/(tabs)");
+    }
+  }, [router]);
+
+  const handleLogoPressIn = useCallback(() => {
+    logoScale.value = withTiming(0.96, { duration: 80 });
+  }, [logoScale]);
+  const handleLogoPressOut = useCallback(() => {
+    logoScale.value = withTiming(1, { duration: 150 });
+  }, [logoScale]);
+  const handleLogoPress = useCallback(() => {
+    if (showBack) return;
+    router.replace("/(tabs)");
+  }, [router, showBack]);
+
+  const logoAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: logoScale.value }],
+  }));
+
+  const navTo = useCallback(
+    (path: string) => {
+      if (path === "/(tabs)") router.replace("/(tabs)");
+      else router.push(path as any);
+    },
+    [router]
+  );
+
+  return (
+    <>
+      <View
+        style={[
+          styles.wrap,
+          {
+            height: headerHeight + paddingTop,
+          },
+        ]}
+      >
+        <View style={[styles.inner, { paddingTop }]}>
+          {/* Left: Back button or Logo */}
+          <View style={[styles.left, isRTL && styles.leftRTL]}>
+            {showBack ? (
+              <Pressable
+                onPress={handleBack}
+                hitSlop={HIT_SLOP}
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={t("common.back")}
+              >
+                <MaterialCommunityIcons
+                  name={isRTL ? "arrow-right" : "arrow-left"}
+                  size={24}
+                  color="#1e40af"
+                />
+              </Pressable>
+            ) : isDesktop ? (
+              <Animated.View style={logoAnimatedStyle}>
+                <Pressable
+                  onPress={handleLogoPress}
+                  onPressIn={handleLogoPressIn}
+                  onPressOut={handleLogoPressOut}
+                  style={({ pressed }) => [styles.logoBtn, pressed && styles.logoBtnPressed]}
+                  accessibilityRole="link"
+                  accessibilityLabel={t("nav.home")}
+                >
+                  <View style={styles.logoRow}>
+                    <MaterialCommunityIcons name="window-closed-variant" size={28} color="#1e40af" />
+                    <Text style={styles.logoText}>
+                      Stay<Text style={styles.logoAccent}>l</Text>ine
+                    </Text>
+                  </View>
+                </Pressable>
+              </Animated.View>
+            ) : !isDesktop ? (
+              <View style={styles.leftSpacer} />
+            ) : null}
+          </View>
+
+          {/* Center: Logo (mobile), Title (when provided), or Nav links (desktop) */}
+          <View style={styles.center} pointerEvents="box-none">
+            {title ? (
+              <Text style={styles.title} numberOfLines={1}>
+                {title}
+              </Text>
+            ) : !isDesktop ? (
+              <Pressable
+                onPress={() => router.replace("/(tabs)")}
+                style={styles.mobileLogoBtn}
+                accessibilityRole="link"
+                accessibilityLabel={t("nav.home")}
+              >
+                <Text style={styles.mobileLogoText}>
+                  Stay<Text style={styles.logoAccent}>l</Text>ine
+                </Text>
+              </Pressable>
+            ) : (
+              <View style={[styles.navLinks, isRTL && styles.navLinksRTL]}>
+                {NAV_LINKS.map((item) => {
+                  const active = isPathActive(pathname || "", item.path);
+                  return (
+                    <Pressable
+                      key={item.path}
+                      onPress={() => navTo(item.path)}
+                      style={({ pressed }) => [
+                        styles.navLink,
+                        active && styles.navLinkActive,
+                        pressed && styles.navLinkPressed,
+                      ]}
+                      accessibilityRole="link"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.navLinkText, active && styles.navLinkTextActive]}>
+                        {t(item.labelKey)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
+          {/* Right: Language, Currency (desktop), Sign In / Sign Up or Profile, Hamburger (mobile) */}
+          <View style={[styles.right, isRTL && styles.rightRTL]}>
+            <LanguageSwitcher />
+            {!showBack && (
+              <>
+                {isDesktop && (
+                  <View style={styles.currencyWrap}>
+                    <Text style={styles.currencyText}>USD</Text>
+                  </View>
+                )}
+                {!isDesktop && (
+                  <Pressable
+                    onPress={() => setDrawerOpen(true)}
+                    style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("common.open_menu")}
+                  >
+                    <MaterialCommunityIcons name="menu" size={26} color="#1e40af" />
+                  </Pressable>
+                )}
+                {token ? (
+                  <Pressable
+                    onPress={() => router.push("/(tabs)/profile")}
+                    hitSlop={HIT_SLOP}
+                    style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("nav.profile")}
+                  >
+                    <MaterialCommunityIcons name="account-circle-outline" size={26} color="#1e40af" />
+                  </Pressable>
+                ) : (
+                  <>
+                    <Pressable
+                      onPress={() => router.push("/(auth)/login")}
+                      style={({ pressed }) => [styles.signInBtn, pressed && styles.signInBtnPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("nav.sign_in")}
+                    >
+                      <Text style={styles.signInBtnText}>{t("nav.sign_in")}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => router.push("/(auth)/register")}
+                      style={({ pressed }) => [styles.signUpBtn, pressed && styles.signUpBtnPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("nav.sign_up")}
+                    >
+                      <Text style={styles.signUpBtnText}>{t("nav.sign_up")}</Text>
+                    </Pressable>
+                  </>
+                )}
+              </>
+            )}
+          </View>
+        </View>
+      </View>
+
+      <MobileNavDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    backgroundColor: "#fff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#f3f4f6",
+    zIndex: 1000,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 1px 3px 0 rgb(0 0 0 / 0.06)" }
+      : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3 }),
+  },
+  inner: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  left: { flexDirection: "row", alignItems: "center", minWidth: 120 },
+  leftRTL: { flexDirection: "row-reverse" },
+  leftSpacer: { width: 44, minWidth: 44 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", marginHorizontal: 16 },
+  right: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 120, justifyContent: "flex-end" },
+  rightRTL: { flexDirection: "row-reverse" },
+  iconBtn: {
+    minWidth: TOUCH_MIN,
+    minHeight: TOUCH_MIN,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  iconBtnPressed: { backgroundColor: "rgba(30, 64, 175, 0.08)" },
+  logoBtn: { padding: 4 },
+  logoBtnPressed: { opacity: 0.9 },
+  logoRow: { flexDirection: "row", alignItems: "center" },
+  logoText: { fontSize: 20, fontWeight: "700", color: "#1e40af", marginLeft: 6 },
+  logoAccent: { color: "#ec4899" },
+  title: { fontSize: 18, fontWeight: "600", color: "#111827" },
+  navLinks: { flexDirection: "row", alignItems: "center", gap: 8 },
+  navLinksRTL: { flexDirection: "row-reverse" },
+  navLink: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 },
+  navLinkActive: {},
+  navLinkPressed: { backgroundColor: "rgba(30, 64, 175, 0.06)" },
+  navLinkText: { fontSize: 16, fontWeight: "500", color: "#1e40af" },
+  navLinkTextActive: { fontWeight: "700", color: "#1e40af" },
+  currencyWrap: { paddingHorizontal: 10, paddingVertical: 6 },
+  currencyText: { fontSize: 14, fontWeight: "600", color: "#6b7280" },
+  signInBtn: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "#1e40af",
+    backgroundColor: "#fff",
+    ...(Platform.OS === "web" ? { boxShadow: "0 1px 3px rgba(0,0,0,0.08)" } : {}),
+  },
+  signInBtnPressed: { backgroundColor: "rgba(30, 64, 175, 0.06)", opacity: 0.95 },
+  signInBtnText: { fontSize: 15, fontWeight: "700", color: "#1e40af" },
+  signUpBtn: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    justifyContent: "center",
+    borderRadius: 12,
+    backgroundColor: "#1e40af",
+    ...(Platform.OS === "web" ? { boxShadow: "0 2px 8px rgba(30,64,175,0.35)" } : { elevation: 2 }),
+  },
+  signUpBtnPressed: { opacity: 0.92 },
+  signUpBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
+  mobileLogoBtn: { padding: 8 },
+  mobileLogoText: { fontSize: 18, fontWeight: "700", color: "#1e40af" },
+});

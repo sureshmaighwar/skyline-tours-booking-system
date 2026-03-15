@@ -1,76 +1,187 @@
 /**
- * Profile: user info display, edit profile button, settings list, logout button.
+ * Edit profile: full name, email, phone, DOB, language. Verification badges. Save.
+ * GET/PUT profile API; fallback to auth store. RTL, i18n.
  */
-import React from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
-import { useRouter } from "expo-router";
-import { Button, Avatar } from "@/components/ui";
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  I18nManager,
+  ActivityIndicator,
+  Alert,
+  StyleSheet,
+} from "react-native";
+import { useTranslation } from "react-i18next";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Button, Input } from "@/components/ui";
 import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@shared/store";
-import { colors, spacing, typography } from "@/components/ui/theme";
+import { getProfile, updateProfile, type UpdateProfilePayload } from "@/services/profile.service";
+import { colors } from "@/components/ui/theme";
 
-export default function ProfileScreen() {
-  const router = useRouter();
-  const user = useAuthStore((s: AuthState) => s.user);
-  const logout = useAuthStore((s: AuthState) => s.logout);
+export default function AccountProfileScreen() {
+  const { t, i18n } = useTranslation();
+  const { user, updateProfile: updateAuthUser } = useAuthStore();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
 
-  const handleLogout = () => {
-    logout();
-    router.replace("/(auth)/login");
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const profile = await getProfile().catch(() => null);
+      if (cancelled) return;
+      if (profile) {
+        setFullName(
+          (profile as any).name ??
+            [((profile as any).first_name as string) ?? "", ((profile as any).last_name as string) ?? ""]
+              .filter(Boolean)
+              .join(" ")
+        );
+        setEmail((profile as any).email ?? "");
+        setPhone((profile as any).phone ?? "");
+        setDateOfBirth((profile as any).date_of_birth ?? "");
+        setEmailVerified((profile as any).email_verified ?? false);
+        setPhoneVerified((profile as any).phone_verified ?? false);
+      } else if (user) {
+        setFullName((user as any).name ?? "");
+        setEmail(user.email ?? "");
+        setPhone(user.phone ?? "");
+        setEmailVerified((user as any).is_verified ?? false);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const payload: UpdateProfilePayload = {
+        name: fullName.trim() || undefined,
+        phone: phone.trim() || undefined,
+        date_of_birth: dateOfBirth.trim() || null,
+      };
+      await updateProfile(payload);
+      updateAuthUser({
+        name: fullName.trim() || (user?.name ?? undefined),
+        phone: phone.trim() || (user?.phone ?? undefined),
+      });
+      Alert.alert(t("common.success"), t("profile.edit_profile"));
+    } catch (e: any) {
+      Alert.alert(t("common.error"), e?.message ?? t("errors.server_error"));
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const isRTL = I18nManager.isRTL;
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Avatar name={user?.name ?? user?.email} size="xl" />
-        <Text style={styles.name}>{user?.name ?? "Guest"}</Text>
-        <Text style={styles.email}>{user?.email ?? "—"}</Text>
+    <ScrollView
+      className="flex-1 bg-gray-50"
+      contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={editStyles.card}>
+        <Input
+          label={t("auth.full_name")}
+        value={fullName}
+        onChangeText={setFullName}
+          placeholder={t("auth.full_name_placeholder")}
+          accessibilityLabel={t("auth.full_name")}
+        />
+        <Input
+          label={t("auth.email")}
+          value={email}
+          onChangeText={setEmail}
+          placeholder={t("auth.email_placeholder")}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          editable={false}
+          accessibilityLabel={t("auth.email")}
+        />
+        {emailVerified && (
+        <View
+          className={`flex-row items-center mb-4 ${isRTL ? "flex-row-reverse" : ""}`}
+        >
+          <MaterialCommunityIcons name="check-circle" size={20} color={colors.success} />
+          <Text className={`text-sm text-gray-600 ${isRTL ? "mr-2" : "ml-2"}`}>
+            {t("profile.email_verified")}
+          </Text>
+        </View>
+        )}
+        <Input
+          label={t("auth.phone")}
+          value={phone}
+          onChangeText={setPhone}
+          placeholder={t("auth.phone_placeholder")}
+          keyboardType="phone-pad"
+          accessibilityLabel={t("auth.phone")}
+        />
+        {phoneVerified && (
+        <View
+          className={`flex-row items-center mb-4 ${isRTL ? "flex-row-reverse" : ""}`}
+        >
+          <MaterialCommunityIcons name="phone-check" size={20} color={colors.success} />
+          <Text className={`text-sm text-gray-600 ${isRTL ? "mr-2" : "ml-2"}`}>
+            {t("profile.phone_verified")}
+          </Text>
+        </View>
+        )}
+        <Input
+          label={t("profile.dob")}
+          value={dateOfBirth}
+          onChangeText={setDateOfBirth}
+          placeholder="YYYY-MM-DD"
+          accessibilityLabel={t("profile.dob")}
+        />
+        <View className="mb-4">
+        <Text className="text-gray-700 font-medium mb-1.5 text-sm">
+          {t("profile.language")}
+        </Text>
+        <Text className="text-base text-gray-900">
+          {i18n.language === "ar" ? "العربية" : i18n.language === "ur" ? "اردو" : "English"}
+        </Text>
+        <Text className="text-sm text-gray-500 mt-1">
+          {t("profile.settings")} → {t("profile.language")}
+        </Text>
+        </View>
+
+        <Button
+        title={t("common.save")}
+        onPress={handleSave}
+        isLoading={saving}
+        size="lg"
+        style={editStyles.saveBtn}
+      />
       </View>
-
-      <Button title="Edit profile" onPress={() => {}} variant="outline" style={styles.btn} />
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Settings</Text>
-        <Pressable style={styles.settingRow}>
-          <Text style={styles.settingLabel}>Notifications</Text>
-          <Text style={styles.settingValue}>On</Text>
-        </Pressable>
-        <Pressable style={styles.settingRow}>
-          <Text style={styles.settingLabel}>Language</Text>
-          <Text style={styles.settingValue}>English</Text>
-        </Pressable>
-        <Pressable style={styles.settingRow}>
-          <Text style={styles.settingLabel}>Privacy</Text>
-          <Text style={styles.settingValue}>›</Text>
-        </Pressable>
-      </View>
-
-      <Button title="Sign out" onPress={handleLogout} variant="danger" style={styles.btn} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing[4], paddingBottom: spacing[8] },
-  header: { alignItems: "center", marginBottom: spacing[6] },
-  name: { ...typography.xl, fontWeight: "700", marginTop: spacing[3], color: colors.gray900 },
-  email: { ...typography.sm, color: colors.gray600, marginTop: spacing[1] },
-  btn: { marginBottom: spacing[4] },
-  section: { marginBottom: spacing[4] },
-  sectionTitle: { ...typography.sm, fontWeight: "600", color: colors.gray700, marginBottom: spacing[2] },
-  settingRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[4],
-    backgroundColor: colors.white,
+const editStyles = StyleSheet.create({
+  card: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 20,
     borderWidth: 1,
-    borderColor: colors.gray200,
-    borderRadius: 8,
-    marginBottom: spacing[1],
+    borderColor: "#e5e7eb",
   },
-  settingLabel: { ...typography.base, color: colors.gray900 },
-  settingValue: { ...typography.sm, color: colors.gray500 },
+  saveBtn: { marginTop: 20, minHeight: 52 },
 });

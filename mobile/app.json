@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "Skyline Tours",
-    "slug": "skyline-tours",
-    "version": "1.0.0",
+    "name": "Stayline Luxury Booking",
+    "slug": "stayline-booking",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "skyline",
+    "scheme": "stayline",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/images/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#1e40af"
     },
     "updates": {
       "fallbackToCacheTimeout": 0,
@@ -20,21 +20,21 @@
       "**/*"
     ],
     "ios": {
-      "bundleIdentifier": "com.skylinetours.app",
+      "bundleIdentifier": "com.stayline.app",
       "supportsTablet": true,
       "associatedDomains": [
-        "applinks:skylinetours.com"
+        "applinks:stayline.com"
       ],
       "infoPlist": {
-        "NSCameraUsageDescription": "Allow Skyline Tours to access your camera for profile photos.",
-        "NSPhotoLibraryUsageDescription": "Allow Skyline Tours to access your photos."
+        "NSCameraUsageDescription": "Allow Stayline to access your camera for profile photos.",
+        "NSPhotoLibraryUsageDescription": "Allow Stayline to access your photos."
       }
     },
     "android": {
-      "package": "com.skylinetours.app",
+      "package": "com.stayline.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#1e40af"
       },
       "permissions": [
         "android.permission.INTERNET",
@@ -47,13 +47,13 @@
           "autoVerify": true,
           "data": [
             {
-              "scheme": "skyline",
+              "scheme": "stayline",
               "host": "*",
               "pathPrefix": "/"
             },
             {
               "scheme": "https",
-              "host": "skylinetours.com",
+              "host": "stayline.com",
               "pathPrefix": "/"
             }
           ],
@@ -68,6 +68,10 @@
       "bundler": "metro",
       "output": "single"
     },
+    "fonts": [
+      "Tajawal (Arabic)",
+      "Noto Nastaliq Urdu (Urdu)"
+    ],
     "plugins": [
       "expo-router",
       "expo-secure-store",
@@ -76,7 +80,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#ffffff"
+          "color": "#1e40af"
         }
       ],
       [
@@ -84,7 +88,7 @@
         {
           "url": "https://sentry.io/",
           "project": "react-native",
-          "organization": "skyline-tours"
+          "organization": "stayline"
         }
       ]
     ],

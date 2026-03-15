@@ -135,9 +135,20 @@ From `skyline_booking/`: `cp .env.example .env`, then `docker compose up -d`. Se
 ## 13. Troubleshooting
 
 - **PostgreSQL connection refused:** Ensure PostgreSQL is running; check `POSTGRES_*` in `.env`. See [DATABASE_SETUP.md](DATABASE_SETUP.md).
-- **Redis connection refused:** Start Redis or set `USE_LOCAL_CACHE=1` in `.env`. See [backend/docs/REDIS_SETUP_GUIDE.md](../backend/docs/REDIS_SETUP_GUIDE.md).
+- **Redis connection refused / 500 on register or /api/faqs/:** The backend uses Redis for cache and throttling. If Redis is not running you get a 500 (e.g. "Error 10061 connecting to localhost:6379"). **Fix:** (1) Start Redis (see [backend/docs/REDIS_SETUP_GUIDE.md](../backend/docs/REDIS_SETUP_GUIDE.md)), or (2) set `USE_LOCAL_CACHE=1` in the backend `.env` (in `skyline_booking/` or `skyline_booking/backend` depending on where you run Django from) and restart the server. With the latest code, throttling also degrades gracefully when Redis is down (no 500).
 - **Celery:** Use Redis URL in `CELERY_BROKER_URL`; on Windows use `-P solo`.
 - **Mobile @shared:** Run `npm install` in `skyline_booking/shared`. See [../mobile/README.md](../mobile/README.md).
+- **Mobile web: 500 on index.bundle / white screen:** Metro may be returning a 500 error (JSON) instead of the JS bundle. Try:
+  1. **Skip Sentry Metro** (often fixes web bundling): run `set EXPO_NO_SENTRY_METRO=1` (Windows) or `EXPO_NO_SENTRY_METRO=1` (macOS/Linux) before `npx expo start --web`.
+  2. **Clear Metro cache:** `npx expo start --web --clear`.
+  3. Ensure you are in `skyline_booking/mobile` when running `npx expo start`. If the `shared` folder does not exist, the Metro config will skip monorepo paths automatically.
+  The “@import rules are not allowed here” and “non-passive event listener” messages are known warnings and do not block the app; the critical fix is resolving the 500 so the bundle loads.
+- **Web: pages load but no CSS (unstyled):** Tailwind is loaded via the Play CDN in `app/+html.tsx`. Ensure the browser can load `https://cdn.tailwindcss.com`, then refresh. For production you can run `npm run tailwind:web` to build static CSS.
+- **Login or Sign up not working (network / 401 / CORS):**
+  1. Ensure the **Django backend is running** (e.g. `python manage.py runserver` in `skyline_booking/backend` or via Docker).
+  2. In `skyline_booking/mobile/.env`, set `EXPO_PUBLIC_API_URL` to the API base (e.g. `http://localhost:8000/api` for web; use your machine’s IP for a physical device).
+  3. Backend **CORS**: default `CORS_ALLOWED_ORIGINS` includes `http://localhost:8081`. If you use another origin, add it to `CORS_ALLOWED_ORIGINS` in backend `.env` or enable `CORS_ALLOW_ALL_ORIGINS=true` for local dev only.
+  4. Register sends `username`, `email`, `password`, `password_confirm`, and `name`; login sends `email` and `password`. If the backend returns 400, check that the backend auth endpoints exist at `/api/auth/login/` and `/api/auth/register/`.
 
 ---
 

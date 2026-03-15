@@ -1,0 +1,27 @@
+# Skyline Tours Room Booking - Docker
+# Exclude repo and dev artifacts; backend has its own .dockerignore
+
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.md
+docs/
+node_modules
+mobile/
+shared/
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.coverage
+htmlcov
+media
+staticfiles
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+*.log

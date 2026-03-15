@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Skyline%20Tours-Room%20Booking-0ea5e9?style=for-the-badge&labelColor=0c4a6e" alt="Skyline Tours" />
+  <img src="https://img.shields.io/badge/Stayline-Luxury%20Booking-0ea5e9?style=for-the-badge&labelColor=0c4a6e" alt="Stayline" />
 </p>
 
-<h1 align="center">🏨 Skyline Tours Room Booking System</h1>
+<h1 align="center">🏨 Stayline Luxury Room Booking System</h1>
 
 <p align="center">
-  <strong>Modern room reservation platform</strong> — Django REST API + React Native (Expo) mobile app
+  <strong>Luxury Rooms, Suites & Apartments</strong> — Django REST API + React Native (Expo) mobile app
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.2-8b5cf6?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-3.0-8b5cf6?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Django-5.x-092e20?style=flat-square&logo=django" alt="Django" />
   <img src="https://img.shields.io/badge/React%20Native-Expo-000020?style=flat-square&logo=expo" alt="Expo" />
-  <img src="https://img.shields.io/badge/PostgreSQL-14+-336791?style=flat-square&logo=postgresql" alt="PostgreSQL" />
+  <img src="https://img.shields.io/badge/PostgreSQL-15+-336791?style=flat-square&logo=postgresql" alt="PostgreSQL" />
   <img src="https://img.shields.io/badge/Redis-7+-dc382d?style=flat-square&logo=redis" alt="Redis" />
   <img src="https://img.shields.io/badge/license-Proprietary-64748b?style=flat-square" alt="License" />
 </p>
@@ -254,9 +254,9 @@ Copy **`.env.example`** → **`.env`** in project root (backend). Copy **`mobile
 ---
 
 <p align="center">
-  <strong>Proprietary</strong> — Skyline Tours
+  <strong>Proprietary</strong> — Stayline
 </p>
 
 <p align="center">
-  <sub>Room Booking System v2.2</sub>
+  <sub>Room Booking System v3.0</sub>
 </p>

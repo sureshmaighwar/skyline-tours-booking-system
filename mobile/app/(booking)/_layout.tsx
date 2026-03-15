@@ -1,14 +1,24 @@
 /**
- * Booking stack layout.
+ * Booking stack layout. Back button, title, LanguageSwitcher in header.
  */
 import { Stack } from "expo-router";
+import { useTranslation } from "react-i18next";
+import { View } from "react-native";
+import { LanguageSwitcher } from "@/components/ui";
 
 export default function BookingLayout() {
+  const { t } = useTranslation();
   return (
     <Stack
       screenOptions={{
         headerShown: true,
-        title: "Booking",
+        headerTitle: t("nav.bookings"),
+        headerBackTitle: t("common.back"),
+        headerRight: () => (
+          <View style={{ marginRight: 16 }}>
+            <LanguageSwitcher />
+          </View>
+        ),
       }}
     />
   );

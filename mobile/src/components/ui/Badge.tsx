@@ -1,8 +1,8 @@
 /**
- * Badge with variants (success, warning, error, info), sizes, text and icon.
+ * Badge with variants (success, warning, error, info), sizes, text and icon. RTL-aware.
  */
 import React from "react";
-import { View, Text, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, StyleSheet, ViewStyle, I18nManager } from "react-native";
 import { colors, spacing, typography, radius } from "./theme";
 
 export type BadgeVariant = "success" | "warning" | "error" | "info";
@@ -47,12 +47,13 @@ export function Badge({
           backgroundColor: v.bg,
           paddingVertical: s.paddingVertical,
           paddingHorizontal: s.paddingHorizontal,
+          flexDirection: I18nManager.isRTL ? "row-reverse" : "row",
         },
         style,
       ]}
       accessibilityRole="text"
     >
-      {icon ? <View style={styles.icon}>{icon}</View> : null}
+      {icon ? <View style={[styles.icon, I18nManager.isRTL && styles.iconRTL]}>{icon}</View> : null}
       <Text style={[styles.text, { color: v.text, fontSize: s.fontSize }]}>
         {children}
       </Text>
@@ -62,13 +63,16 @@ export function Badge({
 
 const styles = StyleSheet.create({
   badge: {
-    flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
     borderRadius: radius.full,
   },
   icon: {
     marginRight: spacing[1],
+  },
+  iconRTL: {
+    marginRight: 0,
+    marginLeft: spacing[1],
   },
   text: {
     fontWeight: "600",

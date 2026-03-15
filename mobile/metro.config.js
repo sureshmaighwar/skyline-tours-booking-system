@@ -1,22 +1,45 @@
+/**
+ * Metro config for Expo. NativeWind v2 uses the Babel plugin to compile
+ * className to StyleSheet; no Metro CSS loader required.
+ */
+const { getDefaultConfig } = require("@expo/metro-config");
 const path = require("path");
-const {
-  getSentryExpoConfig
-} = require("@sentry/react-native/metro");
+const fs = require("fs");
 
 const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, "..");
+const sharedRoot = path.resolve(monorepoRoot, "shared");
 
-const config = getSentryExpoConfig(projectRoot);
+const config = getDefaultConfig(projectRoot);
 
-config.watchFolders = [monorepoRoot];
-config.resolver.nodeModulesPaths = [
-  path.resolve(projectRoot, "node_modules"),
-  path.resolve(monorepoRoot, "node_modules"),
-];
+// Monorepo: watch parent and shared only if shared exists (avoid 500 when running standalone)
+if (fs.existsSync(sharedRoot)) {
+  config.watchFolders = [monorepoRoot];
+  config.resolver.nodeModulesPaths = [
+    path.resolve(projectRoot, "node_modules"),
+    path.resolve(monorepoRoot, "node_modules"),
+  ];
+  config.resolver.disableHierarchicalLookup = false;
+  config.resolver.extraNodeModules = {
+    "@shared": sharedRoot,
+  };
+}
 
-config.resolver.disableHierarchicalLookup = false;
-config.resolver.extraNodeModules = {
-  "@shared": path.resolve(monorepoRoot, "shared"),
-};
+// Web platform support and proper MIME types for JS/CSS
+config.resolver.sourceExts = [...config.resolver.sourceExts, "mjs", "cjs", "css"];
 
-module.exports = config;
+// Do not override transformer.getTransformOptions – Expo default handles web bundle correctly.
+// Custom getTransformOptions (e.g. experimentalImportSupport: false) can cause 500 on web.
+
+// Skip Sentry Metro to avoid 500 on web bundle; re-enable for native release builds if needed via EXPO_USE_SENTRY_METRO=1
+let finalConfig = config;
+if (process.env.EXPO_USE_SENTRY_METRO === "1") {
+  try {
+    const { getSentryExpoConfig } = require("@sentry/react-native/metro");
+    finalConfig = getSentryExpoConfig(projectRoot, { config });
+  } catch (e) {
+    // Sentry metro not available or throws – use default config
+  }
+}
+
+module.exports = finalConfig;

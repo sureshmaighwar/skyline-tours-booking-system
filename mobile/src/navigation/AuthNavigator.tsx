@@ -17,6 +17,7 @@ export function AuthNavigator() {
       <Stack.Screen name="login" options={{ title: "Sign In" }} />
       <Stack.Screen name="register" options={{ title: "Create Account" }} />
       <Stack.Screen name="forgot-password" options={{ title: "Reset Password" }} />
+      <Stack.Screen name="verify-email" options={{ title: "Verify Email" }} />
     </Stack>
   );
 }

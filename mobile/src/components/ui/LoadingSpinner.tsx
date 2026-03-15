@@ -10,7 +10,8 @@ import {
   Modal,
   ViewStyle,
 } from "react-native";
-import { colors, spacing, typography } from "./theme";
+import { useTranslation } from "react-i18next";
+import { colors, spacing, typography, radius } from "./theme";
 
 export interface LoadingSpinnerProps {
   /** Full-screen overlay when true */
@@ -29,6 +30,7 @@ export function LoadingSpinner({
   color = colors.primary,
   style,
 }: LoadingSpinnerProps) {
+  const { t } = useTranslation();
   const content = (
     <View style={[styles.inline, style]}>
       <ActivityIndicator size={size} color={color} />
@@ -39,7 +41,7 @@ export function LoadingSpinner({
   if (overlay) {
     return (
       <Modal transparent visible animationType="fade">
-        <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Loading">
+        <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel={t("common.loading")}>
           <View style={styles.overlayContent}>
             <ActivityIndicator size={size} color={color} />
             {message ? <Text style={styles.message}>{message}</Text> : null}
@@ -71,7 +73,7 @@ const styles = StyleSheet.create({
   },
   overlayContent: {
     backgroundColor: colors.white,
-    borderRadius: 8,
+    borderRadius: radius.lg,
     padding: spacing[6],
     alignItems: "center",
     minWidth: 120,

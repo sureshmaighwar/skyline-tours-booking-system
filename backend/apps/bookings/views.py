@@ -1,6 +1,7 @@
 """
 Bookings app API - BookingViewSet (CRUD, cancel, payment, confirm, invoice), Hold, Review.
 """
+from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -35,6 +36,7 @@ def api_response(success=True, data=None, message=None, status_code=200):
 class BookingViewSet(viewsets.ModelViewSet):
     """
     List (own), create, retrieve, update (admin), cancel, payment, confirm, invoice.
+    Query params: booking_status (confirmed|cancelled|completed|upcoming), search, date_from, date_to.
     """
     permission_classes = [IsAuthenticated]
     pagination_class = BookingPagination
@@ -46,6 +48,32 @@ class BookingViewSet(viewsets.ModelViewSet):
             "room", "room__room_type"
         ).prefetch_related("room__amenities")
         return qs
+
+    def filter_queryset(self, queryset):
+        today = timezone.now().date()
+        status_param = self.request.query_params.get("booking_status", "").strip().lower()
+        if status_param and status_param != "all":
+            if status_param == "upcoming":
+                queryset = queryset.filter(
+                    booking_status=BookingStatus.CONFIRMED,
+                    check_in_date__gte=today,
+                )
+            elif status_param == "cancelled":
+                queryset = queryset.filter(booking_status=BookingStatus.CANCELLED)
+            elif status_param == "completed":
+                queryset = queryset.filter(booking_status=BookingStatus.COMPLETED)
+            elif status_param == "confirmed":
+                queryset = queryset.filter(booking_status=BookingStatus.CONFIRMED)
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(booking_reference__icontains=search)
+        date_from = self.request.query_params.get("date_from", "").strip()
+        if date_from:
+            queryset = queryset.filter(check_in_date__gte=date_from)
+        date_to = self.request.query_params.get("date_to", "").strip()
+        if date_to:
+            queryset = queryset.filter(check_out_date__lte=date_to)
+        return queryset
 
     def get_serializer_class(self):
         if self.action == "create":

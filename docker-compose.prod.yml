@@ -1,0 +1,42 @@
+# Skyline Tours Room Booking - Production Compose
+# No volume mounts for code; use built image only
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  web:
+    image: skyline-booking-web:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file: .env.production
+    environment:
+      DJANGO_DEBUG: "false"
+      GUNICORN_WORKERS: "4"
+
+  db:
+    image: postgres:15-alpine
+    restart: always
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    restart: always
+
+  celery:
+    image: skyline-booking-web:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A config worker -l info
+    env_file: .env.production
+    restart: always
+
+  celery-beat:
+    image: skyline-booking-web:latest
+    command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    env_file: .env.production
+    restart: always
+
+  nginx:
+    image: nginx:alpine
+    restart: always

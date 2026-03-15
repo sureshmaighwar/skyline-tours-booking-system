@@ -1,8 +1,8 @@
 /**
- * Avatar with image or initials fallback, sizes, optional status indicator.
+ * Avatar with image or initials fallback, sizes, optional status indicator. RTL-aware.
  */
 import React from "react";
-import { View, Text, Image, StyleSheet, ImageSourcePropType } from "react-native";
+import { View, Text, Image, StyleSheet, ImageSourcePropType, I18nManager } from "react-native";
 import { colors, typography, radius } from "./theme";
 
 export type AvatarSize = "sm" | "md" | "lg" | "xl";
@@ -87,8 +87,7 @@ export function Avatar({
               borderWidth: 2,
               borderColor: colors.white,
               backgroundColor: status === "online" ? colors.success : colors.gray400,
-              right: 0,
-              bottom: 0,
+              ...(I18nManager.isRTL ? { left: 0, bottom: 0 } : { right: 0, bottom: 0 }),
             },
           ]}
         />

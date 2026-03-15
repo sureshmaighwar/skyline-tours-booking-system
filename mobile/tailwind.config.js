@@ -2,29 +2,50 @@
 module.exports = {
   content: [
     "./app/**/*.{js,jsx,ts,tsx}",
+    "./app/**/*.web.{js,jsx,ts,tsx}",
     "./src/**/*.{js,jsx,ts,tsx}",
+    "./src/**/*.web.{js,jsx,ts,tsx}",
+    "./index.{js,ts,tsx}",
     "../shared/**/*.{js,jsx,ts,tsx}",
   ],
   theme: {
     extend: {
       colors: {
         primary: {
-          DEFAULT: "#1976d2",
-          dark: "#1565c0",
-          light: "#42a5f5",
+          DEFAULT: "#1e40af",
+          dark: "#1e3a8a",
+          light: "#3b82f6",
         },
         secondary: {
-          DEFAULT: "#9c27b0",
-          dark: "#7b1fa2",
-          light: "#ba68c8",
+          DEFAULT: "#3b82f6",
+          dark: "#2563eb",
+          light: "#60a5fa",
+        },
+        accent: {
+          DEFAULT: "#ec4899",
+          dark: "#db2777",
+          light: "#f472b6",
         },
         success: { DEFAULT: "#2e7d32", light: "#4caf50" },
         warning: { DEFAULT: "#ed6c02", light: "#ff9800" },
         error: { DEFAULT: "#d32f2f", light: "#ef5350" },
+        danger: "#d32f2f",
         info: { DEFAULT: "#0288d1", light: "#03a9f4" },
       },
       fontFamily: {
-        sans: ["System"],
+        sans: ["System", "Inter", "Poppins", "sans-serif"],
+        arabic: ["Tajawal_400Regular", "Tajawal_500Medium", "Tajawal_700Bold", "System", "sans-serif"],
+        urdu: ["NotoNastaliqUrdu_400Regular", "NotoNastaliqUrdu_500Medium", "NotoNastaliqUrdu_700Bold", "System", "sans-serif"],
+      },
+      keyframes: {
+        "fade-in": { "0%": { opacity: "0" }, "100%": { opacity: "1" } },
+        "slide-up": { "0%": { transform: "translateY(10px)", opacity: "0" }, "100%": { transform: "translateY(0)", opacity: "1" } },
+        "scale-in": { "0%": { transform: "scale(0.95)", opacity: "0" }, "100%": { transform: "scale(1)", opacity: "1" } },
+      },
+      animation: {
+        "fade-in": "fade-in 0.3s ease-out forwards",
+        "slide-up": "slide-up 0.35s ease-out forwards",
+        "scale-in": "scale-in 0.25s ease-out forwards",
       },
       spacing: {
         0: "0",
@@ -59,10 +80,18 @@ module.exports = {
         "2xl": "24px",
         full: "9999px",
       },
+      // Disable boxShadow in theme so NativeWind doesn't pass CSS shadows to css-to-react-native
+      // (that library fails on Tailwind's default "rgb(0 0 0 / 0.05)" etc., causing 500 on bundle).
+      // Web still gets shadows from WebTailwindStyles / +html fallback CSS.
       boxShadow: {
-        sm: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-        md: "0 2px 4px -1px rgb(0 0 0 / 0.08)",
-        lg: "0 4px 8px -2px rgb(0 0 0 / 0.12)",
+        none: "none",
+        sm: "none",
+        DEFAULT: "none",
+        md: "none",
+        lg: "none",
+        xl: "none",
+        "2xl": "none",
+        inner: "none",
       },
     },
   },

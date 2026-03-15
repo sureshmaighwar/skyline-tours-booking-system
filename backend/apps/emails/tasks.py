@@ -67,6 +67,7 @@ def send_payment_receipt(self, booking_id, payment_id=None):
 def send_booking_reminder():
     """Celery Beat: daily at 9 AM. 24 hours before check-in."""
     from apps.bookings.models import Booking, BookingStatus, PaymentStatus as BookingPaymentStatus
+    from apps.emails.services import send_booking_reminder as do_send
     tomorrow = timezone.now().date() + timedelta(days=1)
     bookings = Booking.objects.filter(
         check_in_date=tomorrow,

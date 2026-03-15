@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.payments",
     "apps.maintenance",
     "apps.admin",
+    "apps.contact",
     "apps.emails",
     "apps.core",
 ]

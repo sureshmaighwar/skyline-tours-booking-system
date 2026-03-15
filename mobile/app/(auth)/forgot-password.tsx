@@ -1,84 +1,165 @@
 /**
- * Forgot password: email input, send reset link, back to login.
+ * Forgot Password: email input, send reset link, success message, back to login.
+ * Stayline branding, i18n, RTL.
  */
-import React, { useState } from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import React, { useState, useEffect } from "react";
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Pressable, I18nManager } from "react-native";
 import { useRouter } from "expo-router";
-import { Button, Input } from "@/components/ui";
-import { passwordResetSchema } from "@shared/validators/auth.validator";
-import { colors, spacing, typography } from "@/components/ui/theme";
+import { useTranslation } from "react-i18next";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Header } from "@/components/layout/Header";
+import { Input, Button, Toast } from "@/components/ui";
+import { validateForgotPassword } from "@/validators/auth.validator";
+import { forgotPassword as apiForgotPassword } from "@/services/auth.service";
+
+const FormWrapper =
+  Platform.OS === "web"
+    ? ({
+        children,
+        onSubmit,
+      }: {
+        children: React.ReactNode;
+        onSubmit: () => void;
+      }) => (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmit();
+          }}
+          style={{ flex: 1, display: "flex", flexDirection: "column" }}
+        >
+          {children}
+        </form>
+      )
+    : ({ children }: { children: React.ReactNode }) => <>{children}</>;
+
+const SUCCESS_AUTO_HIDE_MS = 5000;
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const [email, setEmail] = useState("");
-  const [error, setError] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [toast, setToast] = useState<{ message: string; variant: "error" | "success" } | null>(null);
+
+  const isRTL = I18nManager.isRTL;
+
+  useEffect(() => {
+    if (!sent) return;
+    const id = setTimeout(() => setSent(false), SUCCESS_AUTO_HIDE_MS);
+    return () => clearTimeout(id);
+  }, [sent]);
 
   const handleSend = async () => {
-    const result = passwordResetSchema.safeParse({ email });
-    if (!result.success) {
-      setError(result.error.flatten().fieldErrors?.email?.[0] ?? "Invalid email");
+    setEmailError(null);
+    const validation = validateForgotPassword({ email });
+    if (!validation.success) {
+      setEmailError(validation.errors.email ?? null);
+      setToast({ message: t("errors.validation_error"), variant: "error" });
       return;
     }
-    setError("");
     setLoading(true);
     try {
-      // Placeholder: call API to send reset link
+      await apiForgotPassword(validation.data.email);
       setSent(true);
+      setToast({ message: t("auth.reset_link_sent"), variant: "success" });
+    } catch (err: any) {
+      const messageKey = err?.message || "errors.server_error";
+      const message = messageKey.startsWith("errors.") ? t(messageKey) : messageKey;
+      setToast({ message, variant: "error" });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Reset Password</Text>
-      <Text style={styles.subtitle}>
-        Enter your email and we'll send you a link to reset your password.
-      </Text>
+    <KeyboardAvoidingView
+      className="flex-1 bg-gray-50"
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <Header showBack title={t("auth.forgot_password")} />
+      <ScrollView
+        className="flex-1 px-6 pt-6"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 32 }}
+      >
+        <View className="items-center mb-8">
+          <View
+            className="flex-row items-center justify-center"
+            style={isRTL ? { flexDirection: "row-reverse" } : undefined}
+          >
+            <MaterialCommunityIcons name="window-closed-variant" size={40} color="#1e40af" />
+            <Text className="text-2xl font-bold text-primary ml-2 mr-2">
+              Stay<Text className="text-accent">l</Text>ine
+            </Text>
+          </View>
+        </View>
 
-      <Input
-        label="Email"
-        value={email}
-        onChangeText={setEmail}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        error={error}
-        placeholder="you@example.com"
+        <View className="mb-8">
+          <Text className="text-2xl font-bold text-primary mb-2 text-center">
+            {t("auth.forgot_password")}
+          </Text>
+          <Text className="text-gray-500 text-center text-base">
+            {t("auth.forgot_password_subtitle")}
+          </Text>
+        </View>
+
+        <FormWrapper onSubmit={handleSend}>
+          <View className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            {sent ? (
+              <View className="py-4 items-center" style={isRTL && { flexDirection: "row-reverse", justifyContent: "center" }}>
+                <MaterialCommunityIcons name="email-check-outline" size={48} color="#2e7d32" />
+                <Text className="text-success text-center mt-2 text-base">
+                  {t("auth.reset_link_sent")}
+                </Text>
+              </View>
+            ) : (
+              <Input
+                label={t("auth.email")}
+                placeholder={t("auth.email_placeholder")}
+                value={email}
+                onChangeText={(text) => { setEmail(text); setEmailError(null); }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+                error={emailError ? t(emailError) : undefined}
+                leftIcon={<MaterialCommunityIcons name="email-outline" size={22} color="#6b7280" />}
+                accessibilityLabel={t("auth.email")}
+                containerClassName="mb-4"
+              />
+            )}
+
+            <Button
+              title={sent ? t("auth.reset_link_sent") : t("auth.send_reset_link")}
+              onPress={handleSend}
+              isLoading={loading}
+              disabled={loading || sent}
+              variant="primary"
+              className="w-full mb-4"
+              accessibilityLabel={t("auth.send_reset_link")}
+            />
+
+            <Pressable
+              onPress={() => router.replace("/(auth)/login")}
+              className="py-3 items-center"
+              accessibilityRole="link"
+              accessibilityLabel={t("auth.back_to_sign_in")}
+            >
+              <Text className="text-primary font-medium">{t("auth.back_to_sign_in")}</Text>
+            </Pressable>
+          </View>
+        </FormWrapper>
+      </ScrollView>
+
+      <Toast
+        message={toast?.message ?? ""}
+        variant={toast?.variant ?? "error"}
+        visible={!!toast}
+        onDismiss={() => setToast(null)}
+        position="bottom"
       />
-
-      <Button
-        title={sent ? "Link sent" : "Send Reset Link"}
-        onPress={handleSend}
-        loading={loading}
-        disabled={loading || sent}
-      />
-
-      <Button title="Back to Sign In" onPress={() => router.back()} variant="outline" size="sm" style={styles.backBtn} />
-    </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: spacing[6],
-    justifyContent: "center",
-    paddingTop: spacing[12],
-  },
-  title: {
-    ...typography["2xl"],
-    fontWeight: "700",
-    marginBottom: spacing[2],
-    textAlign: "center",
-    color: colors.gray900,
-  },
-  subtitle: {
-    ...typography.sm,
-    color: colors.gray600,
-    marginBottom: spacing[6],
-    textAlign: "center",
-  },
-  backBtn: { marginTop: spacing[4] },
-});

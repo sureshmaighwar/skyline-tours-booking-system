@@ -1,5 +1,6 @@
 """
 Rate limiting and account lockout for auth endpoints.
+When Redis/cache is down, throttling is skipped (request allowed) to avoid 500s.
 """
 from django.core.cache import cache
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
@@ -16,33 +17,52 @@ def get_lockout_key(identifier: str) -> str:
 
 def record_failed_login(identifier: str) -> int:
     """Record a failed login; return current fail count."""
-    key = get_lockout_key(identifier)
-    count = cache.get(key, 0) + 1
-    cache.set(key, count, timeout=LOCKOUT_DURATION_SECONDS)
-    return count
+    try:
+        key = get_lockout_key(identifier)
+        count = cache.get(key, 0) + 1
+        cache.set(key, count, timeout=LOCKOUT_DURATION_SECONDS)
+        return count
+    except Exception:
+        return 0
 
 
 def clear_failed_logins(identifier: str) -> None:
-    cache.delete(get_lockout_key(identifier))
+    try:
+        cache.delete(get_lockout_key(identifier))
+    except Exception:
+        pass
 
 
 def is_locked_out(identifier: str) -> bool:
-    return cache.get(get_lockout_key(identifier), 0) >= LOCKOUT_COUNT
+    try:
+        return cache.get(get_lockout_key(identifier), 0) >= LOCKOUT_COUNT
+    except Exception:
+        return False
 
 
-class AuthAnonThrottle(AnonRateThrottle):
+class CacheResilientThrottleMixin:
+    """If cache (e.g. Redis) is down, allow the request instead of returning 500."""
+
+    def allow_request(self, request, view):
+        try:
+            return super().allow_request(request, view)
+        except Exception:
+            return True
+
+
+class AuthAnonThrottle(CacheResilientThrottleMixin, AnonRateThrottle):
     """100 requests per minute for anonymous (public auth endpoints)."""
     rate = "100/m"
     scope = "auth_anon"
 
 
-class AuthUserThrottle(UserRateThrottle):
+class AuthUserThrottle(CacheResilientThrottleMixin, UserRateThrottle):
     """1000 requests per minute for authenticated users."""
     rate = "1000/m"
     scope = "auth_user"
 
 
-class PasswordResetThrottle(AnonRateThrottle):
+class PasswordResetThrottle(CacheResilientThrottleMixin, AnonRateThrottle):
     """5 requests per minute for forgot-password."""
     rate = "5/m"
     scope = "password_reset"

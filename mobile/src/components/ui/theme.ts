@@ -1,22 +1,29 @@
 /**
- * Design tokens for Skyline Tours mobile UI.
- * Use with StyleSheet; Tailwind config extends these for NativeWind.
+ * Design system tokens for Stayline mobile UI.
+ * Use consistently across all pages. See mobile/src/styles/DESIGN_SYSTEM.md.
+ * RTL: Use I18nManager.isRTL for layout direction.
  */
 export const colors = {
-  primary: "#1976d2",
-  primaryDark: "#1565c0",
-  primaryLight: "#42a5f5",
-  secondary: "#9c27b0",
-  secondaryDark: "#7b1fa2",
-  secondaryLight: "#ba68c8",
-  success: "#2e7d32",
-  successLight: "#4caf50",
-  warning: "#ed6c02",
-  warningLight: "#ff9800",
-  error: "#d32f2f",
-  errorLight: "#ef5350",
+  // Stayline brand
+  primary: "#1e40af",
+  primaryDark: "#1e3a8a",
+  primaryLight: "#3b82f6",
+  secondary: "#3b82f6",
+  secondaryDark: "#2563eb",
+  secondaryLight: "#60a5fa",
+  accent: "#ec4899",
+  accentDark: "#db2777",
+  accentLight: "#f472b6",
+  // Semantic (design system)
+  success: "#10b981",
+  successLight: "#34d399",
+  warning: "#f59e0b",
+  warningLight: "#fbbf24",
+  error: "#ef4444",
+  errorLight: "#f87171",
   info: "#0288d1",
   infoLight: "#03a9f4",
+  // Neutrals
   white: "#ffffff",
   black: "#000000",
   gray50: "#fafafa",
@@ -29,8 +36,12 @@ export const colors = {
   gray700: "#616161",
   gray800: "#424242",
   gray900: "#212121",
+  // Border (design system card/input)
+  border: "#e5e7eb",
+  borderInput: "#d1d5db",
 } as const;
 
+/** 4px grid */
 export const spacing = {
   0: 0,
   1: 4,
@@ -47,14 +58,16 @@ export const spacing = {
   24: 96,
 } as const;
 
+/** Font sizes and line heights. Body ~1.4, headings ~1.2 */
 export const typography = {
   xs: { fontSize: 12, lineHeight: 16 },
   sm: { fontSize: 14, lineHeight: 20 },
   base: { fontSize: 16, lineHeight: 24 },
-  lg: { fontSize: 18, lineHeight: 28 },
+  lg: { fontSize: 18, lineHeight: 22 },
   xl: { fontSize: 20, lineHeight: 28 },
-  "2xl": { fontSize: 24, lineHeight: 32 },
-  "3xl": { fontSize: 30, lineHeight: 36 },
+  "2xl": { fontSize: 24, lineHeight: 29 },
+  "3xl": { fontSize: 32, lineHeight: 38 },
+  "4xl": { fontSize: 40, lineHeight: 44 },
 } as const;
 
 export const radius = {
@@ -67,28 +80,39 @@ export const radius = {
   full: 9999,
 } as const;
 
+export const danger = colors.error;
+
+/** sm = cards default, md = hover/dropdown, lg = modal */
 export const shadows = {
   sm: {
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
     elevation: 2,
   },
   md: {
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
-    shadowRadius: 4,
+    shadowRadius: 8,
     elevation: 4,
   },
   lg: {
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
-    shadowRadius: 8,
+    shadowRadius: 16,
     elevation: 8,
   },
+} as const;
+
+/** Animation durations (ms). Use with Reanimated withTiming(ease-out). */
+export const animation = {
+  fadeIn: 300,
+  slideUp: 300,
+  scaleIn: 200,
+  hover: 150,
 } as const;
 
 export const theme = {
@@ -97,6 +121,8 @@ export const theme = {
   typography,
   radius,
   shadows,
+  animation,
+  danger,
 } as const;
 
 export type Theme = typeof theme;

@@ -16,6 +16,9 @@ class UserSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(source="uuid", read_only=True)
     role_display = serializers.CharField(source="get_role_display", read_only=True)
     auth_provider_display = serializers.CharField(source="get_auth_provider_display", read_only=True)
+    name = serializers.SerializerMethodField(read_only=True)
+    email_verified = serializers.SerializerMethodField(read_only=True)
+    phone_verified = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = User
@@ -25,19 +28,47 @@ class UserSerializer(serializers.ModelSerializer):
             "email",
             "first_name",
             "last_name",
+            "name",
             "phone",
             "role",
             "role_display",
             "auth_provider",
             "auth_provider_display",
             "is_verified",
+            "email_verified",
+            "phone_verified",
+            "date_of_birth",
             "is_active",
             "is_staff",
             "date_joined",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "date_joined", "created_at", "updated_at", "is_verified"]
+        read_only_fields = [
+            "id", "date_joined", "created_at", "updated_at",
+            "is_verified", "email_verified", "phone_verified", "name",
+        ]
+
+    def get_name(self, obj):
+        parts = [obj.first_name or "", obj.last_name or ""]
+        return " ".join(p for p in parts if p).strip() or None
+
+    def get_email_verified(self, obj):
+        return getattr(obj, "is_verified", False)
+
+    def get_phone_verified(self, obj):
+        return bool(getattr(obj, "phone", None) and str(obj.phone).strip())
+
+    def to_internal_value(self, data):
+        """Allow 'name' on update: split into first_name, last_name."""
+        if isinstance(data, dict) and "name" in data:
+            data = dict(data)
+            name = (data.pop("name") or "").strip()
+            if name and not (data.get("first_name") or data.get("last_name")):
+                parts = name.split(None, 1)
+                data["first_name"] = parts[0] if parts else ""
+                data["last_name"] = parts[1] if len(parts) > 1 else ""
+        return super().to_internal_value(data)
 
 
 class UserCreateSerializer(serializers.ModelSerializer):
@@ -116,16 +147,30 @@ PasswordResetSerializer = PasswordResetRequestSerializer
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):
-    """Confirm password reset with token."""
+    """Confirm password reset with token. Accepts 'password' or 'new_password' for frontend compatibility."""
     token = serializers.CharField()
     new_password = serializers.CharField(
+        required=False,
         min_length=8,
         validators=[validate_password, validate_password_strength],
     )
-    new_password_confirm = serializers.CharField()
+    new_password_confirm = serializers.CharField(required=False)
+    password = serializers.CharField(required=False, min_length=8)
 
     def validate(self, attrs):
-        if attrs["new_password"] != attrs["new_password_confirm"]:
+        # Allow single 'password' from mobile app
+        password = attrs.get("password")
+        new_password = attrs.get("new_password")
+        if password and not new_password:
+            validate_password(password)
+            validate_password_strength(password)
+            attrs["new_password"] = password
+            attrs["new_password_confirm"] = password
+        new_password = attrs.get("new_password")
+        new_password_confirm = attrs.get("new_password_confirm")
+        if not new_password:
+            raise serializers.ValidationError({"new_password": "New password is required."})
+        if new_password != new_password_confirm:
             raise serializers.ValidationError({"new_password_confirm": "Passwords do not match."})
         return attrs
 

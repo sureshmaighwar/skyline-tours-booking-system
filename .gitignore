@@ -19,7 +19,11 @@ build/
 .env
 .env.local
 .env.*.local
+.env.production
 !.env.example
+!.env.development
+!.env.staging
+!.env.production.example
 
 # IDE / OS
 .DS_Store

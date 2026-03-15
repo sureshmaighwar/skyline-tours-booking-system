@@ -57,7 +57,7 @@ class RoomViewSet(viewsets.ModelViewSet):
     ordering = ["floor_number", "room_number"]
     lookup_field = "uuid"
     lookup_url_kwarg = "uuid"
-    pagination_class = RoomCursorPagination
+    pagination_class = RoomPagination
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):

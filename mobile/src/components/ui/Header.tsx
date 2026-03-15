@@ -2,8 +2,9 @@
  * Header: logo, title, optional back button, right actions (notifications, settings).
  */
 import React from "react";
-import { View, Text, Pressable, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, Pressable, StyleSheet, ViewStyle, I18nManager } from "react-native";
 import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
 import { colors, spacing, typography } from "./theme";
 
 export interface HeaderProps {
@@ -24,6 +25,7 @@ export function Header({
   style,
 }: HeaderProps) {
   const router = useRouter();
+  const { t } = useTranslation();
 
   const handleBack = () => {
     if (onBack) onBack();
@@ -32,20 +34,20 @@ export function Header({
 
   return (
     <View style={[styles.header, style]} accessibilityRole="header">
-      <View style={styles.left}>
+      <View style={[styles.left, I18nManager.isRTL && styles.leftRTL]}>
         {showBack ? (
           <Pressable
             onPress={handleBack}
             hitSlop={12}
             style={styles.backBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel={t("ui.go_back")}
           >
             <Text style={styles.backText}>←</Text>
           </Pressable>
         ) : null}
         {logo && !title ? (
-          <Text style={styles.logo}>Skyline Tours</Text>
+          <Text style={styles.logo}>{t("ui.stayline_logo")}</Text>
         ) : title ? (
           <Text style={styles.title} numberOfLines={1}>
             {title}
@@ -53,7 +55,7 @@ export function Header({
         ) : null}
       </View>
       {rightActions ? (
-        <View style={styles.right}>{rightActions}</View>
+        <View style={[styles.right, I18nManager.isRTL && styles.rightRTL]}>{rightActions}</View>
       ) : null}
     </View>
   );
@@ -75,6 +77,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     flex: 1,
+  },
+  leftRTL: {
+    flexDirection: "row-reverse",
   },
   backBtn: {
     padding: spacing[2],
@@ -99,6 +104,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[2],
+  },
+  rightRTL: {
+    flexDirection: "row-reverse",
   },
 });
 

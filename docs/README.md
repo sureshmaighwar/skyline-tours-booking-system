@@ -9,16 +9,23 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | Document | Description |
 |----------|-------------|
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | **Start here** — where to find each doc (single reference) |
+| [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) | **Full project guide** — APIs, auth, security, DB, mobile, design, shared (module-by-module) |
 | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | Module-by-module analysis: backend config & apps, mobile, shared |
 | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) | Complete project file tree and URL mount points |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, data flow, tech stack |
 | [API_REFERENCE.md](API_REFERENCE.md) | REST API endpoints reference |
+| [ADMIN_GUIDE.md](ADMIN_GUIDE.md) | Admin dashboard: stats, bookings, rooms, system health, settings |
 | [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) | Step-by-step installation (backend + mobile, Docker, troubleshooting) |
 | [DATABASE_SETUP.md](DATABASE_SETUP.md) | Database creation and Django migrations |
 | [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md) | Mobile app: navigation, state, API, offline, security |
 | [MOBILE_MIGRATION_GUIDE.md](MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
 | [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) | Shared vs platform-specific code; imports; testing |
 | [editor/README.md](editor/README.md) | Editor/Cursor-related exports (optional) |
+| [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) | Push to GitHub: branches, commits, script |
+| [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | Deployment: Docker, Nginx, SSL, scripts, CI/CD |
+| [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Backup and restore procedures |
+| [MONITORING.md](MONITORING.md) | Health, metrics, Sentry, logging |
+| [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md) | Docker Hub (sainsuresh): build, push, deploy with one command |
 
 ---
 

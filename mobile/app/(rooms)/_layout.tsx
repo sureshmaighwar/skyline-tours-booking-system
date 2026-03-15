@@ -1,27 +1,18 @@
 /**
- * Rooms stack layout: header with search placeholder.
+ * Rooms stack layout: back button, room detail header.
  */
 import { Stack } from "expo-router";
-import { View, Text, StyleSheet } from "react-native";
-import { colors, typography } from "@/components/ui/theme";
+import { useTranslation } from "react-i18next";
 
 export default function RoomsLayout() {
+  const { t } = useTranslation();
   return (
     <Stack
       screenOptions={{
         headerShown: true,
-        headerTitle: "Rooms",
-        headerRight: () => (
-          <View style={styles.searchPlaceholder}>
-            <Text style={styles.searchText}>Search</Text>
-          </View>
-        ),
+        headerTitle: t("rooms.title"),
+        headerBackTitle: t("common.back"),
       }}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  searchPlaceholder: { marginRight: 16 },
-  searchText: { ...typography.sm, color: colors.primary, fontWeight: "500" },
-});

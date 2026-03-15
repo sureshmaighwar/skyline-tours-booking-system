@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "expo-router";
 import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@shared/store";
+import type { AuthState } from "@/shared";
 import { View, StyleSheet, ActivityIndicator } from "react-native";
 import { Text } from "react-native-paper";
 

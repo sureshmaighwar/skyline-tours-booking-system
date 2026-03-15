@@ -1,60 +1,44 @@
 /**
- * Navigation param lists for Skyline Tours mobile app.
- * Used for type-safe routing and deep linking.
+ * Navigation types for Expo Router / React Navigation. Deep link paths match LinkingConfig.
  */
-
-/** Root stack: Auth flow, Main app, Modals, and deep-link screens */
 export type RootStackParamList = {
-  Auth: undefined;
-  Main: undefined;
-  /** Modal screens (e.g. booking confirmation, payment) */
-  Modals: undefined;
-  /** Deep link: booking/:id */
-  Booking: { id: string };
-  /** Deep link: payment/:status */
-  Payment: { status: string };
-  /** Deep link: verify/:token */
-  Verify: { token: string };
+  "(tabs)": undefined;
+  "(auth)": undefined;
+  "(auth)/login": undefined;
+  "(auth)/register": undefined;
+  "(auth)/forgot-password": undefined;
+  "(rooms)": { id: string };
+  "(rooms)/[id]": { id: string };
+  "(booking)": { id: string };
+  "(booking)/[id]": { id: string };
+  "(admin)": undefined;
+  "(admin)/dashboard": undefined;
+  "(admin)/rooms": undefined;
+  "(admin)/bookings": undefined;
+  "(admin)/customers": undefined;
+  "(admin)/roles": undefined;
+  "(admin)/reports": undefined;
+  "(admin)/settings": undefined;
 };
 
-/** Auth stack screens */
 export type AuthStackParamList = {
-  Login: undefined;
-  Register: undefined;
-  ForgotPassword: undefined;
+  login: undefined;
+  register: undefined;
+  "forgot-password": undefined;
 };
 
-/** Main bottom tab screens */
 export type MainTabParamList = {
-  Home: undefined;
-  Rooms: undefined;
-  Bookings: undefined;
-  Profile: undefined;
-};
-
-/** Room detail (e.g. from Rooms tab) */
-export type RoomStackParamList = {
-  RoomList: undefined;
-  RoomDetail: { id: string };
-};
-
-/** Booking flow */
-export type BookingStackParamList = {
-  Checkout: { roomId: string };
-  Confirmation: { bookingId: string };
-};
-
-/** Deep link params */
-export type DeepLinkParams = {
-  'booking/:id': { id: string };
-  'payment/:status': { status: string };
-  'verify/:token': { token: string };
+  index: undefined;
+  rooms: undefined;
+  bookings: undefined;
+  profile: undefined;
+  about: undefined;
+  contact: undefined;
 };
 
 declare global {
   namespace ReactNavigation {
     interface RootParamList extends RootStackParamList {}
     interface AuthParamList extends AuthStackParamList {}
-    interface MainParamList extends MainTabParamList {}
   }
 }
