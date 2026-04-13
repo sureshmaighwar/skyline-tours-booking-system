@@ -2,11 +2,11 @@
  * useAuth: auth state, token validity, auto-refresh, logout.
  */
 import { useCallback, useEffect, useRef } from "react";
+
+import { logoutSession } from "@/services/auth.service";
+import { getProfile , setTokenGetter } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
 import { clearRoomsFilters } from "@/store/roomsStore";
-import { getProfile } from "@/shared";
-import { setTokenGetter } from "@/shared";
-import { clearTokens } from "@/services/auth.service";
 
 export function useAuth() {
   const { user, token, isAuthenticated, login, logout: storeLogout, setUser } = useAuthStore();
@@ -18,7 +18,7 @@ export function useAuth() {
       refreshTimeoutRef.current = null;
     }
     setTokenGetter(() => null);
-    await clearTokens();
+    await logoutSession();
     clearRoomsFilters();
     storeLogout();
   }, [storeLogout]);
@@ -32,9 +32,8 @@ export function useAuth() {
 
     const refreshProfile = async () => {
       try {
-        const res = await getProfile();
-        const data = res.data;
-        if (data) setUser(data);
+        const profile = await getProfile();
+        if (profile) setUser(profile);
       } catch {
         logout();
       }

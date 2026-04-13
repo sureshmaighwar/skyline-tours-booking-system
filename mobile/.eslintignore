@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.expo/
+web-build/
+coverage/
+*.min.js
+babel.config.js
+metro.config.js
+tailwind.config.js
+postcss.config.js

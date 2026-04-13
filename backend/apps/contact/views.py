@@ -2,6 +2,8 @@
 Contact app API views: POST contact form, GET FAQs.
 """
 import logging
+
+from django.db import DatabaseError, OperationalError, ProgrammingError
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -62,6 +64,10 @@ class FAQListView(APIView):
     throttle_classes = [PublicRateThrottle]
 
     def get(self, request):
-        qs = FAQ.objects.filter(is_active=True)
-        serializer = FAQSerializer(qs, many=True)
-        return Response(serializer.data)
+        try:
+            qs = FAQ.objects.filter(is_active=True)
+            serializer = FAQSerializer(qs, many=True)
+            return Response(serializer.data)
+        except (OperationalError, ProgrammingError, DatabaseError) as e:
+            logger.warning("FAQ list unavailable (table or DB error): %s", e)
+            return Response([])

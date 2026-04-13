@@ -2,9 +2,11 @@
  * Why Choose Stayline: gradient #1e40af to #3b82f6, "The Stayline Experience", 4 feature cards (white 10% opacity).
  */
 import React from "react";
+
 import { View, Text, useWindowDimensions, I18nManager, StyleSheet } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 
 const FEATURES: { key: "luxury" | "locations" | "support" | "price"; icon: string }[] = [
   { key: "luxury", icon: "crown" },
@@ -17,13 +19,15 @@ export function WhyChooseSection() {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
-  const padding = 24;
+  const padding = width < 400 ? 16 : 24;
   const gap = 16;
   const numCols = width >= 768 ? 2 : 1;
-  const cardWidth = numCols === 2 ? (width - padding * 2 - gap) / 2 : width - padding * 2;
+  const cardWidth = numCols === 2
+    ? (width - padding * 2 - gap) / 2
+    : Math.max(280, width - padding * 2);
 
   return (
-    <View style={[styles.section, isRTL && styles.sectionRTL]}>
+    <View style={[styles.section, isRTL && styles.sectionRTL, { paddingHorizontal: padding }]}>
       <Text style={styles.title}>{t("home.why_choose.title")}</Text>
       <View style={styles.grid}>
         {FEATURES.map(({ key, icon }, index) => (
@@ -51,9 +55,9 @@ export function WhyChooseSection() {
 const styles = StyleSheet.create({
   section: {
     paddingVertical: 48,
-    paddingHorizontal: 24,
     backgroundColor: "#1e40af",
     overflow: "hidden",
+    maxWidth: "100%",
   },
   sectionRTL: {
     writingDirection: "rtl",

@@ -1,6 +1,6 @@
 # Skyline Tours Room Booking - Backend dependencies
-# Django 5.x
-Django>=5.0,<6
+# Django 5.2+ required for CompositePrimaryKey on junction models (room_amenity, room_platform).
+Django>=5.2,<6
 djangorestframework>=3.14,<4
 djangorestframework-simplejwt>=5.3,<6
 django-filter>=23.5,<24
@@ -25,6 +25,11 @@ python-dotenv>=1.0,<2
 google-auth>=2.27,<3
 # django-allauth for OAuth (web flows; API uses token-based /api/auth/google and /api/auth/facebook)
 django-allauth>=0.63.0,<0.64
+# social-auth-app-django — token-based OAuth (mobile/web access_token → JWT)
+social-auth-app-django==5.4.0
+social-auth-core==4.5.1
+requests-oauthlib==1.3.1
+oauthlib==3.2.2
 requests>=2.31,<3
 # Door locks: encryption, MQTT
 cryptography>=42.0,<43

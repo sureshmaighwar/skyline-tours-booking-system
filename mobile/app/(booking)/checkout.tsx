@@ -1,8 +1,9 @@
 /**
- * Checkout: 4-step wizard (Summary → Guest → Payment → Confirmation via navigate).
- * Progress 1/4, 2/4, 3/4. RTL, i18n. Pay Now → createBooking + processPayment → confirmation.
+ * Checkout: 4-step wizard — Guest → Summary → Payment → Confirmation (inline).
+ * Sticky progress, fixed bottom CTA, RTL/i18n, blur validation, animations.
  */
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+
 import {
   View,
   Text,
@@ -12,28 +13,89 @@ import {
   Image,
   I18nManager,
   TextInput,
+  Platform,
+  Share,
+  ActivityIndicator,
+  Animated as RNAnimated,
 } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Button, Input } from "@/components/ui";
-import { getRoomById, createBooking } from "@/services/rooms.service";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useQuery } from "@tanstack/react-query";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useTranslation } from "react-i18next";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { z } from "zod";
+
+import { Input, PhoneInput } from "@/components/ui";
+import {
+  SlideLeftView,
+  ScaleInView,
+  AnimatedButton,
+  FadeInViewDelayed,
+} from "@/components/ui/Animated";
+import { colors, shadows, radius } from "@/components/ui/theme";
+import { COUNTRIES, DEFAULT_COUNTRY } from "@/data/countries";
+import { reservationsService } from "@/services/reservations.service";
 import { processPayment } from "@/services/payment.service";
+import { getRoomById } from "@/services/rooms.service";
+import type { RoomDetail } from "@/services/rooms.service";
+import { useAuthStore } from "@/store/authStore";
 import { usePaymentStore } from "@/store/paymentStore";
+import { trackEvent } from "@/utils/analytics";
+import { APP_CURRENCY_CODE, formatCurrency } from "@/utils/currency";
+import { getErrorMessage } from "@/utils/errorHandler";
+import { resolveApiAssetUrl } from "@/utils/mediaUrl";
+import { isValidRoomLookupId } from "@/utils/roomId";
 import {
   guestInfoSchema,
   paymentCardSchema,
   billingSchema,
+  getCardType,
 } from "@/validators/payment.validator";
 
 const STEPS = 4;
 const TAX_RATE = 0.1;
 const SERVICE_FEE_RATE = 0.05;
+const GUEST_INFO_STORAGE_KEY = "stayline_guest_checkout_info";
+
+const PAYMENT_METHODS_UI = ["card", "paypal", "cash"] as const;
+
+type PaymentMethodUi = (typeof PAYMENT_METHODS_UI)[number];
+
+function splitStoredPhone(full: string): { dial: string; national: string } {
+  const trimmed = (full || "").trim();
+  if (!trimmed) return { dial: DEFAULT_COUNTRY.dialCode, national: "" };
+  const sorted = [...COUNTRIES].sort((a, b) => b.dialCode.length - a.dialCode.length);
+  for (const c of sorted) {
+    if (trimmed.startsWith(c.dialCode)) {
+      return { dial: c.dialCode, national: trimmed.slice(c.dialCode.length).replace(/\D/g, "") };
+    }
+  }
+  return { dial: DEFAULT_COUNTRY.dialCode, national: trimmed.replace(/\D/g, "") };
+}
+
+function roomTypeLabel(room: RoomDetail | undefined): string {
+  if (!room?.room_type) return "—";
+  if (typeof room.room_type === "object" && room.room_type) {
+    const o = room.room_type as { name?: string; type?: string };
+    if (o.name) return String(o.name);
+    if (o.type) return String(o.type);
+  }
+  return String(room.room_type);
+}
+
+function cardBrandIcon(t: ReturnType<typeof getCardType>): keyof typeof MaterialCommunityIcons.glyphMap {
+  if (t === "visa") return "credit-card";
+  if (t === "mastercard") return "credit-card-outline";
+  if (t === "amex") return "credit-card-multiple";
+  return "credit-card-outline";
+}
 
 export default function CheckoutScreen() {
   const router = useRouter();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const isRTL = I18nManager.isRTL;
   const params = useLocalSearchParams<{
     roomId?: string;
@@ -41,24 +103,48 @@ export default function CheckoutScreen() {
     checkOut?: string;
     adults?: string;
     children?: string;
+    returnTo?: string;
   }>();
 
   const roomId = params.roomId ?? "";
+  const roomIdOk = isValidRoomLookupId(roomId);
   const checkIn = params.checkIn ?? "";
   const checkOut = params.checkOut ?? "";
   const adults = parseInt(params.adults ?? "1", 10) || 1;
   const children = parseInt(params.children ?? "0", 10) || 0;
 
   const [step, setStep] = useState(0);
+  const [checkoutMode, setCheckoutMode] = useState<"guest" | "account">("guest");
   const [promoCode, setPromoCode] = useState("");
+  const [promoDiscountPercent, setPromoDiscountPercent] = useState(0);
+  const [promoMessage, setPromoMessage] = useState<"ok" | "bad" | null>(null);
   const [guestFullName, setGuestFullName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
+  const [phoneDial, setPhoneDial] = useState(DEFAULT_COUNTRY.dialCode);
+  const [phoneNational, setPhoneNational] = useState("");
   const [guestIdPassport, setGuestIdPassport] = useState("");
+  const [guestAddress, setGuestAddress] = useState("");
   const [specialRequests, setSpecialRequests] = useState("");
   const [termsAgree, setTermsAgree] = useState(false);
+  const [newsletterSubscription, setNewsletterSubscription] = useState(true);
   const [paymentTermsAgree, setPaymentTermsAgree] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [policyExpanded, setPolicyExpanded] = useState(false);
+  const [successPayload, setSuccessPayload] = useState<{
+    reservationRef: string;
+    paymentRef?: string;
+    roomNumber: string;
+    email: string;
+    guestName: string;
+    total: number;
+    isGuest: boolean;
+  } | null>(null);
+
+  const shakeX = useRef(new RNAnimated.Value(0)).current;
+  const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const isAuthenticated = !!token;
 
   const {
     paymentMethod,
@@ -73,11 +159,87 @@ export default function CheckoutScreen() {
     resetPayment,
   } = usePaymentStore();
 
-  const { data: room } = useQuery({
-    queryKey: ["room", roomId],
-    queryFn: () => getRoomById(roomId),
-    enabled: !!roomId,
+  const fullPhone = `${phoneDial}${phoneNational.replace(/\D/g, "")}`;
+
+  const patchError = useCallback((field: string, msg?: string) => {
+    setErrors((prev) => {
+      const next = { ...prev };
+      if (msg) next[field] = msg;
+      else delete next[field];
+      return next;
+    });
+  }, []);
+
+  const runShake = useCallback(() => {
+    shakeX.setValue(0);
+    RNAnimated.sequence([
+      RNAnimated.timing(shakeX, { toValue: 8, duration: 40, useNativeDriver: true }),
+      RNAnimated.timing(shakeX, { toValue: -8, duration: 40, useNativeDriver: true }),
+      RNAnimated.timing(shakeX, { toValue: 6, duration: 40, useNativeDriver: true }),
+      RNAnimated.timing(shakeX, { toValue: 0, duration: 40, useNativeDriver: true }),
+    ]).start();
+  }, [shakeX]);
+
+  useEffect(() => {
+    if (isAuthenticated) setCheckoutMode("account");
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (paymentMethod === "bank" || !PAYMENT_METHODS_UI.includes(paymentMethod as PaymentMethodUi)) {
+      setPaymentMethod("card");
+    }
+  }, [paymentMethod, setPaymentMethod]);
+
+  const { data: room, isLoading: roomLoading } = useQuery({
+    queryKey: ["room", "checkout", roomId],
+    queryFn: () => {
+      if (!isValidRoomLookupId(roomId)) {
+        return Promise.reject(new Error("INVALID_ROOM_ID"));
+      }
+      return getRoomById(roomId);
+    },
+    enabled: !!roomId && roomIdOk,
   });
+
+  useEffect(() => {
+    AsyncStorage.getItem(GUEST_INFO_STORAGE_KEY).then((raw) => {
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as {
+          fullName?: string;
+          email?: string;
+          phone?: string;
+          address?: string;
+          newsletterSubscription?: boolean;
+        };
+        if (parsed.fullName) setGuestFullName(parsed.fullName);
+        if (parsed.email) setGuestEmail(parsed.email);
+        if (parsed.phone) {
+          const sp = splitStoredPhone(parsed.phone);
+          setPhoneDial(sp.dial);
+          setPhoneNational(sp.national);
+        }
+        if (parsed.address) setGuestAddress(parsed.address);
+        if (typeof parsed.newsletterSubscription === "boolean") {
+          setNewsletterSubscription(parsed.newsletterSubscription);
+        }
+      } catch {
+        /* ignore: corrupted local draft */
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    trackEvent("checkout_step_view", {
+      step: step + 1,
+      mode: checkoutMode,
+      authenticated: isAuthenticated,
+    });
+  }, [step, checkoutMode, isAuthenticated]);
+
+  useEffect(() => {
+    if (errors.payment) runShake();
+  }, [errors.payment, runShake]);
 
   const nights = useMemo(() => {
     if (!checkIn || !checkOut) return 0;
@@ -86,25 +248,34 @@ export default function CheckoutScreen() {
     return Math.max(1, Math.ceil((b - a) / (1000 * 60 * 60 * 24)));
   }, [checkIn, checkOut]);
 
-  const pricePerNight = parseFloat(String(room?.price_per_night ?? "0"), 10) || 0;
+  const pricePerNight = parseFloat(String(room?.price_per_night ?? "0")) || 0;
   const roomCharges = pricePerNight * nights;
   const taxes = Math.round(roomCharges * TAX_RATE);
   const serviceFee = Math.round(roomCharges * SERVICE_FEE_RATE);
-  const total = roomCharges + taxes + serviceFee;
+  const discountAmount = Math.round((roomCharges * promoDiscountPercent) / 100);
+  const total = Math.max(0, roomCharges + taxes + serviceFee - discountAmount);
 
-  const validateStep1 = () => true;
-  const validateStep2 = () => {
-    const result = guestInfoSchema.safeParse({
-      fullName: guestFullName,
-      email: guestEmail,
-      phone: guestPhone,
-      idPassport: guestIdPassport || undefined,
-      specialRequests: specialRequests || undefined,
-      termsAgree,
-    });
-    if (!result.success) {
+  const guestPayloadParsed = useMemo(
+    () =>
+      guestInfoSchema.safeParse({
+        fullName: guestFullName.trim(),
+        email: guestEmail.trim(),
+        phone: fullPhone,
+        idPassport: guestIdPassport || undefined,
+        specialRequests: specialRequests || undefined,
+        termsAgree,
+      }),
+    [guestFullName, guestEmail, fullPhone, guestIdPassport, specialRequests, termsAgree]
+  );
+
+  const validateStep0 = useCallback(() => {
+    if (isAuthenticated && checkoutMode === "account") {
+      setErrors({});
+      return true;
+    }
+    if (!guestPayloadParsed.success) {
       const e: Record<string, string> = {};
-      result.error.issues.forEach((i) => {
+      guestPayloadParsed.error.issues.forEach((i) => {
         const path = i.path[0]?.toString() ?? "form";
         e[path] = t(i.message as string);
       });
@@ -113,8 +284,11 @@ export default function CheckoutScreen() {
     }
     setErrors({});
     return true;
-  };
-  const validateStep3 = () => {
+  }, [isAuthenticated, checkoutMode, guestPayloadParsed, t]);
+
+  const canProceedStep0 = isAuthenticated && checkoutMode === "account" ? true : guestPayloadParsed.success;
+
+  const validateStep2 = useCallback(() => {
     if (paymentMethod === "card") {
       const cardNum = cardDetails.number.replace(/\s/g, "");
       const resultCard = paymentCardSchema.safeParse({
@@ -144,357 +318,1149 @@ export default function CheckoutScreen() {
     }
     setErrors({});
     return true;
+  }, [paymentMethod, cardDetails, billingAddress, paymentTermsAgree, t]);
+
+  const onBlurField = useCallback(
+    (field: string) => {
+      setTouched((prev) => ({ ...prev, [field]: true }));
+      if (field === "fullName") {
+        const r = z.string().min(2).safeParse(guestFullName.trim());
+        patchError("fullName", r.success ? undefined : t("errors.full_name_min"));
+      }
+      if (field === "email") {
+        const r = z.string().email().safeParse(guestEmail.trim());
+        patchError("email", r.success ? undefined : t("errors.invalid_email"));
+      }
+      if (field === "phone") {
+        const r = guestInfoSchema.shape.phone.safeParse(fullPhone);
+        patchError("phone", r.success ? undefined : t("errors.phone_invalid"));
+      }
+    },
+    [guestFullName, guestEmail, fullPhone, patchError, t]
+  );
+
+  const applyPromo = () => {
+    const code = promoCode.trim().toUpperCase();
+    if (code === "SAVE10" || code === "WELCOME10") {
+      setPromoDiscountPercent(10);
+      setPromoMessage("ok");
+    } else if (code) {
+      setPromoDiscountPercent(0);
+      setPromoMessage("bad");
+    } else {
+      setPromoDiscountPercent(0);
+      setPromoMessage(null);
+    }
   };
 
-  const next = () => {
-    if (step === 0 && !validateStep1()) return;
-    if (step === 1 && !validateStep2()) return;
-    if (step === 2 && !validateStep3()) return;
-    if (step < 2) setStep(step + 1);
+  const goNext = () => {
+    if (step === 0 && !validateStep0()) return;
+    if (step === 1 && (!roomIdOk || !room)) return;
+    if (step < STEPS - 2) setStep((s) => s + 1);
   };
 
-  const prev = () => {
-    if (step > 0) setStep(step - 1);
-    else router.back();
+  const goBack = () => {
+    if (step === 0) router.back();
+    else if (step === 3) {
+      setSuccessPayload(null);
+      setStep(2);
+    } else setStep((s) => s - 1);
   };
+
+  const displayEmail = successPayload?.email ?? (isAuthenticated ? user?.email ?? "" : guestEmail);
+  const displayName =
+    successPayload?.guestName ?? (isAuthenticated ? user?.name ?? user?.email ?? "" : guestFullName);
 
   const handlePayNow = async () => {
-    if (!validateStep3() || !roomId || !room) return;
+    if (!validateStep2() || !roomId || !room) return;
     setProcessing(true);
-    setErrors({});
+    setErrors((e) => {
+      const { payment: _p, ...rest } = e;
+      return rest;
+    });
     try {
-      const bookingPayload = {
-        room: Number(roomId) || room.id,
-        check_in_date: checkIn,
-        check_out_date: checkOut,
-        adults,
-        children: children || undefined,
-        special_requests: specialRequests || undefined,
-      };
-      const { id, booking_reference } = await createBooking(bookingPayload);
+      trackEvent("checkout_submit_attempt", { mode: checkoutMode, authenticated: isAuthenticated });
+      const guestData =
+        isAuthenticated && checkoutMode === "account"
+          ? undefined
+          : {
+              full_name: guestFullName.trim(),
+              email: guestEmail.trim(),
+              phone: fullPhone,
+              address: guestAddress.trim() || undefined,
+              agree_to_terms: termsAgree,
+              newsletter_subscription: newsletterSubscription,
+            };
+      const { reservation_reference } = await reservationsService.create(
+        {
+          room: Number(roomId) || room.id,
+          check_in: checkIn,
+          check_out: checkOut,
+          adults,
+          children: children || undefined,
+          special_requests: specialRequests || undefined,
+        },
+        guestData
+      );
+      trackEvent("reservation_created", {
+        reservation_reference,
+        mode: guestData ? "guest" : "authenticated",
+      });
+      await AsyncStorage.setItem(
+        GUEST_INFO_STORAGE_KEY,
+        JSON.stringify({
+          fullName: guestFullName,
+          email: guestEmail,
+          phone: fullPhone,
+          address: guestAddress,
+          newsletterSubscription,
+        })
+      );
       const paymentData = {
         amount: total,
-        currency: "USD",
+        currency: APP_CURRENCY_CODE,
         paymentMethod,
-        bookingReference: booking_reference,
+        reservationReference: reservation_reference,
       };
       const result = await processPayment(paymentData);
       if (result.success) {
         setPaymentStatus("success");
-        resetPayment();
-        router.replace({
-          pathname: "/(booking)/confirmation",
-          params: { success: "true", reference: result.reference ?? booking_reference },
+        const payRef = result.reference ?? reservation_reference;
+        setSuccessPayload({
+          reservationRef: reservation_reference,
+          paymentRef: payRef,
+          roomNumber: String(room.room_number ?? ""),
+          email: displayEmail || guestEmail,
+          guestName: displayName || guestFullName,
+          total,
+          isGuest: !!guestData,
         });
+        resetPayment();
+        setStep(3);
+        trackEvent("checkout_completed", { reservation_reference });
       } else {
+        trackEvent("checkout_payment_failed", { code: result.errorCode ?? "generic" });
         setPaymentStatus("failed", result.errorCode ?? "generic");
         const msg = result.errorCode ? t(`payment.${result.errorCode}`) : result.message;
-        setErrors({ payment: msg });
+        setErrors((e) => ({ ...e, payment: msg ?? t("errors.server_error") }));
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
+      const raw = getErrorMessage(e);
+      trackEvent("checkout_submit_failed", { message: raw });
       setPaymentStatus("failed");
-      setErrors({ payment: e?.message ?? t("errors.server_error") });
+      const conflict = /409|conflict|unavailable|not available|booked|duplicate|room_not_available/i.test(raw);
+      setErrors((prev) => ({
+        ...prev,
+        payment: conflict ? t("errors.room_not_available") + " " + t("booking.try_other_dates") : raw,
+      }));
     } finally {
       setProcessing(false);
     }
   };
 
-  const roomImage = room?.images?.[0] ?? "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=400";
+  const roomImage = useMemo(() => {
+    const raw = room?.images?.[0];
+    const u = resolveApiAssetUrl(typeof raw === "string" ? raw : "");
+    return (
+      u ||
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=400"
+    );
+  }, [room?.images?.[0]]);
+
+  const stepTitles = [
+    t("booking.step_guest"),
+    t("booking.step_summary"),
+    t("booking.step_payment"),
+    t("booking.step_confirm"),
+  ];
+
+  const showFieldCheck = (field: string, ok: boolean) =>
+    touched[field] && ok ? (
+      <MaterialCommunityIcons
+        name="check-circle"
+        size={20}
+        color={colors.success}
+        importantForAccessibility="no-hide-descendants"
+      />
+    ) : null;
+
+  const cardWrap = (children: React.ReactNode) => (
+    <View style={[styles.card, isRTL && styles.cardRTL]}>{children}</View>
+  );
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={[styles.progressRow, isRTL && styles.progressRowRTL]}>
-        <Text style={styles.progressText}>
+    <View style={styles.screen}>
+      <View style={[styles.stickyHeader, { paddingTop: insets.top + 8 }]}>
+        <Text style={[styles.stepCaption, isRTL && styles.textRTL]} accessibilityRole="header">
           {t("common.step", { current: step + 1, total: STEPS })}
         </Text>
-        <View style={[styles.dots, isRTL && styles.dotsRTL]}>
-          {[0, 1, 2].map((i) => (
-            <View key={i} style={[styles.dot, i <= step && styles.dotActive]} />
+        <View style={[styles.segmentedProgress, isRTL && styles.rowReverse]}>
+          {stepTitles.map((label, i) => (
+            <View key={label} style={styles.progressSegWrap}>
+              <View style={[styles.progressSeg, i <= step && styles.progressSegActive]} />
+              <Text
+                numberOfLines={1}
+                style={[styles.progressLabel, i === step && styles.progressLabelActive, isRTL && styles.textRTL]}
+              >
+                {label}
+              </Text>
+            </View>
           ))}
         </View>
       </View>
 
-      {step === 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t("booking.summary")}</Text>
-          {room && (
-            <>
-              <View style={[styles.roomRow, isRTL && styles.roomRowRTL]}>
-                <Image source={{ uri: roomImage }} style={styles.roomImage} />
-                <View style={[styles.roomInfo, isRTL && styles.roomInfoRTL]}>
-                  <Text style={styles.roomNumber}>{t("ui.room")} {room.room_number}</Text>
-                  <Text style={styles.roomPrice}>${pricePerNight} / {t("rooms.per_night")}</Text>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={{
+          paddingTop: insets.top + 88,
+          paddingHorizontal: 16,
+          paddingBottom: insets.bottom + (step === 3 ? 220 : 120),
+        }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {roomId && !roomIdOk ? (
+          <View style={[styles.validationBanner, { marginBottom: 16 }]} accessibilityRole="alert">
+            <MaterialCommunityIcons name="link-variant-off" size={22} color={colors.error} />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={[styles.validationBannerText, { marginBottom: 8 }]}>
+                {t("booking.invalid_room_link", {
+                  defaultValue:
+                    "This checkout link does not contain a valid room ID (for example a mistyped URL or an app route used as a room code).",
+                })}
+              </Text>
+              <Pressable
+                onPress={() => router.replace("/(tabs)/rooms")}
+                style={styles.outlineBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.outlineBtnText}>{t("nav.rooms", { defaultValue: "Browse rooms" })}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {step === 0 && (
+          <SlideLeftView key="s0">
+            {Object.keys(errors).length > 0 ? (
+              <View style={styles.validationBanner} accessibilityRole="alert">
+                <MaterialCommunityIcons name="alert-circle-outline" size={20} color={colors.error} />
+                <Text style={styles.validationBannerText}>{t("booking.validation_fix_below")}</Text>
+              </View>
+            ) : null}
+
+            {cardWrap(
+              <>
+                <Text style={[styles.cardTitle, isRTL && styles.textRTL]}>{t("booking.guest_info")}</Text>
+                <View style={[styles.segmented, isRTL && styles.rowReverse]}>
+                  <Pressable
+                    onPress={() => setCheckoutMode("guest")}
+                    style={[styles.segItem, checkoutMode === "guest" && styles.segItemActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: checkoutMode === "guest" }}
+                  >
+                    <Text style={[styles.segText, checkoutMode === "guest" && styles.segTextActive]}>
+                      {t("booking.guest_checkout")}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setCheckoutMode("account");
+                      if (!isAuthenticated) {
+                        router.push({
+                          pathname: "/(auth)/login",
+                          params: { returnTo: "/(booking)/checkout" },
+                        });
+                      }
+                    }}
+                    style={[styles.segItem, checkoutMode === "account" && styles.segItemActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: checkoutMode === "account" }}
+                  >
+                    <Text style={[styles.segText, checkoutMode === "account" && styles.segTextActive]}>
+                      {t("auth.sign_in")}
+                    </Text>
+                  </Pressable>
                 </View>
+
+                {isAuthenticated && checkoutMode === "account" ? (
+                  <View style={styles.signedInCard}>
+                    <MaterialCommunityIcons name="account-check" size={28} color={colors.primary} />
+                    <Text style={[styles.signedInTitle, isRTL && styles.textRTL]}>
+                      {t("booking.signed_in_as")}
+                    </Text>
+                    <Text style={[styles.signedInEmail, isRTL && styles.textRTL]}>{user?.email}</Text>
+                  </View>
+                ) : null}
+
+                {!isAuthenticated ? (
+                  <View style={styles.loginCard}>
+                    <Text style={[styles.loginTitle, isRTL && styles.textRTL]}>
+                      {t("booking.sign_in_faster_title")}
+                    </Text>
+                    <Text style={[styles.loginSub, isRTL && styles.textRTL]}>
+                      {t("booking.sign_in_faster_subtitle")}
+                    </Text>
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: "/(auth)/login",
+                          params: { returnTo: "/(booking)/checkout" },
+                        })
+                      }
+                      style={styles.loginCta}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("auth.sign_in")}
+                    >
+                      <Text style={styles.loginCtaText}>{t("auth.sign_in")}</Text>
+                    </Pressable>
+                    <Pressable onPress={() => setCheckoutMode("guest")} accessibilityRole="link">
+                      <Text style={styles.linkText}>{t("booking.continue_as_guest")}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {(!isAuthenticated || checkoutMode === "guest") && (
+                  <>
+                    <Input
+                      label={t("auth.full_name")}
+                      value={guestFullName}
+                      onChangeText={(v) => {
+                        setGuestFullName(v);
+                        if (v.trim().length >= 2) patchError("fullName");
+                      }}
+                      onBlur={() => onBlurField("fullName")}
+                      error={errors.fullName}
+                      placeholder={t("auth.full_name_placeholder")}
+                      accessibilityLabel={t("auth.full_name")}
+                      leftIcon={<MaterialCommunityIcons name="account-outline" size={22} color={colors.gray500} />}
+                      rightIcon={showFieldCheck("fullName", guestFullName.trim().length >= 2)}
+                    />
+                    <Input
+                      label={t("auth.email")}
+                      value={guestEmail}
+                      onChangeText={(v) => {
+                        setGuestEmail(v);
+                        if (z.string().email().safeParse(v.trim()).success) patchError("email");
+                      }}
+                      onBlur={() => onBlurField("email")}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      error={errors.email}
+                      placeholder={t("auth.email_placeholder")}
+                      accessibilityLabel={t("auth.email")}
+                      leftIcon={<MaterialCommunityIcons name="email-outline" size={22} color={colors.gray500} />}
+                      rightIcon={showFieldCheck("email", z.string().email().safeParse(guestEmail.trim()).success)}
+                    />
+                    <PhoneInput
+                      label={t("auth.phone")}
+                      value={phoneNational}
+                      dialCode={phoneDial}
+                      onDialCodeChange={setPhoneDial}
+                      onChangeText={(v) => {
+                        setPhoneNational(v);
+                        if (guestInfoSchema.shape.phone.safeParse(fullPhone).success) patchError("phone");
+                      }}
+                      error={errors.phone}
+                      placeholder={t("auth.phone_placeholder")}
+                      accessibilityLabel={t("auth.phone")}
+                    />
+                    <Text
+                      style={[styles.textAreaLabel, isRTL && styles.textRTL]}
+                      accessibilityRole="text"
+                    >
+                      {t("payment.street_address")}
+                    </Text>
+                    <View style={[styles.textAreaRow, !!errors.address && styles.textAreaRowError]}>
+                      <MaterialCommunityIcons name="map-marker-outline" size={22} color={colors.gray500} />
+                      <TextInput
+                        value={guestAddress}
+                        onChangeText={setGuestAddress}
+                        placeholder={t("payment.street_address")}
+                        placeholderTextColor={colors.gray500}
+                        style={[styles.textArea, isRTL && styles.textRTL]}
+                        multiline
+                        accessibilityLabel={t("payment.street_address")}
+                      />
+                    </View>
+                    <Input
+                      label={t("booking.id_passport")}
+                      value={guestIdPassport}
+                      onChangeText={setGuestIdPassport}
+                      placeholder={t("booking.id_passport")}
+                      accessibilityLabel={t("booking.id_passport")}
+                      leftIcon={<MaterialCommunityIcons name="card-account-details-outline" size={22} color={colors.gray500} />}
+                    />
+                    <Text style={[styles.textAreaLabel, isRTL && styles.textRTL]}>{t("booking.special_requests")}</Text>
+                    <TextInput
+                      value={specialRequests}
+                      onChangeText={setSpecialRequests}
+                      placeholder={t("booking.special_requests")}
+                      placeholderTextColor={colors.gray500}
+                      style={[styles.textArea, styles.textAreaBorder, isRTL && styles.textRTL]}
+                      multiline
+                      accessibilityLabel={t("booking.special_requests")}
+                    />
+                    <Pressable
+                      style={[styles.checkboxRow, isRTL && styles.rowReverse]}
+                      onPress={() => setTermsAgree(!termsAgree)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: termsAgree }}
+                    >
+                      <MaterialCommunityIcons
+                        name={termsAgree ? "checkbox-marked" : "checkbox-blank-outline"}
+                        size={26}
+                        color={termsAgree ? colors.primary : colors.gray500}
+                      />
+                      <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("booking.terms_agree")}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.checkboxRow, isRTL && styles.rowReverse]}
+                      onPress={() => setNewsletterSubscription(!newsletterSubscription)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: newsletterSubscription }}
+                    >
+                      <MaterialCommunityIcons
+                        name={newsletterSubscription ? "checkbox-marked" : "checkbox-blank-outline"}
+                        size={26}
+                        color={newsletterSubscription ? colors.primary : colors.gray500}
+                      />
+                      <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("booking.newsletter_subscribe")}</Text>
+                    </Pressable>
+                  </>
+                )}
+              </>
+            )}
+          </SlideLeftView>
+        )}
+
+        {step === 1 && (
+          <SlideLeftView key="s1">
+            {roomLoading ? (
+              <View style={styles.skeletonCard}>
+                <View style={styles.skeletonImg} />
+                <View style={styles.skeletonLine} />
+                <View style={[styles.skeletonLine, { width: "60%" }]} />
               </View>
-              <Text style={styles.line}>{t("booking.check_in")}: {checkIn || "—"}</Text>
-              <Text style={styles.line}>{t("booking.check_out")}: {checkOut || "—"}</Text>
-              <Text style={styles.line}>{t("booking.nights")}: {nights}</Text>
-              <Text style={styles.line}>{t("booking.guests")}: {adults} {t("booking.adults")}, {children} {t("booking.children")}</Text>
-              <View style={styles.divider} />
-              <Text style={styles.line}>{t("booking.room_charges")}: ${roomCharges}</Text>
-              <Text style={styles.line}>{t("booking.taxes")}: ${taxes}</Text>
-              <Text style={styles.line}>{t("booking.service_fee")}: ${serviceFee}</Text>
-              <Text style={[styles.line, styles.totalLine]}>{t("booking.total")}: ${total}</Text>
-            </>
-          )}
-          <Text style={styles.label}>{t("booking.promo_code")}</Text>
-          <TextInput
-            value={promoCode}
-            onChangeText={setPromoCode}
-            placeholder={t("booking.promo_code")}
-            style={[styles.input, isRTL && styles.inputRTL]}
-            placeholderTextColor="#9ca3af"
-          />
-        </View>
-      )}
+            ) : null}
+            {cardWrap(
+              <>
+                <View style={[styles.summaryHeaderRow, isRTL && styles.rowReverse]}>
+                  <Text style={[styles.cardTitle, isRTL && styles.textRTL]}>{t("booking.summary")}</Text>
+                  <Pressable
+                    onPress={() => setStep(0)}
+                    style={styles.iconBtn}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("booking.edit_summary")}
+                  >
+                    <MaterialCommunityIcons name="pencil-outline" size={22} color={colors.primary} />
+                  </Pressable>
+                </View>
+                {room ? (
+                  <View style={[styles.roomHero, isRTL && styles.rowReverse]}>
+                    <Image
+                      source={{ uri: roomImage }}
+                      style={styles.roomHeroImg}
+                      resizeMode="cover"
+                      accessibilityIgnoresInvertColors
+                    />
+                    <View style={styles.roomHeroText}>
+                      <Text style={styles.roomHeroTitle}>
+                        {t("ui.room")} {room.room_number}
+                      </Text>
+                      <Text style={styles.roomHeroMeta}>{roomTypeLabel(room)}</Text>
+                      <Text style={styles.roomHeroMeta}>
+                        {checkIn} → {checkOut}
+                      </Text>
+                      <Text style={styles.roomHeroPrice}>
+                        {formatCurrency(pricePerNight)} / {t("rooms.per_night")}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+                <View style={styles.table}>
+                  <Row label={t("booking.nights")} value={String(nights)} isRTL={isRTL} />
+                  <Row label={t("booking.guests")} value={`${adults} · ${children}`} isRTL={isRTL} />
+                  <Row label={t("booking.subtotal")} value={formatCurrency(roomCharges)} isRTL={isRTL} bold />
+                  <Row label={t("booking.taxes")} value={formatCurrency(taxes)} isRTL={isRTL} />
+                  <Row label={t("booking.service_fee")} value={formatCurrency(serviceFee)} isRTL={isRTL} />
+                  {discountAmount > 0 ? (
+                    <Row label={t("booking.discount")} value={`− ${formatCurrency(discountAmount)}`} isRTL={isRTL} accent />
+                  ) : null}
+                  <View style={styles.divider} />
+                  <Row label={t("booking.total")} value={formatCurrency(total)} isRTL={isRTL} total />
+                </View>
+                <Text style={[styles.textAreaLabel, isRTL && styles.textRTL]}>{t("booking.promo_code")}</Text>
+                <View style={[styles.promoRow, isRTL && styles.rowReverse]}>
+                  <TextInput
+                    value={promoCode}
+                    onChangeText={(v) => {
+                      setPromoCode(v);
+                      setPromoMessage(null);
+                    }}
+                    placeholder={t("booking.promo_code")}
+                    placeholderTextColor={colors.gray500}
+                    style={[styles.promoInput, isRTL && styles.textRTL]}
+                    accessibilityLabel={t("booking.promo_code")}
+                  />
+                  <Pressable onPress={applyPromo} style={styles.promoApply} accessibilityRole="button">
+                    <Text style={styles.promoApplyText}>{t("booking.apply_promo")}</Text>
+                  </Pressable>
+                </View>
+                {promoMessage === "ok" ? (
+                  <Text style={styles.promoOk}>{t("booking.promo_applied")}</Text>
+                ) : null}
+                {promoMessage === "bad" ? (
+                  <Text style={styles.promoBad}>{t("booking.promo_invalid")}</Text>
+                ) : null}
+                <Pressable
+                  onPress={() => setPolicyExpanded(!policyExpanded)}
+                  style={[styles.policyHeader, isRTL && styles.rowReverse]}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: policyExpanded }}
+                >
+                  <MaterialCommunityIcons name={policyExpanded ? "chevron-up" : "chevron-down"} size={22} color={colors.gray700} />
+                  <Text style={styles.policyHeaderText}>
+                    {policyExpanded ? t("booking.policy_collapse") : t("booking.policy_expand")}
+                  </Text>
+                </Pressable>
+                {policyExpanded ? (
+                  <Text style={[styles.policyBody, isRTL && styles.textRTL]}>{t("booking.cancellation_policy")}</Text>
+                ) : null}
+              </>
+            )}
+          </SlideLeftView>
+        )}
 
-      {step === 1 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t("booking.guest_info")}</Text>
-          <Input
-            label={t("auth.full_name")}
-            value={guestFullName}
-            onChangeText={setGuestFullName}
-            error={errors.fullName}
-            placeholder={t("auth.full_name_placeholder")}
-          />
-          <Input
-            label={t("auth.email")}
-            value={guestEmail}
-            onChangeText={setGuestEmail}
-            keyboardType="email-address"
-            error={errors.email}
-            placeholder={t("auth.email_placeholder")}
-          />
-          <Input
-            label={t("auth.phone")}
-            value={guestPhone}
-            onChangeText={setGuestPhone}
-            keyboardType="phone-pad"
-            error={errors.phone}
-            placeholder={t("auth.phone_placeholder")}
-          />
-          <Input
-            label={t("booking.id_passport")}
-            value={guestIdPassport}
-            onChangeText={setGuestIdPassport}
-            placeholder={t("booking.id_passport")}
-          />
-          <Text style={styles.label}>{t("booking.special_requests")}</Text>
-          <TextInput
-            value={specialRequests}
-            onChangeText={setSpecialRequests}
-            placeholder={t("booking.special_requests")}
-            style={[styles.textArea, isRTL && styles.inputRTL]}
-            placeholderTextColor="#9ca3af"
-            multiline
-          />
-          <Pressable
-            style={[styles.checkboxRow, isRTL && styles.checkboxRowRTL]}
-            onPress={() => setTermsAgree(!termsAgree)}
-          >
-            <MaterialCommunityIcons
-              name={termsAgree ? "checkbox-marked" : "checkbox-blank-outline"}
-              size={24}
-              color={termsAgree ? "#1e40af" : "#6b7280"}
-            />
-            <Text style={styles.checkboxLabel}>{t("booking.terms_agree")}</Text>
-          </Pressable>
-          <Text style={styles.cancelNote}>{t("booking.cancellation_policy")}</Text>
-        </View>
-      )}
+        {step === 2 && (
+          <SlideLeftView key="s2">
+            <RNAnimated.View style={{ transform: [{ translateX: shakeX }] }}>
+              {cardWrap(
+                <>
+                  <Text style={[styles.cardTitle, isRTL && styles.textRTL]}>{t("payment.title")}</Text>
+                  <Text style={[styles.textAreaLabel, isRTL && styles.textRTL]}>{t("payment.method")}</Text>
+                  <View style={styles.methodGrid}>
+                    {PAYMENT_METHODS_UI.map((method) => (
+                      <Pressable
+                        key={method}
+                        onPress={() => setPaymentMethod(method)}
+                        style={[styles.methodCard, paymentMethod === method && styles.methodCardActive]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: paymentMethod === method }}
+                        accessibilityLabel={t(`payment.${method === "card" ? "card" : method === "paypal" ? "paypal" : "cash"}`)}
+                      >
+                        <MaterialCommunityIcons
+                          name={
+                            method === "card"
+                              ? "credit-card-outline"
+                              : method === "paypal"
+                                ? "credit-card"
+                                : "cash-multiple"
+                          }
+                          size={26}
+                          color={paymentMethod === method ? colors.white : colors.gray700}
+                        />
+                        <Text
+                          style={[styles.methodCardText, paymentMethod === method && styles.methodCardTextActive]}
+                          numberOfLines={2}
+                        >
+                          {t(`payment.${method === "card" ? "card" : method === "paypal" ? "paypal" : "cash"}`)}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
 
-      {step === 2 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t("payment.title")}</Text>
-          <Text style={styles.label}>{t("payment.method")}</Text>
-          <View style={[styles.methodRow, isRTL && styles.methodRowRTL]}>
-            {(["card", "paypal", "cash", "bank"] as const).map((method) => (
-              <Pressable
-                key={method}
-                onPress={() => setPaymentMethod(method)}
-                style={[styles.methodBtn, paymentMethod === method && styles.methodBtnActive]}
-              >
-                <MaterialCommunityIcons
-                  name={method === "card" ? "credit-card" : method === "paypal" ? "cash" : method === "cash" ? "cash-multiple" : "bank"}
-                  size={22}
-                  color={paymentMethod === method ? "#fff" : "#374151"}
-                />
-                <Text style={[styles.methodLabel, paymentMethod === method && styles.methodLabelActive]}>
-                  {t(`payment.${method}`)}
+                  {paymentMethod === "card" ? (
+                    <>
+                      <Input
+                        label={t("payment.card_number")}
+                        value={cardDetails.number.replace(/(\d{4})/g, "$1 ").trim()}
+                        onChangeText={(v) =>
+                          setCardDetails({ number: v.replace(/\D/g, "").slice(0, 19) })
+                        }
+                        error={errors.number}
+                        keyboardType="numeric"
+                        placeholder="1234 5678 9012 3456"
+                        accessibilityLabel={t("payment.card_number")}
+                        leftIcon={<MaterialCommunityIcons name="credit-card-outline" size={22} color={colors.gray500} />}
+                        rightIcon={
+                          <MaterialCommunityIcons
+                            name={cardBrandIcon(getCardType(cardDetails.number))}
+                            size={20}
+                            color={colors.gray500}
+                          />
+                        }
+                      />
+                      <View style={[styles.row2, isRTL && styles.rowReverse]}>
+                        <Input
+                          label={t("payment.expiry")}
+                          value={cardDetails.expiry}
+                          onChangeText={(v) => setCardDetails({ expiry: v })}
+                          error={errors.expiry}
+                          placeholder="MM/YY"
+                          containerClassName="flex-1"
+                          accessibilityLabel={t("payment.expiry")}
+                        />
+                        <Input
+                          label={t("payment.cvv")}
+                          value={cardDetails.cvv}
+                          onChangeText={(v) => setCardDetails({ cvv: v.replace(/\D/g, "").slice(0, 4) })}
+                          error={errors.cvv}
+                          keyboardType="numeric"
+                          secureTextEntry
+                          containerClassName="flex-1"
+                          accessibilityLabel={t("payment.cvv")}
+                        />
+                      </View>
+                      <Input
+                        label={t("payment.cardholder_name")}
+                        value={cardDetails.name}
+                        onChangeText={(v) => setCardDetails({ name: v })}
+                        error={errors.name}
+                        accessibilityLabel={t("payment.cardholder_name")}
+                      />
+                      <Pressable
+                        style={[styles.checkboxRow, isRTL && styles.rowReverse]}
+                        onPress={() => setCardDetails({ saveCard: !cardDetails.saveCard })}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: cardDetails.saveCard }}
+                      >
+                        <MaterialCommunityIcons
+                          name={cardDetails.saveCard ? "checkbox-marked" : "checkbox-blank-outline"}
+                          size={26}
+                          color={cardDetails.saveCard ? colors.primary : colors.gray500}
+                        />
+                        <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("payment.save_card")}</Text>
+                      </Pressable>
+                      <Text style={[styles.billingTitle, isRTL && styles.textRTL]}>{t("payment.street_address")}</Text>
+                      <Input
+                        value={billingAddress.street}
+                        onChangeText={(v) => setBillingAddress({ street: v })}
+                        error={errors.street}
+                        accessibilityLabel={t("payment.street_address")}
+                      />
+                      <View style={[styles.row2, isRTL && styles.rowReverse]}>
+                        <Input
+                          label={t("payment.city")}
+                          value={billingAddress.city}
+                          onChangeText={(v) => setBillingAddress({ city: v })}
+                          error={errors.city}
+                          containerClassName="flex-1"
+                          accessibilityLabel={t("payment.city")}
+                        />
+                        <Input
+                          label={t("payment.postal_code")}
+                          value={billingAddress.postalCode}
+                          onChangeText={(v) => setBillingAddress({ postalCode: v })}
+                          error={errors.postalCode}
+                          containerClassName="flex-1"
+                          accessibilityLabel={t("payment.postal_code")}
+                        />
+                      </View>
+                      <Input
+                        label={t("payment.country")}
+                        value={billingAddress.country}
+                        onChangeText={(v) => setBillingAddress({ country: v })}
+                        error={errors.country}
+                        accessibilityLabel={t("payment.country")}
+                      />
+                    </>
+                  ) : null}
+
+                  <View style={[styles.secureRow, isRTL && styles.rowReverse]}>
+                    <MaterialCommunityIcons name="lock-check-outline" size={20} color={colors.primary} />
+                    <Text style={[styles.secureText, isRTL && styles.textRTL]}>
+                      {t("payment.secure_payment")} · {t("payment.pci_compliance")}
+                    </Text>
+                  </View>
+                  <Pressable
+                    style={[styles.checkboxRow, isRTL && styles.rowReverse]}
+                    onPress={() => setPaymentTermsAgree(!paymentTermsAgree)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: paymentTermsAgree }}
+                  >
+                    <MaterialCommunityIcons
+                      name={paymentTermsAgree ? "checkbox-marked" : "checkbox-blank-outline"}
+                      size={26}
+                      color={paymentTermsAgree ? colors.primary : colors.gray500}
+                    />
+                    <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("payment.terms_agree")}</Text>
+                  </Pressable>
+                  {errors.terms ? <Text style={styles.errorText}>{errors.terms}</Text> : null}
+                  {errors.payment ? (
+                    <View style={styles.paymentErrBox}>
+                      <Text style={styles.errorText}>{errors.payment}</Text>
+                      <Text style={styles.errorHint}>{t("booking.payment_retry_hint")}</Text>
+                      <Pressable onPress={handlePayNow} style={styles.retryBtn} accessibilityRole="button">
+                        <Text style={styles.retryBtnText}>{t("common.retry")}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
+              )}
+            </RNAnimated.View>
+          </SlideLeftView>
+        )}
+
+        {step === 3 && successPayload ? (
+          <SlideLeftView key="s3">
+            <View style={styles.confettiLayer} pointerEvents="none">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <FadeInViewDelayed key={i} delayMs={i * 55} style={[styles.confettiPiece, { left: `${(i * 11) % 92}%` }]}>
+                  <View
+                    style={[
+                      styles.confettiDot,
+                      { backgroundColor: [colors.primary, colors.secondary, colors.accent][i % 3] },
+                    ]}
+                  />
+                </FadeInViewDelayed>
+              ))}
+            </View>
+            <ScaleInView>
+              <View style={styles.successIconWrap}>
+                <MaterialCommunityIcons name="check-decagram" size={64} color={colors.success} />
+              </View>
+            </ScaleInView>
+            <Text style={[styles.thankYou, isRTL && styles.textRTL]}>{t("booking.thank_you_book")}</Text>
+            <Text style={[styles.emailSent, isRTL && styles.textRTL]}>{t("booking.email_confirmation_sent")}</Text>
+            {cardWrap(
+              <>
+                <Text style={[styles.refLabel, isRTL && styles.textRTL]}>{t("booking.reference")}</Text>
+                <Text style={styles.refValue} selectable accessibilityLabel={successPayload.reservationRef}>
+                  {successPayload.reservationRef}
                 </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {paymentMethod === "card" && (
-            <>
-              <Input
-                label={t("payment.card_number")}
-                value={cardDetails.number}
-                onChangeText={(v) => setCardDetails({ number: v.replace(/\D/g, "").slice(0, 19) })}
-                error={errors.number}
-                keyboardType="numeric"
-                placeholder="1234 5678 9012 3456"
-              />
-              <View style={[styles.row, isRTL && styles.rowRTL]}>
-                <Input
-                  label={t("payment.expiry")}
-                  value={cardDetails.expiry}
-                  onChangeText={(v) => setCardDetails({ expiry: v })}
-                  error={errors.expiry}
-                  placeholder="MM/YY"
-                  containerClassName="flex-1"
-                />
-                <Input
-                  label={t("payment.cvv")}
-                  value={cardDetails.cvv}
-                  onChangeText={(v) => setCardDetails({ cvv: v.replace(/\D/g, "").slice(0, 4) })}
-                  error={errors.cvv}
-                  keyboardType="numeric"
-                  secureTextEntry
-                  containerClassName="flex-1"
-                />
-              </View>
-              <Input
-                label={t("payment.cardholder_name")}
-                value={cardDetails.name}
-                onChangeText={(v) => setCardDetails({ name: v })}
-                error={errors.name}
-              />
+                <Pressable
+                  onPress={() =>
+                    Share.share({
+                      message: `${t("booking.reference")}: ${successPayload.reservationRef}`,
+                    })
+                  }
+                  style={styles.outlineBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("booking.copy_reference")}
+                >
+                  <Text style={styles.outlineBtnText}>{t("booking.copy_reference")}</Text>
+                </Pressable>
+                <View style={styles.divider} />
+                <Text style={[styles.summaryLine, isRTL && styles.textRTL]}>
+                  {t("ui.room")} {successPayload.roomNumber}
+                </Text>
+                <Text style={[styles.summaryLine, isRTL && styles.textRTL]}>
+                  {displayName} · {displayEmail}
+                </Text>
+                <Text style={[styles.summaryTotal, isRTL && styles.textRTL]}>
+                  {t("booking.total")}: {formatCurrency(successPayload.total)}
+                </Text>
+              </>
+            )}
+            {successPayload.isGuest ? (
               <Pressable
-                style={[styles.checkboxRow, isRTL && styles.checkboxRowRTL]}
-                onPress={() => setCardDetails({ saveCard: !cardDetails.saveCard })}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(auth)/register",
+                    params: { email: successPayload.email },
+                  })
+                }
+                style={styles.createAccountBanner}
+                accessibilityRole="button"
               >
-                <MaterialCommunityIcons
-                  name={cardDetails.saveCard ? "checkbox-marked" : "checkbox-blank-outline"}
-                  size={24}
-                  color={cardDetails.saveCard ? "#1e40af" : "#6b7280"}
-                />
-                <Text style={styles.checkboxLabel}>{t("payment.save_card")}</Text>
+                <Text style={styles.createAccountText}>{t("booking.create_account_manage")}</Text>
               </Pressable>
-              <Text style={styles.label}>{t("payment.street_address")}</Text>
-              <Input
-                value={billingAddress.street}
-                onChangeText={(v) => setBillingAddress({ street: v })}
-                error={errors.street}
-              />
-              <View style={[styles.row, isRTL && styles.rowRTL]}>
-                <Input
-                  label={t("payment.city")}
-                  value={billingAddress.city}
-                  onChangeText={(v) => setBillingAddress({ city: v })}
-                  error={errors.city}
-                  containerClassName="flex-1"
-                />
-                <Input
-                  label={t("payment.postal_code")}
-                  value={billingAddress.postalCode}
-                  onChangeText={(v) => setBillingAddress({ postalCode: v })}
-                  error={errors.postalCode}
-                  containerClassName="flex-1"
-                />
+            ) : null}
+          </SlideLeftView>
+        ) : null}
+      </ScrollView>
+
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        {step < 3 ? (
+          <View style={[styles.bottomInner, isRTL && styles.rowReverse]}>
+            <Pressable
+              onPress={goBack}
+              style={styles.backBottom}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.back")}
+            >
+              <Text style={styles.backBottomText}>{t("common.back")}</Text>
+            </Pressable>
+            {step < 2 ? (
+              <AnimatedButton
+                onPress={() => {
+                  const blocked =
+                    (!canProceedStep0 && step === 0) ||
+                    (step === 1 && ((!room && !roomLoading) || !roomIdOk));
+                  if (!blocked) goNext();
+                }}
+                style={[
+                  styles.bottomPrimaryWrap,
+                  step === 1 && ((!room && !roomLoading) || !roomIdOk) && styles.bottomPrimaryDisabled,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled:
+                    (!canProceedStep0 && step === 0) ||
+                    (step === 1 && ((!room && !roomLoading) || !roomIdOk)),
+                }}
+              >
+                <View
+                  style={[
+                    styles.primaryBtn,
+                    ((!canProceedStep0 && step === 0) ||
+                      (step === 1 && ((!room && !roomLoading) || !roomIdOk))) &&
+                      styles.primaryBtnDisabled,
+                  ]}
+                >
+                  {roomLoading && step === 1 && roomIdOk ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>{t("common.next")}</Text>
+                  )}
+                </View>
+              </AnimatedButton>
+            ) : (
+              <AnimatedButton
+                onPress={() => {
+                  if (!isProcessing) void handlePayNow();
+                }}
+                style={[styles.bottomPrimaryWrap, isProcessing && styles.bottomPrimaryDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel={t("payment.pay_now")}
+              >
+                <View style={[styles.primaryBtn, isProcessing && styles.primaryBtnDisabled]}>
+                  {isProcessing ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>{t("payment.pay_now")}</Text>
+                  )}
+                </View>
+              </AnimatedButton>
+            )}
+          </View>
+        ) : (
+          <View style={styles.bottomStack}>
+            <AnimatedButton
+              onPress={() => router.replace("/(tabs)/bookings")}
+              style={styles.bottomFullWrap}
+              accessibilityRole="button"
+              accessibilityLabel={t("booking.view_booking")}
+            >
+              <View style={styles.primaryBtn}>
+                <Text style={styles.primaryBtnText}>{t("booking.view_booking")}</Text>
               </View>
-              <Input
-                label={t("payment.country")}
-                value={billingAddress.country}
-                onChangeText={(v) => setBillingAddress({ country: v })}
-                error={errors.country}
-              />
-            </>
-          )}
-
-          <View style={styles.secureNote}>
-            <MaterialCommunityIcons name="lock" size={18} color="#1e40af" />
-            <Text style={styles.secureText}>{t("payment.secure_payment")} • {t("payment.pci_compliance")}</Text>
+            </AnimatedButton>
+            <Pressable
+              onPress={() =>
+                successPayload &&
+                Share.share({
+                  message: `Stayline ${t("booking.reference")}: ${successPayload.reservationRef}\n${t("booking.total")}: ${formatCurrency(successPayload.total)}`,
+                })
+              }
+              style={styles.outlineBtnFull}
+              accessibilityRole="button"
+            >
+              <Text style={styles.outlineBtnText}>{t("booking.download_receipt")}</Text>
+            </Pressable>
+            <Pressable onPress={() => router.replace("/(tabs)")} accessibilityRole="link">
+              <Text style={styles.linkCenter}>{t("booking.back_home")}</Text>
+            </Pressable>
           </View>
-          <Text style={styles.secureSub}>{t("payment.no_card_stored")}</Text>
+        )}
+      </View>
+    </View>
+  );
+}
 
-          <Pressable
-            style={[styles.checkboxRow, isRTL && styles.checkboxRowRTL]}
-            onPress={() => setPaymentTermsAgree(!paymentTermsAgree)}
-          >
-            <MaterialCommunityIcons
-              name={paymentTermsAgree ? "checkbox-marked" : "checkbox-blank-outline"}
-              size={24}
-              color={paymentTermsAgree ? "#1e40af" : "#6b7280"}
-            />
-            <Text style={styles.checkboxLabel}>{t("payment.terms_agree")}</Text>
-          </Pressable>
-          {errors.payment && <Text style={styles.errorText}>{errors.payment}</Text>}
-          {errors.terms && <Text style={styles.errorText}>{errors.terms}</Text>}
-
-          <View style={styles.summaryBox}>
-            <Text style={styles.summaryTitle}>{t("booking.summary")}</Text>
-            <Text style={styles.line}>{t("ui.room")} {room?.room_number} • {checkIn} – {checkOut}</Text>
-            <Text style={[styles.line, styles.totalLine]}>{t("booking.total")}: ${total}</Text>
-          </View>
-          <Button
-            title={t("payment.pay_now")}
-            onPress={handlePayNow}
-            isLoading={isProcessing}
-            disabled={isProcessing}
-            className="w-full mt-4"
-          />
-        </View>
-      )}
-
-      {!isProcessing && step < 3 && (
-        <View style={[styles.actions, isRTL && styles.actionsRTL]}>
-          <Button title={t("common.back")} onPress={prev} variant="outline" size="md" />
-          {step < 2 ? (
-            <Button title={t("common.next")} onPress={next} size="md" />
-          ) : null}
-        </View>
-      )}
-    </ScrollView>
+function Row({
+  label,
+  value,
+  isRTL,
+  bold,
+  total,
+  accent,
+}: {
+  label: string;
+  value: string;
+  isRTL: boolean;
+  bold?: boolean;
+  total?: boolean;
+  accent?: boolean;
+}) {
+  return (
+    <View style={[styles.tableRow, isRTL && styles.rowReverse]}>
+      <Text style={[styles.tableLabel, bold && styles.tableLabelBold, isRTL && styles.textRTL]}>{label}</Text>
+      <Text
+        style={[
+          styles.tableValue,
+          bold && styles.tableValueBold,
+          total && styles.tableTotal,
+          accent && { color: colors.success },
+          isRTL && styles.textRTL,
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 32 },
-  progressRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 24 },
-  progressRowRTL: { flexDirection: "row-reverse" },
-  progressText: { fontSize: 14, color: "#6b7280", fontWeight: "600" },
-  dots: { flexDirection: "row", gap: 8 },
-  dotsRTL: { flexDirection: "row-reverse" },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#d1d5db" },
-  dotActive: { backgroundColor: "#1e40af" },
-  section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#111827", marginBottom: 16 },
-  roomRow: { flexDirection: "row", marginBottom: 12 },
-  roomRowRTL: { flexDirection: "row-reverse" },
-  roomImage: { width: 80, height: 60, borderRadius: 8 },
-  roomInfo: { marginLeft: 12, justifyContent: "center" },
-  roomInfoRTL: { marginLeft: 0, marginRight: 12 },
-  roomNumber: { fontSize: 16, fontWeight: "600", color: "#111827" },
-  roomPrice: { fontSize: 14, color: "#6b7280" },
-  line: { fontSize: 14, color: "#374151", marginBottom: 4 },
-  totalLine: { fontWeight: "700", fontSize: 16, color: "#111827", marginTop: 4 },
-  divider: { height: 1, backgroundColor: "#e5e7eb", marginVertical: 12 },
-  label: { fontSize: 14, fontWeight: "500", color: "#374151", marginBottom: 8 },
-  input: { borderWidth: 1, borderColor: "#d1d5db", borderRadius: 8, padding: 12, fontSize: 16, color: "#111827" },
-  inputRTL: { textAlign: "right" },
-  textArea: { borderWidth: 1, borderColor: "#d1d5db", borderRadius: 8, padding: 12, fontSize: 16, color: "#111827", minHeight: 80 },
-  checkboxRow: { flexDirection: "row", alignItems: "center", marginTop: 12 },
-  checkboxRowRTL: { flexDirection: "row-reverse" },
-  checkboxLabel: { marginLeft: 8, fontSize: 14, color: "#374151", flex: 1 },
-  cancelNote: { fontSize: 12, color: "#6b7280", marginTop: 8 },
-  methodRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
-  methodRowRTL: { flexDirection: "row-reverse" },
-  methodBtn: { paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2, borderColor: "#d1d5db", alignItems: "center", minWidth: 80 },
-  methodBtnActive: { borderColor: "#1e40af", backgroundColor: "#1e40af" },
-  methodLabel: { fontSize: 12, color: "#374151", marginTop: 4 },
-  methodLabelActive: { color: "#fff" },
-  row: { flexDirection: "row", gap: 12 },
-  rowRTL: { flexDirection: "row-reverse" },
-  secureNote: { flexDirection: "row", alignItems: "center", marginTop: 16, gap: 8 },
-  secureText: { fontSize: 12, color: "#1e40af", fontWeight: "500" },
-  secureSub: { fontSize: 11, color: "#6b7280", marginTop: 4 },
-  summaryBox: { marginTop: 16, padding: 16, backgroundColor: "#f3f4f6", borderRadius: 12 },
-  summaryTitle: { fontSize: 16, fontWeight: "600", marginBottom: 8, color: "#111827" },
-  errorText: { fontSize: 14, color: "#d32f2f", marginTop: 8 },
-  actions: { flexDirection: "row", gap: 16, justifyContent: "center", marginTop: 24 },
-  actionsRTL: { flexDirection: "row-reverse" },
+  screen: { flex: 1, backgroundColor: colors.gray50 },
+  scroll: { flex: 1 },
+  stickyHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    backgroundColor: colors.white,
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    ...shadows.sm,
+  },
+  stepCaption: { fontSize: 13, color: colors.gray600, fontWeight: "600", marginBottom: 8 },
+  segmentedProgress: { flexDirection: "row", justifyContent: "space-between", gap: 4 },
+  progressSegWrap: { flex: 1, alignItems: "center" },
+  progressSeg: {
+    height: 4,
+    width: "100%",
+    borderRadius: 2,
+    backgroundColor: colors.gray200,
+    marginBottom: 4,
+  },
+  progressSegActive: { backgroundColor: colors.primary },
+  progressLabel: { fontSize: 10, color: colors.gray500, textAlign: "center" },
+  progressLabelActive: { color: colors.primary, fontWeight: "700" },
+  validationBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.errorLight + "22",
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  validationBannerText: { flex: 1, color: colors.error, fontSize: 13, fontWeight: "600" },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    ...shadows.md,
+  },
+  cardRTL: {},
+  cardTitle: { fontSize: 18, fontWeight: "700", color: colors.gray900, marginBottom: 14 },
+  segmented: {
+    flexDirection: "row",
+    backgroundColor: colors.gray100,
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+  },
+  segItem: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: "center",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  segItemActive: { backgroundColor: colors.white, ...shadows.sm },
+  segText: { fontSize: 13, fontWeight: "600", color: colors.gray600 },
+  segTextActive: { color: colors.primary },
+  signedInCard: {
+    alignItems: "center",
+    padding: 16,
+    backgroundColor: colors.primaryLight + "18",
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  signedInTitle: { fontSize: 13, color: colors.primaryDark, fontWeight: "600" },
+  signedInEmail: { fontSize: 15, fontWeight: "700", color: colors.gray900, marginTop: 4 },
+  loginCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+    backgroundColor: colors.gray50,
+  },
+  loginTitle: { fontSize: 15, fontWeight: "700", color: colors.gray900 },
+  loginSub: { fontSize: 13, color: colors.gray600, marginTop: 4, marginBottom: 12 },
+  loginCta: {
+    backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  loginCtaText: { color: colors.white, fontWeight: "700" },
+  linkText: { color: colors.primary, fontWeight: "600", marginTop: 12, fontSize: 14 },
+  textAreaLabel: { fontSize: 14, fontWeight: "500", color: colors.gray700, marginBottom: 6 },
+  textAreaRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    marginBottom: 16,
+    minHeight: 88,
+    backgroundColor: colors.white,
+  },
+  textAreaRowError: { borderColor: colors.error },
+  textArea: { flex: 1, fontSize: 16, color: colors.gray900, minHeight: 72, textAlignVertical: "top" },
+  textAreaBorder: {
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 16,
+    minHeight: 88,
+    backgroundColor: colors.white,
+  },
+  checkboxRow: { flexDirection: "row", alignItems: "center", marginTop: 12, gap: 10 },
+  checkboxLabel: { flex: 1, fontSize: 14, color: colors.gray800 },
+  summaryHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  iconBtn: { padding: 8, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  roomHero: { flexDirection: "row", gap: 12, marginBottom: 16 },
+  roomHeroImg: { width: 112, height: 88, borderRadius: 12 },
+  roomHeroText: { flex: 1, justifyContent: "center" },
+  roomHeroTitle: { fontSize: 17, fontWeight: "700", color: colors.gray900 },
+  roomHeroMeta: { fontSize: 13, color: colors.gray600, marginTop: 2 },
+  roomHeroPrice: { fontSize: 15, fontWeight: "600", color: colors.primary, marginTop: 6 },
+  table: { marginTop: 4 },
+  tableRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 },
+  tableLabel: { fontSize: 14, color: colors.gray600 },
+  tableLabelBold: { fontWeight: "600", color: colors.gray800 },
+  tableValue: { fontSize: 14, color: colors.gray800 },
+  tableValueBold: { fontWeight: "600" },
+  tableTotal: { fontSize: 18, fontWeight: "800", color: colors.primary },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: 10 },
+  promoRow: { flexDirection: "row", gap: 8, alignItems: "center", marginBottom: 8 },
+  promoInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    fontSize: 16,
+    color: colors.gray900,
+  },
+  promoApply: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: radius.md,
+  },
+  promoApplyText: { color: colors.white, fontWeight: "700" },
+  promoOk: { color: colors.success, fontSize: 13, marginBottom: 8 },
+  promoBad: { color: colors.error, fontSize: 13, marginBottom: 8 },
+  policyHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, minHeight: 44 },
+  policyHeaderText: { fontSize: 14, fontWeight: "600", color: colors.primary },
+  policyBody: { fontSize: 13, color: colors.gray600, marginTop: 4, lineHeight: 20 },
+  methodGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 8 },
+  methodCard: {
+    width: Platform.OS === "web" ? "30%" : "31%",
+    minWidth: 100,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    gap: 6,
+    minHeight: 88,
+    justifyContent: "center",
+  },
+  methodCardActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  methodCardText: { fontSize: 11, fontWeight: "600", color: colors.gray700, textAlign: "center" },
+  methodCardTextActive: { color: colors.white },
+  row2: { flexDirection: "row", gap: 12 },
+  secureRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
+  secureText: { flex: 1, fontSize: 12, color: colors.primary, fontWeight: "500" },
+  paymentErrBox: { marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: colors.errorLight + "18" },
+  errorText: { color: colors.error, fontSize: 14, fontWeight: "600" },
+  errorHint: { fontSize: 12, color: colors.gray600, marginTop: 6 },
+  retryBtn: { marginTop: 10, alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: 14 },
+  retryBtnText: { color: colors.primary, fontWeight: "700" },
+  skeletonCard: { backgroundColor: colors.white, borderRadius: 16, padding: 16, marginBottom: 12, ...shadows.sm },
+  skeletonImg: { height: 100, backgroundColor: colors.gray200, borderRadius: 12, marginBottom: 12 },
+  skeletonLine: { height: 14, backgroundColor: colors.gray200, borderRadius: 4, marginBottom: 8, width: "90%" },
+  confettiLayer: { height: 48, marginBottom: 8, position: "relative" },
+  confettiPiece: { position: "absolute", top: 4 },
+  confettiDot: { width: 8, height: 8, borderRadius: 4 },
+  successIconWrap: { alignItems: "center", marginBottom: 8 },
+  thankYou: { fontSize: 22, fontWeight: "800", color: colors.gray900, textAlign: "center", marginBottom: 6 },
+  emailSent: { fontSize: 14, color: colors.gray600, textAlign: "center", marginBottom: 12 },
+  refLabel: { fontSize: 13, color: colors.gray600, marginBottom: 4 },
+  refValue: { fontSize: 22, fontWeight: "800", color: colors.primary, letterSpacing: 0.5 },
+  outlineBtn: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  outlineBtnText: { color: colors.primary, fontWeight: "700" },
+  outlineBtnFull: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    minHeight: 48,
+  },
+  summaryLine: { fontSize: 14, color: colors.gray700, marginBottom: 4 },
+  summaryTotal: { fontSize: 18, fontWeight: "800", color: colors.primary, marginTop: 8 },
+  createAccountBanner: {
+    marginTop: 12,
+    padding: 14,
+    backgroundColor: colors.primaryLight + "22",
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  createAccountText: { color: colors.primaryDark, fontWeight: "700", fontSize: 14 },
+  bottomBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    ...shadows.md,
+  },
+  bottomInner: { flexDirection: "row", alignItems: "center", gap: 12 },
+  backBottom: { paddingVertical: 12, paddingHorizontal: 8, minHeight: 44, justifyContent: "center" },
+  backBottomText: { fontSize: 16, fontWeight: "600", color: colors.gray700 },
+  bottomPrimaryWrap: { flex: 1 },
+  bottomPrimaryDisabled: { opacity: 0.5 },
+  bottomFullWrap: { width: "100%" },
+  primaryBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 48,
+    ...shadows.sm,
+  },
+  primaryBtnDisabled: { opacity: 0.55 },
+  primaryBtnText: { color: colors.white, fontSize: 16, fontWeight: "800" },
+  bottomStack: { gap: 10 },
+  linkCenter: { textAlign: "center", color: colors.primary, fontWeight: "600", paddingVertical: 8, fontSize: 15 },
+  rowReverse: { flexDirection: "row-reverse" },
+  textRTL: { writingDirection: "rtl" },
+  billingTitle: { fontSize: 14, fontWeight: "600", color: colors.gray800, marginBottom: 8, marginTop: 8 },
 });

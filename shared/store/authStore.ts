@@ -25,7 +25,17 @@ export function createAuthStore(storage?: StorageAdapter) {
           setItem: async (k, v) => storage.setItem(k, v),
           removeItem: async (k) => storage.removeItem(k),
         })),
-        partialize: (s: AuthState) => ({ user: s.user, token: s.token }),
+        partialize: (s: AuthState) => ({
+          user: s.user,
+          token: s.token,
+          isAuthenticated: !!(s.user && s.token),
+        }),
+        merge: (persisted, current) => {
+          const p = (persisted as Partial<AuthState> | undefined) ?? {};
+          const next = { ...current, ...p } as AuthState;
+          next.isAuthenticated = !!(next.token && next.user);
+          return next;
+        },
       }
     : { name: AUTH_STORAGE_KEY, skipHydration: true };
 

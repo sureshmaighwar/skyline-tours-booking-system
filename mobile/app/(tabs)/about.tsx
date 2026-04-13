@@ -3,6 +3,7 @@
  * Professional section cards + animations. RTL support, all text via t().
  */
 import React from "react";
+
 import {
   View,
   Text,
@@ -12,11 +13,13 @@ import {
   Platform,
   StyleSheet,
 } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Header } from "@/components/layout/Header";
+
 import { Footer } from "@/components/layout/Footer";
+import { Header } from "@/components/layout/Header";
 import { Button, FadeInView, SlideUpViewDelayed } from "@/components/ui";
 import { staggerDelay } from "@/utils/animations";
 

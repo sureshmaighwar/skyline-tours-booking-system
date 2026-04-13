@@ -1,15 +1,25 @@
 from django.contrib import admin
-from .models import Booking, BookingHold, Review
+
+from .models import Booking, BookingHold, Review, Platform
+
+
+# RoomPlatform has a composite primary key (room_id, platform_id). Django admin cannot
+# register such models (ImproperlyConfigured). Manage junction rows via API or raw SQL / DB tool.
+
+
+@admin.register(Platform)
+class PlatformAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "commission_rate")
+    search_fields = ("name",)
 
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ("booking_reference", "room", "user", "check_in_date", "check_out_date", "total_price", "payment_status", "booking_status")
-    list_filter = ("payment_status", "booking_status")
-    search_fields = ("booking_reference", "guest_name", "guest_email", "external_gateway_ref")
-    date_hierarchy = "check_in_date"
-    readonly_fields = ("uuid", "booking_reference", "created_at", "updated_at")
-    raw_id_fields = ("user", "room")
+    list_display = ("id", "room", "user", "check_in", "check_out", "total_payment", "actually_paid", "canceled", "confirmed", "hold")
+    list_filter = ("canceled", "confirmed", "hold")
+    search_fields = ("user__email", "user__username")
+    date_hierarchy = "check_in"
+    raw_id_fields = ("user", "room", "platform")
 
 
 @admin.register(BookingHold)

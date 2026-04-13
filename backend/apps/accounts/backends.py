@@ -16,10 +16,11 @@ class EmailAuthBackend(ModelBackend):
         email = kwargs.get("email") or username
         if not email or not password:
             return None
-        try:
-            user = User.objects.get(email__iexact=email)
-        except User.DoesNotExist:
+        # Use filter().order_by() so we have a stable order when multiple users share the same email
+        users = User.objects.filter(email__iexact=email).order_by("id")
+        if not users.exists():
             return None
-        if user.check_password(password) and self.user_can_authenticate(user):
-            return user
+        for user in users:
+            if user.check_password(password) and self.user_can_authenticate(user):
+                return user
         return None

@@ -2,6 +2,7 @@
  * Admin Users tab: sub-tabs Customers, Employees, Roles. Full CRUD, in-app add employee.
  */
 import React, { useState } from "react";
+
 import {
   View,
   Text,
@@ -16,8 +17,14 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
-import { useTranslation } from "react-i18next";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+
+import { SearchBar, Button, ConfirmDialog, Input } from "@/components/ui";
+import { FadeInViewDelayed } from "@/components/ui/Animated";
+import { colors } from "@/components/ui/theme";
 import {
   getAdminCustomers,
   getAdminRoleCounts,
@@ -30,11 +37,8 @@ import {
   getAdminEmployees,
   createAdminEmployee,
   deleteAdminEmployee,
+  getAdminUserTypes,
 } from "@/services/admin.service";
-import { SearchBar, Button, ConfirmDialog, Input } from "@/components/ui";
-import { colors } from "@/components/ui/theme";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { FadeInViewDelayed } from "@/components/ui/Animated";
 import { adminStyles } from "@/styles/adminStyles";
 
 type SubTab = "customers" | "employees" | "roles";
@@ -61,21 +65,41 @@ export default function AdminUsersScreen() {
   const [deleteEmployeeId, setDeleteEmployeeId] = useState<string | null>(null);
   const [customersPage, setCustomersPage] = useState(1);
   const [employeesPage, setEmployeesPage] = useState(1);
+  const [customerUserTypeId, setCustomerUserTypeId] = useState<number | undefined>();
+  const [employeeUserTypeId, setEmployeeUserTypeId] = useState<number | undefined>();
   const queryClient = useQueryClient();
   const isRTL = I18nManager.isRTL;
   const rowDir = isRTL ? "row-reverse" as const : "row";
   const pageSize = 20;
 
   const { data, isLoading, isRefetching, refetch } = useQuery({
-    queryKey: ["admin", "customers", search, customersPage],
-    queryFn: () => getAdminCustomers({ page: customersPage, page_size: pageSize, search: search || undefined }),
+    queryKey: ["admin", "customers", search, customersPage, customerUserTypeId],
+    queryFn: () =>
+      getAdminCustomers({
+        page: customersPage,
+        page_size: pageSize,
+        search: search || undefined,
+        user_type_id: customerUserTypeId,
+      }),
     enabled: subTab === "customers",
   });
 
   const { data: employeesData, isLoading: employeesLoading, refetch: refetchEmployees } = useQuery({
-    queryKey: ["admin", "employees", search, employeesPage],
-    queryFn: () => getAdminEmployees({ page: employeesPage, page_size: pageSize, search: search || undefined }),
+    queryKey: ["admin", "employees", search, employeesPage, employeeUserTypeId],
+    queryFn: () =>
+      getAdminEmployees({
+        page: employeesPage,
+        page_size: pageSize,
+        search: search || undefined,
+        user_type_id: employeeUserTypeId,
+      }),
     enabled: subTab === "employees",
+  });
+
+  const { data: userTypesData } = useQuery({
+    queryKey: ["admin", "user-types", "filter"],
+    queryFn: () => getAdminUserTypes({ page_size: 100 }),
+    enabled: subTab === "employees" || subTab === "customers",
   });
 
   const { data: roleCounts = {} } = useQuery({
@@ -197,7 +221,7 @@ export default function AdminUsersScreen() {
 
   const subTabs: { key: SubTab; label: string }[] = [
     { key: "customers", label: t("admin.customers") },
-    { key: "employees", label: "Employees" },
+    { key: "employees", label: t("admin.employees") },
     { key: "roles", label: t("admin.roles") },
   ];
 
@@ -226,6 +250,51 @@ export default function AdminUsersScreen() {
             </View>
             <Button title={t("admin.add_customer", { defaultValue: "Add Customer" })} onPress={openAddCustomer} size="sm" style={styles.addBtn} />
           </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            <View style={[adminStyles.filterRow, { flexDirection: rowDir }]}>
+              <Pressable
+                onPress={() => {
+                  setCustomerUserTypeId(undefined);
+                  setCustomersPage(1);
+                }}
+                style={[
+                  adminStyles.filterChip,
+                  customerUserTypeId == null ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
+                ]}
+              >
+                <Text
+                  style={[
+                    adminStyles.filterChipText,
+                    customerUserTypeId == null ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
+                  ]}
+                >
+                  {t("reservations.filter_all")}
+                </Text>
+              </Pressable>
+              {(userTypesData?.results ?? []).map((ut) => (
+                <Pressable
+                  key={ut.id}
+                  onPress={() => {
+                    setCustomerUserTypeId(ut.id);
+                    setCustomersPage(1);
+                  }}
+                  style={[
+                    adminStyles.filterChip,
+                    customerUserTypeId === ut.id ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      adminStyles.filterChipText,
+                      customerUserTypeId === ut.id ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
+                    ]}
+                  >
+                    {ut.type}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
           {data?.count != null && (
             <Text style={[adminStyles.statLabel, { marginBottom: 8 }]}>{t("admin.total_count", { defaultValue: "Total" })}: {data.count}</Text>
           )}
@@ -255,6 +324,11 @@ export default function AdminUsersScreen() {
                         {[item.first_name, item.last_name].filter(Boolean).join(" ") || item.email}
                       </Text>
                       <Text style={adminStyles.statLabel}>{item.email}</Text>
+                      {item.user_type?.type || item.role ? (
+                        <Text style={adminStyles.statLabel}>
+                          {t("user_types.label")}: {item.user_type?.type ?? item.role}
+                        </Text>
+                      ) : null}
                       {item.phone ? <Text style={adminStyles.statLabel}>{item.phone}</Text> : null}
                     </Pressable>
                     <View style={[styles.iconRow, { flexDirection: rowDir }]}>
@@ -299,6 +373,51 @@ export default function AdminUsersScreen() {
             </View>
             <Button title={t("admin.add_employee", { defaultValue: "Add Employee" })} onPress={() => setEmployeeModal(true)} size="sm" style={styles.addBtn} />
           </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            <View style={[adminStyles.filterRow, { flexDirection: rowDir }]}>
+              <Pressable
+                onPress={() => {
+                  setEmployeeUserTypeId(undefined);
+                  setEmployeesPage(1);
+                }}
+                style={[
+                  adminStyles.filterChip,
+                  employeeUserTypeId == null ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
+                ]}
+              >
+                <Text
+                  style={[
+                    adminStyles.filterChipText,
+                    employeeUserTypeId == null ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
+                  ]}
+                >
+                  {t("reservations.filter_all")}
+                </Text>
+              </Pressable>
+              {(userTypesData?.results ?? []).map((ut) => (
+                <Pressable
+                  key={ut.id}
+                  onPress={() => {
+                    setEmployeeUserTypeId(ut.id);
+                    setEmployeesPage(1);
+                  }}
+                  style={[
+                    adminStyles.filterChip,
+                    employeeUserTypeId === ut.id ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      adminStyles.filterChipText,
+                      employeeUserTypeId === ut.id ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
+                    ]}
+                  >
+                    {ut.type}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
           {employeesData?.count != null && (
             <Text style={[adminStyles.statLabel, { marginBottom: 8 }]}>{t("admin.total_count", { defaultValue: "Total" })}: {employeesData.count}</Text>
           )}
@@ -326,7 +445,9 @@ export default function AdminUsersScreen() {
                         {[item.first_name, item.last_name].filter(Boolean).join(" ") || item.email}
                       </Text>
                       <Text style={adminStyles.statLabel}>{item.email}</Text>
-                      <Text style={adminStyles.statLabel}>{item.role ?? "—"}</Text>
+                      <Text style={adminStyles.statLabel}>
+                        {t("user_types.label")}: {item.user_type?.type ?? item.role ?? "—"}
+                      </Text>
                     </View>
                     <View style={[styles.iconRow, { flexDirection: rowDir }]}>
                       <Pressable onPress={() => setDeleteEmployeeId(item.id ?? item.uuid)} style={styles.iconBtn} accessibilityLabel={t("common.delete")}>
@@ -365,7 +486,7 @@ export default function AdminUsersScreen() {
               </Pressable>
             ))}
           </View>
-          <Text style={[adminStyles.statLabel, { marginTop: 16 }]}>Tap a role to filter users. Permission matrix can be added when API is available.</Text>
+          <Text style={[adminStyles.statLabel, { marginTop: 16 }]}>{t("admin.roles_hint")}</Text>
         </ScrollView>
       )}
 
@@ -406,6 +527,11 @@ export default function AdminUsersScreen() {
             <Text style={adminStyles.sectionTitle}>
               {customerModal === "add" ? (t("admin.add_customer") ?? "Add customer") : customerModal === "view" ? (t("common.view") ?? "View") : (t("common.edit") ?? "Edit")}
             </Text>
+            {(customerModal === "view" || customerModal === "edit") && (customerDetail?.user_type || customerDetail?.user_type_id) ? (
+              <Text style={[adminStyles.statLabel, { marginBottom: 8 }]}>
+                {t("user_types.label")}: {customerDetail.user_type?.type ?? "—"}
+              </Text>
+            ) : null}
             <Input label={t("auth.email")} value={customerForm.email} onChangeText={(v) => setCustomerForm((f) => ({ ...f, email: v }))} editable={customerModal !== "view"} keyboardType="email-address" />
             <Input label={t("auth.first_name")} value={customerForm.first_name} onChangeText={(v) => setCustomerForm((f) => ({ ...f, first_name: v }))} editable={customerModal !== "view"} />
             <Input label={t("auth.last_name")} value={customerForm.last_name} onChangeText={(v) => setCustomerForm((f) => ({ ...f, last_name: v }))} editable={customerModal !== "view"} />

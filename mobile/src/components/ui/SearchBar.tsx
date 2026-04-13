@@ -2,8 +2,11 @@
  * SearchBar: search icon, clear button, debounced onChange, optional cancel.
  */
 import React, { useState, useCallback, useRef, useEffect } from "react";
+
 import { View, TextInput, Pressable, Text, StyleSheet, I18nManager } from "react-native";
+
 import { useTranslation } from "react-i18next";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface SearchBarProps {

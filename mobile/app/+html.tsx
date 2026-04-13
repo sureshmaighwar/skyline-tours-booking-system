@@ -1,8 +1,20 @@
 /**
  * HTML document wrapper for web builds (Expo).
  * Tailwind Play CDN + inline fallback so className-based styles work on web.
+ *
+ * React DevTools browser extension injects proxy.js and talks over a message port; after HMR/reload
+ * the port is often dead → "Attempting to use a disconnected port object". That is not an app bug.
+ * By default we mark the DevTools hook disabled before react-dom loads so React skips hook.inject().
+ * Set EXPO_PUBLIC_REACT_DEVTOOLS=1 when you need the extension (expect possible port noise after refresh).
  */
 import { ScrollViewStyleReset } from "expo-router/html";
+
+const reactDevtoolsExtensionOptIn = process.env.EXPO_PUBLIC_REACT_DEVTOOLS === "1";
+
+/** Runs synchronously in <head> before the Metro bundle — must not depend on React. */
+const reactDevtoolsHookIsolationSnippet = reactDevtoolsExtensionOptIn
+  ? ""
+  : `(function(){try{if(typeof window==="undefined")return;var patch=function(h){if(h&&typeof h==="object"){try{h.isDisabled=true}catch(_e){}}return h};var hookRef=patch(window.__REACT_DEVTOOLS_GLOBAL_HOOK__)||{isDisabled:true};Object.defineProperty(window,"__REACT_DEVTOOLS_GLOBAL_HOOK__",{configurable:true,enumerable:true,get:function(){return hookRef},set:function(h){hookRef=patch(h)||hookRef}})}catch(e){try{var g=window.__REACT_DEVTOOLS_GLOBAL_HOOK__;if(g&&typeof g==="object")g.isDisabled=true}catch(_e2){}}})();`;
 
 const tailwindConfig = {
   theme: {
@@ -18,6 +30,8 @@ const tailwindConfig = {
 
 // Inline fallback aligned with WebTailwindStyles: variables, reset, utilities (CDN may load late)
 const fallbackCss = `
+  /* If anything still asks for Roboto by name, map to system UI (avoids broken /Roboto-Regular.ttf on dev server). */
+  @font-face{font-family:Roboto;font-style:normal;font-weight:100 900;font-display:swap;src:local("Segoe UI"),local("Helvetica Neue"),local(Arial),local(sans-serif);}
   :root{--color-primary:#1e40af;--color-primary-dark:#1e3a8a;--color-primary-light:#3b82f6;--color-secondary:#3b82f6;--color-accent:#ec4899;--color-accent-dark:#db2777;--color-accent-light:#f472b6;}
   *,*::before,*::after{box-sizing:border-box;}
   html,body,#root{height:100%;margin:0;}
@@ -60,10 +74,18 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
+        {reactDevtoolsHookIsolationSnippet ? (
+          <script dangerouslySetInnerHTML={{ __html: reactDevtoolsHookIsolationSnippet }} />
+        ) : null}
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <title>Stayline Luxury Booking</title>
+        {/**
+         * Do not load Google Roboto here: it triggers duplicate fetches / OTS decode errors on web
+         * when CSS points at WOFF2 URLs that extensions or proxies mishandle. RN Paper + _layout.tsx
+         * use a system-ui stack for English on web instead.
+         */}
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: fallbackCss }} />
         <script src="https://cdn.tailwindcss.com" />

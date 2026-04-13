@@ -2,9 +2,11 @@
  * Description: "About This Room" 24px, full description, highlights with checkmarks, read more/less.
  */
 import React, { useState } from "react";
+
 import { View, Text, Pressable, useWindowDimensions, I18nManager, StyleSheet } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 
 export interface DescriptionSectionProps {
   description?: string;

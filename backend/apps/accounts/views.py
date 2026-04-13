@@ -13,13 +13,14 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import AuthProvider
 from .serializers import (
-    UserSerializer,
-    UserCreateSerializer,
-    LoginSerializer,
-    PasswordResetRequestSerializer,
-    PasswordResetConfirmSerializer,
-    EmailVerificationSerializer,
     ChangePasswordSerializer,
+    EmailVerificationSerializer,
+    LoginSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
+    ProfileSerializer,
+    RegisterSerializer,
+    user_auth_dict,
 )
 from .utils import (
     create_email_verification_token,
@@ -27,28 +28,71 @@ from .utils import (
     create_password_reset_token,
     consume_password_reset_token,
 )
+from .oauth_audit import log_oauth_attempt
 from .throttling import (
     AuthAnonThrottle,
     AuthUserThrottle,
     PasswordResetThrottle,
+    check_oauth_rate_limit,
+    oauth_client_ip,
     record_failed_login,
     clear_failed_logins,
     is_locked_out,
 )
 from . import tasks as account_tasks
 
+try:
+    from social_core.exceptions import AuthTokenError
+except ImportError:  # pragma: no cover
+    from social_core.exceptions import AuthException as AuthTokenError
+from social_core.exceptions import AuthException, MissingBackend
+from social_django.utils import load_backend, load_strategy
+
 User = get_user_model()
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("security")
 
 
-def get_tokens_for_user(user):
-    """Return access + refresh JWT for user."""
+def _oauth_error_response(detail: str, status_code, *, provider: str, request, user=None, log_message: str | None = None):
+    log_oauth_attempt(
+        provider,
+        request,
+        user=user,
+        success=False,
+        error_message=log_message or detail[:500],
+    )
+    return Response({"success": False, "detail": detail}, status=status_code)
+
+
+def _oauth_rate_limit_response(provider: str, request):
+    return _oauth_error_response(
+        "Too many OAuth attempts. Please try again later.",
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        provider=provider,
+        request=request,
+        log_message="rate_limited",
+    )
+
+
+def get_tokens_for_user(user, message=None):
+    """Return access + refresh JWT and schema-aligned user dict."""
     refresh = RefreshToken.for_user(user)
-    return {
-        "refresh": str(refresh),
-        "access": str(refresh.access_token),
-        "user": UserSerializer(user).data,
+    access = str(refresh.access_token)
+    refresh_s = str(refresh)
+    u = user_auth_dict(user)
+    out = {
+        "success": True,
+        "refresh": refresh_s,
+        "access": access,
+        "user": u,
+        "data": {
+            "user": u,
+            "tokens": {"access": access, "refresh": refresh_s},
+        },
     }
+    if message:
+        out["message"] = message
+    return out
 
 
 class RegisterView(APIView):
@@ -57,7 +101,7 @@ class RegisterView(APIView):
     throttle_classes = [AuthAnonThrottle]
 
     def post(self, request):
-        ser = UserCreateSerializer(data=request.data)
+        ser = RegisterSerializer(data=request.data)
         if not ser.is_valid():
             return Response(
                 {
@@ -75,14 +119,22 @@ class RegisterView(APIView):
             self._send_welcome_email(user.pk)
         except Exception as e:
             logger.warning("Registration emails could not be sent for user %s: %s", user.pk, e, exc_info=True)
-        user_data = UserSerializer(user).data
+        refresh = RefreshToken.for_user(user)
+        access = str(refresh.access_token)
+        refresh_s = str(refresh)
+        u = user_auth_dict(user)
+        profile = ProfileSerializer(user).data
         payload = {
             "success": True,
+            "message": "Registration successful. Please check your email for verification.",
+            "access": access,
+            "refresh": refresh_s,
+            "user": u,
             "data": {
-                "user": user_data,
+                "user": profile,
                 "email": user.email,
+                "tokens": {"access": access, "refresh": refresh_s},
             },
-            "message": "Registration successful. Please verify your email.",
         }
         if getattr(settings, "DEBUG", False):
             payload["data"] = {**payload["data"], "verification_token": token}
@@ -121,32 +173,30 @@ class LoginView(APIView):
     throttle_classes = [AuthAnonThrottle]
 
     def post(self, request):
-        ser = LoginSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        email = ser.validated_data["email"].lower()
-        if is_locked_out(email):
+        email_probe = (request.data.get("email") or "").strip().lower()
+        if email_probe and is_locked_out(email_probe):
             return Response(
-                {"detail": "Account temporarily locked due to too many failed attempts. Try again later."},
+                {
+                    "success": False,
+                    "detail": "Account temporarily locked due to too many failed attempts. Try again later.",
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        user = authenticate(
-            request,
-            email=email,
-            password=ser.validated_data["password"],
-        )
-        if not user:
-            record_failed_login(email)
+        ser = LoginSerializer(data=request.data, context={"request": request})
+        if not ser.is_valid():
+            if email_probe:
+                record_failed_login(email_probe)
             return Response(
-                {"detail": "Invalid email or password."},
+                {"success": False, "errors": ser.errors},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        if not user.is_active:
-            return Response(
-                {"detail": "User account is disabled."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+        user = ser.validated_data["user"]
+        email = ser.validated_data["email_normalized"]
         clear_failed_logins(email)
-        return Response(get_tokens_for_user(user))
+        return Response(
+            get_tokens_for_user(user, message="Login successful"),
+            status=status.HTTP_200_OK,
+        )
 
 
 class LogoutView(APIView):
@@ -178,19 +228,40 @@ class MeView(APIView):
     throttle_classes = [AuthUserThrottle]
 
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        ser = ProfileSerializer(request.user)
+        return Response({"success": True, "data": ser.data})
 
     def put(self, request):
-        ser = UserSerializer(request.user, data=request.data, partial=True)
-        ser.is_valid(raise_exception=True)
+        ser = ProfileSerializer(request.user, data=request.data, partial=True)
+        if not ser.is_valid():
+            return Response(
+                {"success": False, "errors": ser.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         ser.save()
-        return Response(ser.data)
+        return Response(
+            {
+                "success": True,
+                "data": ser.data,
+                "message": "Profile updated successfully.",
+            }
+        )
 
     def patch(self, request):
-        ser = UserSerializer(request.user, data=request.data, partial=True)
-        ser.is_valid(raise_exception=True)
+        ser = ProfileSerializer(request.user, data=request.data, partial=True)
+        if not ser.is_valid():
+            return Response(
+                {"success": False, "errors": ser.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         ser.save()
-        return Response(ser.data)
+        return Response(
+            {
+                "success": True,
+                "data": ser.data,
+                "message": "Profile updated successfully.",
+            }
+        )
 
 
 class ChangePasswordView(APIView):
@@ -205,7 +276,7 @@ class ChangePasswordView(APIView):
         )
         ser.is_valid(raise_exception=True)
         request.user.set_password(ser.validated_data["new_password"])
-        request.user.save(update_fields=["password", "updated_at"])
+        request.user.save(update_fields=["password_hash"])
         return Response({"message": "Password has been changed."})
 
 
@@ -224,7 +295,11 @@ class VerifyEmailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(
-            {"message": "Email verified.", "user": UserSerializer(user).data}
+            {
+                "message": "Email verified.",
+                "success": True,
+                "data": {"user": ProfileSerializer(user).data},
+            }
         )
 
 
@@ -266,24 +341,30 @@ class PasswordResetConfirmView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         user.set_password(ser.validated_data["new_password"])
-        user.save(update_fields=["password", "updated_at"])
+        user.save(update_fields=["password_hash"])
         return Response({"message": "Password has been reset."})
 
 
 def _get_or_create_oauth_user(email, name=None, provider=AuthProvider.EMAIL):
-    """Get or create user by email for OAuth; set auth_provider and name."""
+    """Get or create user by email for OAuth (id_token / legacy paths); link by email, set auth_provider."""
     email = (email or "").lower().strip()
     if not email:
         return None
+    prov_val = provider.value if isinstance(provider, AuthProvider) else provider
     try:
         user = User.objects.get(email__iexact=email)
-        if user.auth_provider != provider:
-            user.auth_provider = provider
-            if name:
-                parts = name.strip().split(None, 1)
-                user.first_name = parts[0] if parts else ""
-                user.last_name = parts[1] if len(parts) > 1 else ""
-            user.save(update_fields=["auth_provider", "first_name", "last_name", "updated_at"])
+        if name:
+            parts = name.strip().split(None, 1)
+            fn = parts[0] if parts else ""
+            ln = parts[1] if len(parts) > 1 else ""
+            if not (user.first_name or user.last_name):
+                user.first_name = fn
+                user.last_name = ln
+                user.save(update_fields=["first_name", "last_name"])
+        if provider != AuthProvider.EMAIL:
+            user.auth_provider = prov_val
+            user.is_verified = True
+            user.save(update_fields=["auth_provider", "is_verified"])
         return user
     except User.DoesNotExist:
         parts = (name or "").strip().split(None, 1)
@@ -296,99 +377,257 @@ def _get_or_create_oauth_user(email, name=None, provider=AuthProvider.EMAIL):
             password=None,
             first_name=first_name,
             last_name=last_name,
-            auth_provider=provider,
             is_verified=True,
         )
-        user.set_unusable_password()
-        user.save()
+        if provider != AuthProvider.EMAIL:
+            user.auth_provider = prov_val
+            user.save(update_fields=["auth_provider"])
         return user
 
 
 class GoogleOAuthView(APIView):
-    """POST /google - Google OAuth; body: { \"id_token\": \"...\" } or { \"access_token\": \"...\" }."""
+    """POST /google — id_token (mobile verify) or access_token (social-auth pipeline + JWT)."""
+
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [AuthAnonThrottle]
 
     def post(self, request):
-        id_token = request.data.get("id_token") or request.data.get("access_token")
-        if not id_token:
-            return Response(
-                {"detail": "id_token or access_token is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+        ip_key = oauth_client_ip(request) or "unknown"
+        if not check_oauth_rate_limit(f"google:{ip_key}"):
+            return _oauth_rate_limit_response("google", request)
+
+        id_token_raw = request.data.get("id_token")
+        access_token = request.data.get("access_token")
+        if id_token_raw and not access_token:
+            return self._post_id_token(request, id_token_raw)
+        token = access_token or id_token_raw
+        if not token:
+            return _oauth_error_response(
+                "id_token or access_token is required.",
+                status.HTTP_400_BAD_REQUEST,
+                provider="google",
+                request=request,
+                log_message="missing_token",
             )
+        return self._post_access_token(request, token)
+
+    def _post_id_token(self, request, id_token_raw):
+        security_logger.info("oauth_google_id_token_attempt")
         try:
             from google.oauth2 import id_token
             from google.auth.transport import requests as google_requests
+
             client_id = getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", None)
             if not client_id:
-                return Response(
-                    {"detail": "Google OAuth is not configured."},
-                    status=status.HTTP_501_NOT_IMPLEMENTED,
+                return _oauth_error_response(
+                    "Google OAuth is not configured.",
+                    status.HTTP_501_NOT_IMPLEMENTED,
+                    provider="google",
+                    request=request,
+                    log_message="not_configured",
                 )
             idinfo = id_token.verify_oauth2_token(
-                id_token,
+                id_token_raw,
                 google_requests.Request(),
                 client_id,
             )
             email = idinfo.get("email")
             name = idinfo.get("name")
-        except Exception:
-            return Response(
-                {"detail": "Invalid Google token."},
-                status=status.HTTP_401_UNAUTHORIZED,
+        except Exception as e:
+            logger.warning("Google id_token verification failed: %s", e)
+            return _oauth_error_response(
+                "Invalid Google token.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                log_message="invalid_id_token",
             )
         user = _get_or_create_oauth_user(email, name=name, provider=AuthProvider.GOOGLE)
         if not user:
-            return Response(
-                {"detail": "Email not provided by Google."},
-                status=status.HTTP_400_BAD_REQUEST,
+            return _oauth_error_response(
+                "Email not provided by Google.",
+                status.HTTP_400_BAD_REQUEST,
+                provider="google",
+                request=request,
+                log_message="no_email",
             )
         if not user.is_active:
-            return Response(
-                {"detail": "User account is disabled."},
-                status=status.HTTP_401_UNAUTHORIZED,
+            return _oauth_error_response(
+                "User account is disabled.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                user=user,
+                log_message="inactive_user",
             )
-        return Response(get_tokens_for_user(user))
+        security_logger.info("oauth_google_id_token_success user_id=%s", user.pk)
+        log_oauth_attempt("google", request, user=user, success=True)
+        return Response(get_tokens_for_user(user, message="Login successful with Google"))
+
+    def _post_access_token(self, request, token):
+        security_logger.info("oauth_google_access_token_attempt")
+        if not (getattr(settings, "SOCIAL_AUTH_GOOGLE_OAUTH2_KEY", None) or "").strip():
+            return _oauth_error_response(
+                "Google OAuth is not configured.",
+                status.HTTP_501_NOT_IMPLEMENTED,
+                provider="google",
+                request=request,
+                log_message="not_configured",
+            )
+        try:
+            strategy = load_strategy(request)
+            backend = load_backend(
+                strategy=strategy, name="google-oauth2", redirect_uri=None
+            )
+            user = backend.do_auth(token)
+        except MissingBackend:
+            logger.error("Google OAuth2 backend not registered")
+            return _oauth_error_response(
+                "Google login is not configured.",
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                provider="google",
+                request=request,
+                log_message="missing_backend",
+            )
+        except AuthTokenError as e:
+            logger.warning("Invalid Google access token: %s", e)
+            return _oauth_error_response(
+                "Invalid Google token.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                log_message="invalid_access_token",
+            )
+        except AuthException as e:
+            logger.warning("Google OAuth error: %s", e)
+            return _oauth_error_response(
+                "Invalid Google token.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                log_message="auth_exception",
+            )
+        except Exception as e:
+            logger.exception("Google access_token login failed: %s", e)
+            return _oauth_error_response(
+                f"Google login failed: {e!s}",
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                provider="google",
+                request=request,
+                log_message="exception",
+            )
+        if not user:
+            return _oauth_error_response(
+                "Failed to authenticate with Google.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                log_message="no_user",
+            )
+        if not user.is_active:
+            return _oauth_error_response(
+                "User account is disabled.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="google",
+                request=request,
+                user=user,
+                log_message="inactive_user",
+            )
+        security_logger.info("oauth_google_access_token_success user_id=%s", user.pk)
+        log_oauth_attempt("google", request, user=user, success=True)
+        return Response(get_tokens_for_user(user, message="Login successful with Google"))
 
 
 class FacebookOAuthView(APIView):
-    """POST /facebook - Facebook OAuth; body: { \"access_token\": \"...\" }."""
+    """POST /facebook — access_token via social-auth pipeline + JWT."""
+
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [AuthAnonThrottle]
 
     def post(self, request):
+        ip_key = oauth_client_ip(request) or "unknown"
+        if not check_oauth_rate_limit(f"facebook:{ip_key}"):
+            return _oauth_rate_limit_response("facebook", request)
+
         access_token = request.data.get("access_token")
         if not access_token:
-            return Response(
-                {"detail": "access_token is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+            return _oauth_error_response(
+                "access_token is required.",
+                status.HTTP_400_BAD_REQUEST,
+                provider="facebook",
+                request=request,
+                log_message="missing_token",
+            )
+        security_logger.info("oauth_facebook_access_token_attempt")
+        if not (getattr(settings, "SOCIAL_AUTH_FACEBOOK_KEY", None) or "").strip():
+            return _oauth_error_response(
+                "Facebook OAuth is not configured.",
+                status.HTTP_501_NOT_IMPLEMENTED,
+                provider="facebook",
+                request=request,
+                log_message="not_configured",
             )
         try:
-            import urllib.request
-            import urllib.parse
-            import json
-            url = "https://graph.facebook.com/me?fields=id,email,name&access_token=" + urllib.parse.quote(
-                access_token, safe=""
+            strategy = load_strategy(request)
+            backend = load_backend(
+                strategy=strategy, name="facebook", redirect_uri=None
             )
-            req = urllib.request.Request(url)
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode())
-            email = data.get("email")
-            name = data.get("name")
-        except Exception:
-            return Response(
-                {"detail": "Invalid Facebook token."},
-                status=status.HTTP_401_UNAUTHORIZED,
+            user = backend.do_auth(access_token)
+        except MissingBackend:
+            logger.error("Facebook OAuth backend not registered")
+            return _oauth_error_response(
+                "Facebook login is not configured.",
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                provider="facebook",
+                request=request,
+                log_message="missing_backend",
             )
-        user = _get_or_create_oauth_user(email, name=name, provider=AuthProvider.FACEBOOK)
+        except AuthTokenError as e:
+            logger.warning("Invalid Facebook access token: %s", e)
+            return _oauth_error_response(
+                "Invalid Facebook token.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="facebook",
+                request=request,
+                log_message="invalid_token",
+            )
+        except AuthException as e:
+            logger.warning("Facebook OAuth error: %s", e)
+            return _oauth_error_response(
+                "Invalid Facebook token.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="facebook",
+                request=request,
+                log_message="auth_exception",
+            )
+        except Exception as e:
+            logger.exception("Facebook access_token login failed: %s", e)
+            return _oauth_error_response(
+                f"Facebook login failed: {e!s}",
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                provider="facebook",
+                request=request,
+                log_message="exception",
+            )
         if not user:
-            return Response(
-                {"detail": "Email not provided by Facebook or permission denied."},
-                status=status.HTTP_400_BAD_REQUEST,
+            return _oauth_error_response(
+                "Failed to authenticate with Facebook.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="facebook",
+                request=request,
+                log_message="no_user",
             )
         if not user.is_active:
-            return Response(
-                {"detail": "User account is disabled."},
-                status=status.HTTP_401_UNAUTHORIZED,
+            return _oauth_error_response(
+                "User account is disabled.",
+                status.HTTP_401_UNAUTHORIZED,
+                provider="facebook",
+                request=request,
+                user=user,
+                log_message="inactive_user",
             )
-        return Response(get_tokens_for_user(user))
+        security_logger.info("oauth_facebook_access_token_success user_id=%s", user.pk)
+        log_oauth_attempt("facebook", request, user=user, success=True)
+        return Response(get_tokens_for_user(user, message="Login successful with Facebook"))

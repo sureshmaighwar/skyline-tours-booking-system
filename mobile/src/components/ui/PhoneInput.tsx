@@ -3,6 +3,7 @@
  * so the dropdown opens and shows all countries. RTL-aware.
  */
 import React from "react";
+
 import {
   View,
   Text,
@@ -12,9 +13,12 @@ import {
   I18nManager,
   type ViewStyle,
 } from "react-native";
-import { Picker } from "@react-native-picker/picker";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Picker } from "@react-native-picker/picker";
+
 import { COUNTRIES, DEFAULT_COUNTRY } from "@/data/countries";
+
 import { colors } from "./theme";
 
 export interface PhoneInputProps {
@@ -43,6 +47,7 @@ export function PhoneInput({
   containerStyle,
 }: PhoneInputProps) {
   const isRTL = I18nManager.isRTL;
+  const isWeb = (Platform as any).OS === "web";
   const selectedCountry = COUNTRIES.find((c) => c.dialCode === dialCode) ?? DEFAULT_COUNTRY;
 
   return (
@@ -59,7 +64,7 @@ export function PhoneInput({
           !!error && styles.rowError,
         ]}
       >
-        <View style={[styles.pickerWrap, isRTL && styles.pickerWrapRTL]} pointerEvents="box-none">
+        <View style={[styles.pickerWrap, isRTL && styles.pickerWrapRTL, isWeb ? { pointerEvents: "box-none" as any } : undefined]}>
           <Picker
             selectedValue={selectedCountry.dialCode}
             onValueChange={(v) => {
@@ -69,7 +74,7 @@ export function PhoneInput({
             itemStyle={Platform.OS === "ios" ? styles.pickerItem : undefined}
             enabled={editable}
             accessibilityLabel={accessibilityLabel ?? label ?? "Country code"}
-            mode={Platform.OS === "android" ? "dropdown" : Platform.OS === "web" ? "dropdown" : "dialog"}
+            mode={Platform.OS === "android" || isWeb ? "dropdown" : "dialog"}
             dropdownIconColor="#6b7280"
             prompt={Platform.OS === "android" ? "Select country" : undefined}
           >
@@ -82,7 +87,7 @@ export function PhoneInput({
               />
             ))}
           </Picker>
-          {Platform.OS !== "web" && (
+          {!isWeb && (
             <View style={styles.pickerChevron} pointerEvents="none">
               <MaterialCommunityIcons name="chevron-down" size={20} color="#6b7280" />
             </View>

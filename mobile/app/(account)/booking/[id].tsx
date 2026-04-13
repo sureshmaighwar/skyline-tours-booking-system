@@ -3,23 +3,33 @@
  * Actions: Cancel (with confirm), Download invoice, Contact property.
  * RTL, i18n.
  */
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
+
 import {
   View,
   Text,
   ScrollView,
-  Alert,
   I18nManager,
   ActivityIndicator,
 } from "react-native";
-import { useTranslation } from "react-i18next";
-import { useLocalSearchParams, useRouter } from "expo-router";
+
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Modal } from "@/components/ui";
-import { getBookingById, getBookingInvoice } from "@/services/bookings.service";
-import { cancelBooking } from "@/services/bookings.service";
-import { colors } from "@/components/ui/theme";
 import { format } from "date-fns";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
+
+import { Button, Modal, MessageDialog, type MessageDialogVariant } from "@/components/ui";
+import { colors } from "@/components/ui/theme";
+import {
+  getReservationInvoice,
+  reservationsService,
+} from "@/services/reservations.service";
+import {
+  reservationLifecycleStatus,
+  reservationPaymentUiStatus,
+  reservationReferenceFromId,
+} from "@/utils/reservationDisplay";
+import { formatCurrency } from "@/utils/currency";
 
 export default function BookingDetailScreen() {
   const { id, cancel: cancelParam } = useLocalSearchParams<{ id: string; cancel?: string }>();
@@ -27,46 +37,80 @@ export default function BookingDetailScreen() {
   const { t } = useTranslation();
   const [showCancelModal, setShowCancelModal] = useState(cancelParam === "1");
   const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [messageDialog, setMessageDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    variant: MessageDialogVariant;
+  }>({ visible: false, title: "", message: "", variant: "info" });
+  const afterMessageCloseRef = useRef<(() => void) | undefined>();
   const queryClient = useQueryClient();
+
+  const dismissMessageDialog = () => {
+    setMessageDialog((d) => ({ ...d, visible: false }));
+    const fn = afterMessageCloseRef.current;
+    afterMessageCloseRef.current = undefined;
+    fn?.();
+  };
 
   const handleDownloadInvoice = async () => {
     if (!id) return;
     setInvoiceLoading(true);
     try {
-      const inv = await getBookingInvoice(id);
+      const inv = await getReservationInvoice(id);
       const message = [
-        `${t("booking.reference")}: ${inv.booking_reference}`,
-        `${t("booking.check_in")}: ${inv.check_in_date}`,
-        `${t("booking.check_out")}: ${inv.check_out_date}`,
+        `${t("booking.reference")}: ${inv.reservation_reference}`,
+        `${t("booking.check_in")}: ${inv.check_in}`,
+        `${t("booking.check_out")}: ${inv.check_out}`,
         `${t("ui.room")}: ${inv.room_number}`,
-        `${t("booking.guests", { defaultValue: "Guests" })}: ${inv.guest_count}`,
-        `${t("booking.total")}: $${inv.total_price}`,
+        `${t("booking.total")}: ${formatCurrency(inv.total_payment)}`,
+        `${t("booking.nights", { defaultValue: "Nights" })}: ${inv.nights}`,
       ].join("\n");
-      Alert.alert(t("booking.download_invoice"), message);
+      setMessageDialog({
+        visible: true,
+        title: t("booking.download_invoice"),
+        message,
+        variant: "info",
+      });
     } catch (e: any) {
-      Alert.alert(t("common.error"), e?.message ?? t("errors.server_error"));
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: e?.message ?? t("errors.server_error"),
+        variant: "error",
+      });
     } finally {
       setInvoiceLoading(false);
     }
   };
 
-  const { data: booking, isLoading, error } = useQuery({
-    queryKey: ["booking", id],
-    queryFn: () => getBookingById(id!),
+  const { data: reservation, isLoading, error } = useQuery({
+    queryKey: ["reservation", id],
+    queryFn: () => reservationsService.getById(id!),
     enabled: !!id,
   });
 
   const cancelMutation = useMutation({
-    mutationFn: () => cancelBooking(id!),
+    mutationFn: () => reservationsService.cancel(id!),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["bookings"] });
-      queryClient.invalidateQueries({ queryKey: ["booking", id] });
+      queryClient.invalidateQueries({ queryKey: ["reservations"] });
+      queryClient.invalidateQueries({ queryKey: ["reservation", id] });
       setShowCancelModal(false);
-      Alert.alert(t("common.success"), t("booking.cancellation_policy"));
-      router.back();
+      afterMessageCloseRef.current = () => router.back();
+      setMessageDialog({
+        visible: true,
+        title: t("common.success"),
+        message: t("booking.cancellation_policy"),
+        variant: "success",
+      });
     },
     onError: (e: any) => {
-      Alert.alert(t("common.error"), e?.message ?? t("errors.server_error"));
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: e?.message ?? t("errors.server_error"),
+        variant: "error",
+      });
     },
   });
 
@@ -82,7 +126,7 @@ export default function BookingDetailScreen() {
     );
   }
 
-  if (isLoading || !booking) {
+  if (isLoading || !reservation) {
     return (
       <View className="flex-1 justify-center items-center">
         <ActivityIndicator size="large" color={colors.primary} />
@@ -99,16 +143,19 @@ export default function BookingDetailScreen() {
     );
   }
 
-  const checkIn = booking.check_in_date
-    ? format(new Date(booking.check_in_date), "MMM d, yyyy")
+  const checkIn = reservation.check_in
+    ? format(new Date(reservation.check_in), "MMM d, yyyy")
     : "—";
-  const checkOut = booking.check_out_date
-    ? format(new Date(booking.check_out_date), "MMM d, yyyy")
+  const checkOut = reservation.check_out
+    ? format(new Date(reservation.check_out), "MMM d, yyyy")
     : "—";
   const roomDisplay =
-    typeof booking.room === "object" && (booking.room as any)?.room_number
-      ? `${t("ui.room")} ${(booking.room as any).room_number}`
-      : `${t("ui.room")} #${booking.room}`;
+    typeof reservation.room === "object" && reservation.room?.room_number
+      ? `${t("ui.room")} ${reservation.room.room_number}`
+      : `${t("ui.room")} #${reservation.room_id}`;
+  const refLabel = reservationReferenceFromId(reservation.id);
+  const lifecycle = reservationLifecycleStatus(reservation);
+  const payUi = reservationPaymentUiStatus(reservation);
 
   return (
     <>
@@ -121,9 +168,7 @@ export default function BookingDetailScreen() {
             <Text className="text-sm font-semibold text-gray-600">
               {t("booking.reference")}
             </Text>
-            <Text className="text-base font-bold text-primary">
-              #{booking.booking_reference}
-            </Text>
+            <Text className="text-base font-bold text-primary">#{refLabel}</Text>
           </View>
           <Text className="text-lg font-semibold text-gray-900 mb-3">{roomDisplay}</Text>
           <View className={`${rowClass} justify-between mb-2`}>
@@ -136,20 +181,20 @@ export default function BookingDetailScreen() {
           </View>
           <View className={`${rowClass} justify-between mt-3 pt-3 border-t border-gray-200`}>
             <Text className="text-gray-600">{t("booking.total")}</Text>
-            <Text className="text-lg font-bold text-primary">${booking.total_price}</Text>
+            <Text className="text-lg font-bold text-primary">
+              {formatCurrency(String(reservation.total_payment))}
+            </Text>
           </View>
           <View className="mt-3">
             <Text className="text-sm text-gray-500">
-              {t("ui.payment")}: {booking.payment_status}
+              {t("ui.payment")}: {payUi}
             </Text>
-            <Text className="text-sm text-gray-500">
-              Status: {booking.booking_status}
-            </Text>
+            <Text className="text-sm text-gray-500">Status: {lifecycle}</Text>
           </View>
         </View>
 
         <View className={`${rowClass} flex-wrap gap-2`}>
-          {(booking.booking_status || "").toLowerCase() !== "cancelled" && (
+          {lifecycle !== "cancelled" && (
             <Button
               title={t("booking.cancel")}
               variant="danger"
@@ -194,6 +239,14 @@ export default function BookingDetailScreen() {
           onPress={() => setShowCancelModal(false)}
         />
       </Modal>
+
+      <MessageDialog
+        visible={messageDialog.visible}
+        title={messageDialog.title}
+        message={messageDialog.message}
+        variant={messageDialog.variant}
+        onDismiss={dismissMessageDialog}
+      />
     </>
   );
 }

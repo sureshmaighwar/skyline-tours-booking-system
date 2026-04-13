@@ -2,6 +2,7 @@
  * Loading spinner: full-screen overlay, inline, custom size and color.
  */
 import React from "react";
+
 import {
   View,
   ActivityIndicator,
@@ -10,7 +11,9 @@ import {
   Modal,
   ViewStyle,
 } from "react-native";
+
 import { useTranslation } from "react-i18next";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface LoadingSpinnerProps {

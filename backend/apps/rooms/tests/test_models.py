@@ -2,23 +2,24 @@
 import pytest
 from datetime import timedelta
 from django.utils import timezone
-from apps.rooms.models import Room, RoomType, Amenity, RoomStatus
+
+from apps.rooms.models import RoomStatus
 from apps.rooms.factories import RoomFactory, RoomTypeFactory, AmenityFactory
-from apps.bookings.models import Booking
+from apps.bookings.models import Reservation
 
 
 @pytest.mark.django_db
 class TestRoomType:
     def test_create(self):
-        rt = RoomTypeFactory(code="double", name="Double Room")
+        rt = RoomTypeFactory(type="Deluxe Suite")
         assert rt.pk is not None
-        assert str(rt) == "Double Room"
+        assert "Deluxe" in str(rt)
 
 
 @pytest.mark.django_db
 class TestAmenity:
     def test_create(self):
-        a = AmenityFactory(code="wifi", name="WiFi")
+        a = AmenityFactory(name="WiFi")
         assert a.pk is not None
         assert str(a) == "WiFi"
 
@@ -28,10 +29,9 @@ class TestRoom:
     def test_create(self):
         room = RoomFactory(room_number="101")
         assert room.pk is not None
-        assert room.uuid is not None
         assert room.room_number == "101"
         assert room.status == RoomStatus.AVAILABLE
-        assert str(room) == "Room 101"
+        assert "101" in str(room)
 
     def test_is_available_for_no_bookings(self):
         room = RoomFactory(status=RoomStatus.AVAILABLE)
@@ -45,16 +45,17 @@ class TestRoom:
         check_out = check_in + timedelta(days=2)
         assert room.is_available_for(check_in, check_out) is False
 
-    def test_is_available_for_overlapping_booking(self):
+    def test_is_available_for_overlapping_reservation(self):
         room = RoomFactory(status=RoomStatus.AVAILABLE)
         check_in = timezone.now().date() + timedelta(days=5)
         check_out = check_in + timedelta(days=2)
-        Booking.objects.create(
+        Reservation.objects.create(
             room=room,
-            check_in_date=check_in,
-            check_out_date=check_out,
-            total_price=100,
-            booking_reference="SKY-OVERLAP-001",
-            booking_status=Booking.BookingStatus.CONFIRMED,
+            check_in=check_in,
+            check_out=check_out,
+            total_payment=100,
+            actually_paid=0,
+            confirmed=True,
+            canceled=False,
         )
         assert room.is_available_for(check_in, check_out) is False

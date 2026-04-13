@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 
-from apps.accounts.models import UserRole
+from apps.accounts.models import UserRole, UserType
 
 
 User = get_user_model()
@@ -21,12 +21,12 @@ class Command(BaseCommand):
         parser.add_argument(
             "--superadmin",
             action="store_true",
-            help="Create a Super Admin (is_superuser + is_staff + role=super_admin).",
+            help="Create a Super Admin (role super_admin via user_type).",
         )
         parser.add_argument(
             "--staff",
             action="store_true",
-            help="Create a Staff user (is_staff=True, not superuser). Requires --role.",
+            help="Create a Staff user. Requires --role.",
         )
         parser.add_argument(
             "--role",
@@ -70,8 +70,6 @@ class Command(BaseCommand):
                 email=email,
                 password=password,
             )
-            user.role = UserRole.SUPER_ADMIN
-            user.save(update_fields=["role"])
             self.stdout.write(self.style.SUCCESS(f"Super Admin created: {user.email} (username={user.username})"))
         except IntegrityError as e:
             self.stderr.write(self.style.ERROR(f"User already exists or invalid: {e}"))
@@ -87,12 +85,11 @@ class Command(BaseCommand):
             self.stderr.write(str(e))
             return
         try:
+            UserType.objects.get_or_create(type=role_value)
             user = User.objects.create_user(
                 username=username,
                 email=email,
                 password=password,
-                is_staff=True,
-                is_superuser=(role_value == UserRole.SUPER_ADMIN.value),
                 role=role_value,
             )
             self.stdout.write(

@@ -2,6 +2,7 @@
  * Wishlist: grid of saved rooms. Remove from wishlist, Book Now. Empty state. RTL, i18n.
  */
 import React from "react";
+
 import {
   View,
   Text,
@@ -11,15 +12,17 @@ import {
   Dimensions,
   ActivityIndicator,
 } from "react-native";
-import { useTranslation } from "react-i18next";
-import { useRouter } from "expo-router";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { useWishlistStore } from "@/store/wishlistStore";
+import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
+
 import { Button, RoomCard } from "@/components/ui";
+import { colors } from "@/components/ui/theme";
 import { getRooms } from "@/services/rooms.service";
 import type { Room } from "@/shared";
-import { colors } from "@/components/ui/theme";
+import { useWishlistStore } from "@/store/wishlistStore";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const CARD_GAP = 12;

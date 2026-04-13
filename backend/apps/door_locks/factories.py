@@ -15,4 +15,3 @@ class DoorLockFactory(factory.django.DjangoModelFactory):
     status = LockStatus.ACTIVE
     battery_level = 100
     firmware_version = "1.0"
-    is_locked = True

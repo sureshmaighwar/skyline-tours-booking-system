@@ -3,7 +3,9 @@
  * Design system: min height 44px, border radius 8px, padding 12px, focus/error from theme.
  */
 import React, { useState } from "react";
+
 import { View, TextInput, Text, Pressable, I18nManager, StyleSheet } from "react-native";
+
 import { cn } from "./Button";
 import { colors, radius, typography } from "./theme";
 
@@ -67,7 +69,7 @@ export function Input({
           {label}
         </Text>
       ) : null}
-      <View style={[inputStyles.wrap, error && inputStyles.wrapError]}>
+      <View style={[inputStyles.wrap, error ? inputStyles.wrapError : null]}>
         {leftIcon ? <View className={cn("mr-2", isRTL && "ml-2 mr-0")}>{leftIcon}</View> : null}
         <TextInput
           style={[inputStyles.input, isRTL && { textAlign: "right" }]}

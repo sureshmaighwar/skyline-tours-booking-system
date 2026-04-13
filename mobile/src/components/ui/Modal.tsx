@@ -2,6 +2,7 @@
  * Modal: bottom sheet or full screen, header with close, scrollable content. RTL-aware.
  */
 import React from "react";
+
 import {
   Modal as RNModal,
   View,
@@ -12,7 +13,9 @@ import {
   ViewStyle,
   I18nManager,
 } from "react-native";
+
 import { useTranslation } from "react-i18next";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface ModalProps {

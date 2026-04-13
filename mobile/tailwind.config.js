@@ -1,4 +1,9 @@
-/** @type {import('tailwindcss').Config} */
+/**
+ * Tailwind for NativeWind v2. On web, `babel.config.js` skips `nativewind/babel` and Metro
+ * serves RN without PostCSS @tailwind — use `WebTailwindStyles` + `tailwind:web` for CSS.
+ * Do not add `@tailwind` injection in JS on web (Constructable Stylesheets reject @import).
+ * @type {import('tailwindcss').Config}
+ */
 module.exports = {
   content: [
     "./app/**/*.{js,jsx,ts,tsx}",

@@ -1,21 +1,41 @@
 import React from "react";
-import { Tabs } from "expo-router";
+
+import { useWindowDimensions, Platform } from "react-native";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Tabs } from "expo-router";
 
 export default function TabsLayout() {
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 400;
+  const iconsOnly = width < 400;
+  const tabBarStyle: any = {
+    borderTopWidth: 1,
+    borderTopColor: "#f3f4f6",
+    elevation: 0,
+    shadowOpacity: 0,
+    backgroundColor: "#ffffff",
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 -1px 3px rgba(0,0,0,0.06)" }
+      : {}),
+  };
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: "#1e40af", // primary
-        tabBarInactiveTintColor: "#9ca3af", // gray-400
-        tabBarStyle: {
-          borderTopWidth: 1,
-          borderTopColor: "#f3f4f6", // gray-100
-          elevation: 0,
-          shadowOpacity: 0,
-          backgroundColor: "#ffffff",
+        tabBarActiveTintColor: "#1e40af",
+        tabBarInactiveTintColor: "#9ca3af",
+        tabBarShowLabel: !iconsOnly,
+        tabBarLabelStyle: {
+          fontSize: isNarrow ? 10 : 12,
+          fontWeight: "500",
         },
+        tabBarItemStyle: {
+          minWidth: iconsOnly ? 44 : 64,
+          paddingHorizontal: 4,
+        },
+        tabBarStyle,
+        tabBarAllowFontScaling: false,
       }}
     >
       <Tabs.Screen

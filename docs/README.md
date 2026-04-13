@@ -9,6 +9,9 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | Document | Description |
 |----------|-------------|
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | **Start here** — where to find each doc (single reference) |
+| [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) | March 2026 updates: OAuth, CORS, migrations, demo seed |
+| [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) | Area-by-area map of what changed (backend, mobile, docs) |
+| [REDIS_SETUP_WINDOWS.md](REDIS_SETUP_WINDOWS.md) | Redis on Windows for Celery/Channels/cache |
 | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) | **Full project guide** — APIs, auth, security, DB, mobile, design, shared (module-by-module) |
 | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | Module-by-module analysis: backend config & apps, mobile, shared |
 | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) | Complete project file tree and URL mount points |
@@ -48,4 +51,5 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 
 - [mobile/README.md](../mobile/README.md) — React Native + Expo setup, EAS build, troubleshooting
 - [mobile/QUICK_START.md](../mobile/QUICK_START.md) — 5-minute mobile setup
+- [mobile/TROUBLESHOOTING.md](../mobile/TROUBLESHOOTING.md) — Expo web, shared package, cache
 - [shared/README.md](../shared/README.md) — Shared types, services, store, validators

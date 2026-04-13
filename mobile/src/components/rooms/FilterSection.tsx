@@ -2,7 +2,9 @@
  * Collapsible filter section for FilterDrawer.
  */
 import React, { useState } from "react";
+
 import { View, Text, Pressable, I18nManager, StyleSheet } from "react-native";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 export interface FilterSectionProps {

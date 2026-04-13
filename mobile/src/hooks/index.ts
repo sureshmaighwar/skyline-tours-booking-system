@@ -1,4 +1,5 @@
 export { useAuth } from "./useAuth";
+export { useAuthStoreHydrated } from "./useAuthStoreHydrated";
 export { useTranslation } from "./useTranslation";
 export { useWebSocket } from "./useWebSocket";
 export { useDebounce, useDebouncedCallback } from "./useDebounce";

@@ -2,7 +2,14 @@
  * Available columns per report type for admin report generation.
  * Keys are sent to the backend; labels are shown in the column selector.
  */
-export type ReportType = "revenue" | "bookings" | "customers" | "employees" | "occupancy";
+export type ReportType =
+  | "revenue"
+  | "bookings"
+  | "reservations"
+  | "transactions"
+  | "customers"
+  | "employees"
+  | "occupancy";
 
 export interface ReportColumnDef {
   id: string;
@@ -23,8 +30,8 @@ export const REVENUE_COLUMNS: ReportColumnDef[] = [
   { id: "payment_status", label: "Payment Status" },
 ];
 
-export const BOOKING_COLUMNS: ReportColumnDef[] = [
-  { id: "booking_reference", label: "Booking Reference" },
+export const RESERVATION_COLUMNS: ReportColumnDef[] = [
+  { id: "booking_reference", label: "Reservation Reference" },
   { id: "guest_name", label: "Guest Name" },
   { id: "guest_email", label: "Guest Email" },
   { id: "guest_phone", label: "Guest Phone" },
@@ -34,9 +41,22 @@ export const BOOKING_COLUMNS: ReportColumnDef[] = [
   { id: "check_out_date", label: "Check-out Date" },
   { id: "guests_count", label: "Guests Count" },
   { id: "total_amount", label: "Total Amount" },
-  { id: "booking_status", label: "Booking Status" },
+  { id: "booking_status", label: "Reservation status" },
   { id: "payment_status", label: "Payment Status" },
   { id: "created_at", label: "Created At" },
+];
+
+/** @deprecated Use RESERVATION_COLUMNS */
+export const BOOKING_COLUMNS = RESERVATION_COLUMNS;
+
+export const TRANSACTION_COLUMNS: ReportColumnDef[] = [
+  { id: "id", label: "ID" },
+  { id: "reservation_id", label: "Reservation ID" },
+  { id: "transaction_type", label: "Type" },
+  { id: "transaction_source", label: "Source" },
+  { id: "amount", label: "Amount" },
+  { id: "creation_date", label: "Date" },
+  { id: "created_by", label: "Created By" },
 ];
 
 export const CUSTOMER_COLUMNS: ReportColumnDef[] = [
@@ -44,9 +64,9 @@ export const CUSTOMER_COLUMNS: ReportColumnDef[] = [
   { id: "email", label: "Email" },
   { id: "phone", label: "Phone" },
   { id: "registration_date", label: "Registration Date" },
-  { id: "total_bookings", label: "Total Bookings" },
+  { id: "total_bookings", label: "Total reservations" },
   { id: "total_spent", label: "Total Spent" },
-  { id: "last_booking_date", label: "Last Booking Date" },
+  { id: "last_booking_date", label: "Last reservation date" },
   { id: "status", label: "Status (Active/Blocked)" },
 ];
 
@@ -75,7 +95,10 @@ export function getColumnsForReportType(reportType: ReportType): ReportColumnDef
     case "revenue":
       return REVENUE_COLUMNS;
     case "bookings":
-      return BOOKING_COLUMNS;
+    case "reservations":
+      return RESERVATION_COLUMNS;
+    case "transactions":
+      return TRANSACTION_COLUMNS;
     case "customers":
       return CUSTOMER_COLUMNS;
     case "employees":
@@ -83,8 +106,15 @@ export function getColumnsForReportType(reportType: ReportType): ReportColumnDef
     case "occupancy":
       return OCCUPANCY_COLUMNS;
     default:
-      return BOOKING_COLUMNS;
+      return RESERVATION_COLUMNS;
   }
 }
 
-export const REPORT_TYPES_WITH_COLUMNS: ReportType[] = ["revenue", "bookings", "customers", "employees", "occupancy"];
+export const REPORT_TYPES_WITH_COLUMNS: ReportType[] = [
+  "revenue",
+  "reservations",
+  "transactions",
+  "customers",
+  "employees",
+  "occupancy",
+];

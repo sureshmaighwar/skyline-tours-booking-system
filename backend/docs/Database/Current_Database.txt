@@ -1,0 +1,12 @@
+Stayline Luxury Booking — canonical database definition
+
+The live schema matches:
+  docs/Database/FinalDB.sql
+
+Sample data (INSERT reference + ORM seed):
+  docs/Database/SampleData.sql
+
+Idempotent seed (recommended — Django-hashed passwords, role slugs for RBAC):
+  python manage.py seed_data
+
+user_type.type values MUST be role slugs (super_admin, manager, receptionist, customer, staff, housekeeping, maintenance), not display names, so Django role checks work.

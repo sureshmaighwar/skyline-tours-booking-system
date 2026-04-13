@@ -16,26 +16,21 @@ export const linkingConfig: LinkingOptions<ReactNavigation.RootParamList> = {
   prefixes: linkingPrefixes,
   config: {
     screens: {
-      Auth: {
-        path: "auth",
-        screens: {
-          Login: "login",
-          Register: "register",
-          ForgotPassword: "forgot-password",
-        },
-      },
-      Main: {
-        path: "",
-        screens: {
-          Home: "",
-          Rooms: "rooms",
-          Bookings: "bookings",
-          Profile: "profile",
-        },
-      },
-      Booking: "booking/:id",
-      Payment: "payment/:status",
-      Verify: "verify/:token",
+      "(tabs)": "",
+      "(auth)": "auth",
+      "(auth)/login": "login",
+      "(auth)/register": "register",
+      "(auth)/forgot-password": "forgot-password",
+      "(rooms)/[id]": "rooms/:id",
+      "(booking)/[id]": "booking/:id",
+      "(admin)": "admin",
+      "(admin)/dashboard": "admin/dashboard",
+      "(admin)/rooms": "admin/rooms",
+      "(admin)/bookings": "admin/bookings",
+      "(admin)/customers": "admin/customers",
+      "(admin)/roles": "admin/roles",
+      "(admin)/reports": "admin/reports",
+      "(admin)/settings": "admin/settings",
     },
   },
 };

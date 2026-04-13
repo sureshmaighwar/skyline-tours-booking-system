@@ -28,7 +28,7 @@ export function getNights(checkIn: Date | string, checkOut: Date | string): numb
 
 export function isDateAvailable(
   date: Date | string,
-  availableDates: Array<{ date: string; available: boolean }>
+  availableDates: { date: string; available: boolean }[]
 ): boolean {
   const d = typeof date === "string" ? date : formatShortDate(date);
   const entry = availableDates.find((e) => e.date === d);

@@ -203,3 +203,59 @@ pause
 ```
 
 **Note:** If you already have a `git init` and commits, remove or comment out the `git init` and the `git add`/`git commit` blocks and keep only the branch and push commands.
+
+---
+
+## March 2026 release — staged commit + push (existing repo)
+
+Use this when you already have **many modified files** and want **one clear commit** plus a **detailed narrative** (see [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) and [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md)).
+
+From **`skyline_booking/`** (quote the path if it contains an apostrophe):
+
+```cmd
+cd "E:\Project's\Sky-Line-Tours\Room-Booking\skyline_booking"
+git status
+```
+
+Review unstaged secrets: **never** `git add` `.env` or real API keys. `celerybeat-schedule` is ignored.
+
+### Option A — Single release commit (recommended)
+
+```bash
+git add -A
+git commit -F- << "EOF"
+release: Stayline platform v3.1 — OAuth, CORS, migrations, Expo client
+
+Summary:
+- Backend: JWT + Google/Facebook OAuth, social pipeline, CORS/CSRF for Expo web/LAN,
+  consolidated migrations and schema alignment, admin/door-locks/payments/rooms updates,
+  seed_room_platform_demo for demo RoomPlatform amenities (Postgres sequence safe).
+- Mobile: Expo Router app — room detail, reservations, OAuth services, admin/staff routes,
+  i18n and shared store alignment.
+- Docs: CHANGELOG_2026-03, COMMIT_MANIFEST_2026-03-30, README and DOCUMENTATION_MAP updates,
+  Redis Windows guide, migration guide references.
+
+Full file-area breakdown: docs/COMMIT_MANIFEST_2026-03-30.md
+Upgrade steps: docs/CHANGELOG_2026-03.md
+EOF
+git push origin main
+```
+
+On **Windows CMD** (no heredoc), use a message file:
+
+```cmd
+git add -A
+git commit -m "release: Stayline platform v3.1 — OAuth, CORS, migrations, Expo client" -m "See docs/COMMIT_MANIFEST_2026-03-30.md and docs/CHANGELOG_2026-03.md for details."
+git push origin main
+```
+
+### Option B — Split commits (docs vs code)
+
+```bash
+git add docs/ README.md .gitignore .env.example
+git commit -m "docs: changelog, commit manifest, README and documentation map (v3.1)"
+
+git add backend/ mobile/ shared/ docker-compose.yml scripts/
+git commit -m "feat: backend OAuth and schema alignment; Expo mobile and shared updates"
+git push origin main
+```

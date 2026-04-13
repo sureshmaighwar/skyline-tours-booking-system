@@ -33,7 +33,7 @@ export function validateExpiry(expiry: string): boolean {
   return exp >= now;
 }
 
-/** Alias for use in booking.validator and elsewhere. */
+/** Alias for use in reservation.validator and elsewhere. */
 export const isValidExpiry = validateExpiry;
 
 /** Detect card type from number pattern. */

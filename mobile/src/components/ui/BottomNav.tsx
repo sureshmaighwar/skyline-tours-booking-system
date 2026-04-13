@@ -2,7 +2,9 @@
  * BottomNav: tab bar with icons, labels, active state, optional notification badge. Multi-language labels (pass translated). RTL-aware.
  */
 import React from "react";
+
 import { View, Text, Pressable, StyleSheet, ViewStyle, I18nManager } from "react-native";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 export interface TabItem {

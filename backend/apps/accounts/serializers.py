@@ -1,21 +1,49 @@
 """
-DRF serializers for accounts app.
-"""
-from rest_framework import serializers
-from django.contrib.auth import get_user_model
-from django.contrib.auth.password_validation import validate_password
+DRF serializers for accounts app — User aligned with public.users (new_schema).
 
-from .models import UserRole, AuthProvider
+API field names match DB columns where practical: firstname, lastname, mobile,
+creationdate; ORM still uses first_name, phone, created_at via source= mapping.
+"""
+import re
+
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.password_validation import validate_password
+from rest_framework import serializers
+
+from .models import AuthProvider, UserRole, role_slug_from_db_type
 from .validators import validate_password_strength
 
 User = get_user_model()
 
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_MOBILE_RE = re.compile(r"^\+?[0-9]{10,15}$")
+_ALLOWED_LANGUAGES = frozenset({"en", "ar", "ur", "fr", "de"})
+
+
+def user_auth_dict(user):
+    """Compact user payload for JWT login/register/OAuth responses."""
+    ap = getattr(user, "auth_provider", None) or AuthProvider.EMAIL.value
+    return {
+        "id": user.pk,
+        "email": user.email,
+        "firstname": user.first_name or "",
+        "middlename": user.middle_name or "",
+        "lastname": user.last_name or "",
+        "mobile": user.phone or "",
+        "user_type": role_slug_from_db_type(
+            user.user_type.type if user.user_type_id else None
+        ),
+        "auth_provider": ap,
+    }
+
 
 class UserSerializer(serializers.ModelSerializer):
-    """Read/write serializer for User (excludes password). API uses uuid as id."""
-    id = serializers.UUIDField(source="uuid", read_only=True)
+    """Read/write serializer for User (excludes password). API uses integer id."""
+    id = serializers.IntegerField(read_only=True)
+    role = serializers.CharField(read_only=True)
+    auth_provider = serializers.SerializerMethodField()
     role_display = serializers.CharField(source="get_role_display", read_only=True)
-    auth_provider_display = serializers.CharField(source="get_auth_provider_display", read_only=True)
+    auth_provider_display = serializers.SerializerMethodField()
     name = serializers.SerializerMethodField(read_only=True)
     email_verified = serializers.SerializerMethodField(read_only=True)
     phone_verified = serializers.SerializerMethodField(read_only=True)
@@ -37,17 +65,24 @@ class UserSerializer(serializers.ModelSerializer):
             "is_verified",
             "email_verified",
             "phone_verified",
-            "date_of_birth",
             "is_active",
             "is_staff",
             "date_joined",
             "created_at",
-            "updated_at",
         ]
         read_only_fields = [
-            "id", "date_joined", "created_at", "updated_at",
+            "id", "date_joined", "created_at",
             "is_verified", "email_verified", "phone_verified", "name",
+            "role", "auth_provider", "is_staff",
         ]
+
+    def get_auth_provider(self, obj):
+        v = getattr(obj, "auth_provider", None) or AuthProvider.EMAIL.value
+        return v
+
+    def get_auth_provider_display(self, obj):
+        v = getattr(obj, "auth_provider", None) or AuthProvider.EMAIL.value
+        return dict(AuthProvider.choices).get(v, v)
 
     def get_name(self, obj):
         parts = [obj.first_name or "", obj.last_name or ""]
@@ -71,70 +106,252 @@ class UserSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
 
-class UserCreateSerializer(serializers.ModelSerializer):
-    """Registration: create user with email/password."""
+class RegisterSerializer(serializers.ModelSerializer):
+    """Registration — API uses DB-style names (firstname, mobile, …)."""
+
     password = serializers.CharField(
         write_only=True,
         min_length=8,
+        style={"input_type": "password"},
         validators=[validate_password, validate_password_strength],
     )
-    password_confirm = serializers.CharField(write_only=True)
-    name = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    password_confirm = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        style={"input_type": "password"},
+    )
+    firstname = serializers.CharField(source="first_name", max_length=100)
+    middlename = serializers.CharField(
+        source="middle_name",
+        max_length=100,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default="",
+    )
+    lastname = serializers.CharField(source="last_name", max_length=100)
+    mobile = serializers.CharField(
+        source="phone",
+        max_length=20,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    username = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    role = serializers.ChoiceField(
+        choices=UserRole.choices,
+        default=UserRole.CUSTOMER,
+        write_only=True,
+    )
+    auth_provider = serializers.HiddenField(default=AuthProvider.EMAIL)
 
     class Meta:
         model = User
         fields = [
-            "username",
+            "id",
+            "firstname",
+            "middlename",
+            "lastname",
             "email",
+            "nationality",
+            "preferred_language",
+            "mobile",
             "password",
             "password_confirm",
-            "name",
-            "first_name",
-            "last_name",
-            "phone",
+            "username",
             "role",
+            "auth_provider",
         ]
+        extra_kwargs = {
+            "id": {"read_only": True},
+            "nationality": {"required": False, "allow_blank": True},
+            "preferred_language": {"required": False, "default": "en"},
+            "email": {},
+        }
+
+    def to_internal_value(self, data):
+        """Accept legacy keys first_name / last_name / phone alongside new names."""
+        if isinstance(data, dict):
+            data = dict(data)
+            if data.get("first_name") is not None and "firstname" not in data:
+                data["firstname"] = data["first_name"]
+            if data.get("last_name") is not None and "lastname" not in data:
+                data["lastname"] = data["last_name"]
+            if data.get("phone") is not None and "mobile" not in data:
+                data["mobile"] = data["phone"]
+        return super().to_internal_value(data)
 
     def validate_email(self, value):
-        if User.objects.filter(email__iexact=value).exists():
+        v = (value or "").strip().lower()
+        if not _EMAIL_RE.match(v):
+            raise serializers.ValidationError("Invalid email format.")
+        if User.objects.filter(email__iexact=v).exists():
             raise serializers.ValidationError("A user with this email already exists.")
-        return value.lower()
+        return v
 
     def validate_username(self, value):
-        if User.objects.filter(username__iexact=value).exists():
+        if not (value or "").strip():
+            return value
+        if User.objects.filter(username__iexact=value.strip()).exists():
             raise serializers.ValidationError("A user with this username already exists.")
-        return value
+        return value.strip()
+
+    def validate_preferred_language(self, value):
+        v = (value or "en").strip() or "en"
+        if v not in _ALLOWED_LANGUAGES:
+            raise serializers.ValidationError(
+                f"Language must be one of: {sorted(_ALLOWED_LANGUAGES)}"
+            )
+        return v
 
     def validate(self, attrs):
         if attrs["password"] != attrs.pop("password_confirm"):
-            raise serializers.ValidationError({"password_confirm": "Passwords do not match."})
-        name = attrs.pop("name", None) or ""
-        if name and not (attrs.get("first_name") or attrs.get("last_name")):
-            parts = name.strip().split(None, 1)
-            attrs["first_name"] = parts[0] if parts else ""
-            attrs["last_name"] = parts[1] if len(parts) > 1 else ""
+            raise serializers.ValidationError(
+                {"password_confirm": "Passwords do not match."}
+            )
+        mobile = (attrs.get("phone") or "").strip()
+        if mobile and not _MOBILE_RE.match(mobile):
+            raise serializers.ValidationError(
+                {
+                    "mobile": (
+                        "Invalid mobile number format. Use E.164-style "
+                        "(e.g. +201004911165)."
+                    )
+                }
+            )
+        attrs.pop("auth_provider", None)
         attrs.setdefault("role", UserRole.CUSTOMER)
-        attrs["auth_provider"] = AuthProvider.EMAIL
         return attrs
 
     def create(self, validated_data):
-        user = User.objects.create_user(
-            username=validated_data["username"],
-            email=validated_data["email"],
-            password=validated_data["password"],
+        role = validated_data.pop("role", UserRole.CUSTOMER)
+        password = validated_data.pop("password")
+        email = validated_data["email"]
+        username = (validated_data.pop("username", None) or "").strip() or email
+        validated_data.pop("auth_provider", None)
+        return User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            role=role,
             first_name=validated_data.get("first_name", ""),
+            middle_name=validated_data.get("middle_name") or None,
             last_name=validated_data.get("last_name", ""),
-            phone=validated_data.get("phone", ""),
-            role=validated_data.get("role", UserRole.CUSTOMER),
-            auth_provider=AuthProvider.EMAIL,
+            phone=(validated_data.get("phone") or "").strip(),
+            nationality=validated_data.get("nationality") or None,
+            preferred_language=validated_data.get("preferred_language", "en"),
         )
-        return user
+
+
+class UserCreateSerializer(RegisterSerializer):
+    """Backward compatibility alias for RegisterSerializer."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            data = dict(data)
+            name = (data.pop("name", None) or "").strip()
+            if name and not (data.get("firstname") or data.get("first_name")):
+                parts = name.split(None, 1)
+                if "firstname" not in data and "first_name" not in data:
+                    data["firstname"] = parts[0] if parts else ""
+                if "lastname" not in data and "last_name" not in data:
+                    data["lastname"] = parts[1] if len(parts) > 1 else ""
+        return super().to_internal_value(data)
 
 
 class LoginSerializer(serializers.Serializer):
-    """Email/password login."""
-    email = serializers.EmailField(write_only=True)
+    """Email + password; validated user returned for JWT issuance."""
+
+    email = serializers.EmailField()
     password = serializers.CharField(write_only=True, style={"input_type": "password"})
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        email = (attrs.get("email") or "").strip().lower()
+        password = attrs.get("password")
+        user = authenticate(request, email=email, password=password)
+        if not user:
+            raise serializers.ValidationError(
+                {"error": "Invalid email or password."}
+            )
+        if not user.is_active:
+            raise serializers.ValidationError({"error": "Account is deactivated."})
+        attrs["user"] = user
+        attrs["email_normalized"] = email
+        return attrs
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    """GET/PUT profile — DB-aligned API names; user_type is API slug."""
+
+    firstname = serializers.CharField(
+        source="first_name", max_length=100, required=False, allow_blank=True
+    )
+    middlename = serializers.CharField(
+        source="middle_name",
+        max_length=100,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+    lastname = serializers.CharField(
+        source="last_name", max_length=100, required=False, allow_blank=True
+    )
+    mobile = serializers.CharField(
+        source="phone",
+        max_length=20,
+        required=False,
+        allow_blank=True,
+    )
+    creationdate = serializers.DateTimeField(source="created_at", read_only=True)
+    user_type = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "firstname",
+            "middlename",
+            "lastname",
+            "email",
+            "nationality",
+            "preferred_language",
+            "mobile",
+            "user_type",
+            "creationdate",
+            "is_verified",
+        ]
+        read_only_fields = ["id", "email", "creationdate", "is_verified", "user_type"]
+        extra_kwargs = {
+            "nationality": {"required": False, "allow_blank": True},
+            "preferred_language": {"required": False},
+        }
+
+    def get_user_type(self, obj):
+        return role_slug_from_db_type(
+            obj.user_type.type if obj.user_type_id else None
+        )
+
+    def validate_preferred_language(self, value):
+        v = (value or "en").strip() or "en"
+        if v not in _ALLOWED_LANGUAGES:
+            raise serializers.ValidationError(
+                f"Language must be one of: {sorted(_ALLOWED_LANGUAGES)}"
+            )
+        return v
+
+    def validate_mobile(self, value):
+        v = (value or "").strip()
+        if v and not _MOBILE_RE.match(v):
+            raise serializers.ValidationError(
+                "Invalid mobile number format. Use E.164-style (e.g. +201004911165)."
+            )
+        return v
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):
@@ -158,7 +375,6 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
     password = serializers.CharField(required=False, min_length=8)
 
     def validate(self, attrs):
-        # Allow single 'password' from mobile app
         password = attrs.get("password")
         new_password = attrs.get("new_password")
         if password and not new_password:

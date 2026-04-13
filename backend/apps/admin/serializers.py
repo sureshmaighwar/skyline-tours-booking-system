@@ -63,11 +63,25 @@ class TodayStatsSerializer(serializers.Serializer):
 
 
 class BookingStatusUpdateSerializer(serializers.Serializer):
-    """PUT /bookings/{id}/status/."""
+    """PUT /bookings|reservations/{id}/status/. Accept booking_status or reservation_status."""
+
     booking_status = serializers.ChoiceField(
         choices=["confirmed", "cancelled", "completed"],
-        required=True,
+        required=False,
     )
+    reservation_status = serializers.ChoiceField(
+        choices=["confirmed", "cancelled", "completed"],
+        required=False,
+    )
+
+    def validate(self, attrs):
+        st = attrs.get("reservation_status") or attrs.get("booking_status")
+        if not st:
+            raise serializers.ValidationError(
+                {"reservation_status": "This field is required (or send booking_status)."}
+            )
+        attrs["_resolved_status"] = st
+        return attrs
 
 
 class RoomStatusUpdateSerializer(serializers.Serializer):
@@ -81,7 +95,7 @@ class RoomStatusUpdateSerializer(serializers.Serializer):
 class BulkRoomUpdateSerializer(serializers.Serializer):
     """POST /rooms/bulk-update/ - bulk operations."""
     room_ids = serializers.ListField(
-        child=serializers.UUIDField(),
+        child=serializers.IntegerField(min_value=1),
         allow_empty=False,
     )
     action = serializers.ChoiceField(
@@ -120,15 +134,25 @@ class CustomerCreateUpdateSerializer(serializers.Serializer):
 
 class EmployeeListSerializer(serializers.Serializer):
     """Admin employee list."""
-    id = serializers.UUIDField(source="uuid", read_only=True)
+    id = serializers.IntegerField(read_only=True)
     email = serializers.EmailField(read_only=True)
     username = serializers.CharField(read_only=True)
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
     phone = serializers.CharField(read_only=True)
     role = serializers.CharField(read_only=True)
+    user_type_id = serializers.SerializerMethodField()
+    user_type = serializers.SerializerMethodField()
     is_active = serializers.BooleanField(read_only=True)
     date_joined = serializers.DateTimeField(read_only=True)
+
+    def get_user_type_id(self, obj):
+        return obj.user_type_id
+
+    def get_user_type(self, obj):
+        if not obj.user_type_id:
+            return None
+        return {"id": obj.user_type_id, "type": obj.user_type.type}
 
 
 class EmployeeCreateUpdateSerializer(serializers.Serializer):
@@ -173,7 +197,14 @@ class ReportExportSerializer(serializers.Serializer):
     """POST /reports/export/ - format, report type, and optional columns to include."""
     format = serializers.ChoiceField(choices=["csv", "excel", "pdf"], required=True)
     report_type = serializers.ChoiceField(
-        choices=["revenue", "occupancy", "customers", "bookings"],
+        choices=[
+            "revenue",
+            "occupancy",
+            "customers",
+            "bookings",
+            "reservations",
+            "transactions",
+        ],
         required=True,
     )
     start_date = serializers.DateField(required=False)
@@ -187,21 +218,31 @@ class ReportExportSerializer(serializers.Serializer):
 
 class CustomerListSerializer(serializers.Serializer):
     """Admin customer list."""
-    id = serializers.UUIDField(source="uuid", read_only=True)
+    id = serializers.IntegerField(read_only=True)
     email = serializers.EmailField(read_only=True)
     username = serializers.CharField(read_only=True)
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
     phone = serializers.CharField(read_only=True)
     role = serializers.CharField(read_only=True)
+    user_type_id = serializers.SerializerMethodField()
+    user_type = serializers.SerializerMethodField()
     is_active = serializers.BooleanField(read_only=True)
     is_verified = serializers.BooleanField(read_only=True)
     date_joined = serializers.DateTimeField(read_only=True)
 
+    def get_user_type_id(self, obj):
+        return obj.user_type_id
+
+    def get_user_type(self, obj):
+        if not obj.user_type_id:
+            return None
+        return {"id": obj.user_type_id, "type": obj.user_type.type}
+
 
 class CustomerDetailSerializer(serializers.Serializer):
     """Admin customer detail with booking history (built in view)."""
-    id = serializers.UUIDField(source="uuid", read_only=True)
+    id = serializers.IntegerField(read_only=True)
     email = serializers.EmailField(read_only=True)
     username = serializers.CharField(read_only=True)
     first_name = serializers.CharField(read_only=True)
@@ -235,3 +276,153 @@ class SettingsSerializer(serializers.Serializer):
     email_templates = serializers.JSONField(required=False)
     payment_notes = serializers.CharField(required=False, allow_blank=True)
     security_notes = serializers.CharField(required=False, allow_blank=True)
+
+
+# --- Reservations (admin list/detail; Booking model alias = Reservation) ---
+
+from apps.accounts.models import UserRole, UserType
+from apps.bookings.models import Booking
+from apps.rooms.serializers import RoomSerializer
+
+_ROLE_HINT_PERMISSIONS = {
+    UserRole.SUPER_ADMIN.value: ["admin.*", "users.*", "reservations.*", "rooms.*", "reports.*", "settings.*"],
+    UserRole.MANAGER.value: ["reservations.*", "rooms.*", "reports.read", "customers.read"],
+    UserRole.RECEPTIONIST.value: ["reservations.read", "reservations.write", "rooms.read", "customers.read"],
+    UserRole.MAINTENANCE.value: ["rooms.read", "maintenance.*"],
+    UserRole.CUSTOMER.value: ["profile.*", "reservations.own"],
+    UserRole.STAFF.value: ["reservations.read", "rooms.read"],
+    UserRole.HOUSEKEEPING.value: ["rooms.read", "housekeeping.*"],
+}
+
+
+class AdminReservationReadSerializer(serializers.ModelSerializer):
+    """Full reservation row + nested room + computed labels for admin UI."""
+
+    cancelation_reason = serializers.SerializerMethodField()
+    guest_email = serializers.CharField(read_only=True)
+    guest_phone = serializers.CharField(read_only=True)
+    guest_id_number = serializers.CharField(read_only=True)
+    guest_first_name = serializers.CharField(read_only=True)
+    guest_last_name = serializers.CharField(read_only=True)
+    newsletter_subscribed = serializers.BooleanField(read_only=True)
+    is_guest_booking = serializers.BooleanField(read_only=True)
+
+    # RoomSerializer avoids RoomListSerializer extras (nested + ListSerializer) that can trip DRF 3.15+.
+    room = RoomSerializer(read_only=True)
+    booking_reference = serializers.ReadOnlyField()
+    reservation_reference = serializers.SerializerMethodField()
+    check_in_date = serializers.DateField(source="check_in", read_only=True)
+    check_out_date = serializers.DateField(source="check_out", read_only=True)
+    total_price = serializers.DecimalField(max_digits=12, decimal_places=2, source="total_payment", read_only=True)
+    booking_status = serializers.SerializerMethodField()
+    reservation_status = serializers.SerializerMethodField()
+    payment_status = serializers.SerializerMethodField()
+    user = serializers.SerializerMethodField()
+
+    def get_booking_status(self, obj):
+        v = obj.booking_status
+        return getattr(v, "value", v)
+
+    def get_reservation_reference(self, obj):
+        return obj.booking_reference
+
+    def get_reservation_status(self, obj):
+        return self.get_booking_status(obj)
+
+    def get_payment_status(self, obj):
+        v = obj.payment_status
+        return getattr(v, "value", v)
+
+    def get_user(self, obj):
+        u = getattr(obj, "user", None)
+        if not u:
+            return None
+        return {
+            "id": u.id,
+            "email": u.email or "",
+            "first_name": u.first_name or "",
+            "last_name": u.last_name or "",
+            "phone": getattr(u, "phone", None) or getattr(u, "mobile", None) or "",
+        }
+
+    def get_cancelation_reason(self, obj):
+        if obj.cancelation_note:
+            return obj.cancelation_note
+        cr_id = getattr(obj, "cancelation_reason_id", None)
+        if cr_id:
+            cr = getattr(obj, "cancelation_reason", None)
+            if cr is not None:
+                return cr.reason
+        return ""
+
+    class Meta:
+        model = Booking
+        fields = [
+            "id",
+            "user_id",
+            "room_id",
+            "platform_id",
+            "check_in",
+            "check_out",
+            "total_payment",
+            "actually_paid",
+            "confirmed",
+            "confirmation_date",
+            "confirmed_by",
+            "canceled",
+            "cancelation_date",
+            "canceled_by",
+            "cancelation_reason",
+            "cancelation_policy_rate",
+            "hold",
+            "holding_date",
+            "held_by",
+            "guest_email",
+            "guest_phone",
+            "guest_id_number",
+            "guest_first_name",
+            "guest_last_name",
+            "newsletter_subscribed",
+            "is_guest_booking",
+            "room",
+            "booking_reference",
+            "reservation_reference",
+            "check_in_date",
+            "check_out_date",
+            "total_price",
+            "booking_status",
+            "reservation_status",
+            "payment_status",
+            "user",
+        ]
+        read_only_fields = fields
+
+
+class UserTypeAdminSerializer(serializers.ModelSerializer):
+    """User type CRUD; permissions are app-level hints (not stored in DB)."""
+
+    is_system = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
+    user_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UserType
+        fields = ["id", "type", "is_system", "permissions", "user_count"]
+        read_only_fields = ["id", "is_system", "permissions", "user_count"]
+
+    def get_is_system(self, obj):
+        return obj.type in {r.value for r in UserRole}
+
+    def get_permissions(self, obj):
+        return _ROLE_HINT_PERMISSIONS.get(obj.type, ["reservations.read"])
+
+    def get_user_count(self, obj):
+        return obj.users.count()
+
+    def validate_type(self, value):
+        v = (value or "").strip()
+        if len(v) < 2:
+            raise serializers.ValidationError("Type must be at least 2 characters.")
+        if len(v) > 50:
+            raise serializers.ValidationError("Type must be at most 50 characters.")
+        return v.lower().replace(" ", "_")

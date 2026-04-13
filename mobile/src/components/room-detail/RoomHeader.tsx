@@ -2,9 +2,11 @@
  * Room header: room name 36px primary, room type badge accent, star rating, review count link, share & wishlist top-right.
  */
 import React from "react";
-import { View, Text, Pressable, Share, I18nManager, StyleSheet } from "react-native";
-import { useTranslation } from "react-i18next";
+
+import { View, Text, Pressable, Share, I18nManager, StyleSheet, Platform } from "react-native";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 
 export interface RoomHeaderProps {
   roomNumber: string;
@@ -38,7 +40,9 @@ export function RoomHeader({
         message: `${displayName} – ${roomTypeName}`,
         title: "Stayline",
       });
-    } catch (_) {}
+    } catch {
+      /* ignore: share cancelled or failed */
+    }
   };
 
   return (
@@ -50,6 +54,7 @@ export function RoomHeader({
           </Text>
           <View style={[styles.badgeWrap, isRTL && styles.badgeWrapRTL]}>
             <View style={styles.badge}>
+              <View style={styles.badgeGlow} />
               <Text style={styles.badgeText}>{roomTypeName}</Text>
             </View>
           </View>
@@ -118,7 +123,7 @@ const styles = StyleSheet.create({
   titleBlockRTL: { marginRight: 0, marginLeft: 12 },
   roomName: {
     fontSize: 28,
-    fontWeight: "700",
+    fontWeight: "800",
     color: "#1e40af",
   },
   badgeWrap: { marginTop: 8 },
@@ -126,14 +131,34 @@ const styles = StyleSheet.create({
   badge: {
     alignSelf: "flex-start",
     backgroundColor: "#ec4899",
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  badgeGlow: {
+    position: "absolute",
+    right: -16,
+    top: -10,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.25)",
   },
   badgeText: { color: "#fff", fontSize: 13, fontWeight: "600" },
   actions: { flexDirection: "row", gap: 8 },
   actionsRTL: { flexDirection: "row-reverse" },
-  iconBtn: { padding: 4 },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#dbeafe",
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer", boxShadow: "0 4px 10px rgba(0,0,0,0.06)" } : {}),
+  },
   ratingRow: {
     flexDirection: "row",
     alignItems: "center",

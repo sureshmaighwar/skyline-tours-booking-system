@@ -1,0 +1,34 @@
+Stayline Luxury Booking — backup verification (prompt_01)
+========================================================
+
+After running backup_old_database.sh (or backup_old_database.ps1) and export_old_data.sql:
+
+1) Binary backup (.dump)
+   - Open the folder printed by the script (default: <repo>/backups).
+   - Confirm a file named backup_YYYYMMDD_HHMMSS.dump exists.
+   - File size must be > 0 bytes. Typical size depends on data (often 100 KB–many MB).
+
+2) CSV exports (if you ran export_old_data.sql)
+   - From the same working directory you used for psql, check backups/:
+     users_export.csv
+     rooms_export.csv
+     reservations_export.csv
+     transactions_export.csv
+   - Each file should be non-empty if the source table had rows.
+
+3) Quick integrity check (optional)
+   pg_restore --list "<path-to-backup.dump>" | more
+   (Should list archive TOC without errors.)
+
+4) Runbook
+   - Record: date/time, full path to .dump, PostgreSQL version (pg_dump --version).
+   - Do NOT drop or replace the live database until migration is tested.
+   - Keep the .dump in a second location (network drive / object storage) for disaster recovery.
+
+5) Restore drill (staging only — do not overwrite production until planned)
+   pg_restore -U postgres -d skyline_booking_restored --clean --if-exists -v backup_YYYYMMDD_HHMMSS.dump
+
+Notes
+-----
+- The old database is not modified by backup or \copy exports.
+- PGPASSWORD or .pgpass can supply credentials; avoid committing secrets.

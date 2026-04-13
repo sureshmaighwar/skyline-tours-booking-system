@@ -1,41 +1,42 @@
 """
-Maintenance API serializers.
+Maintenance API serializers — public.maintenance_schedule (FinalDB).
 """
 from rest_framework import serializers
-from .models import MaintenanceSchedule, MaintenanceType, MaintenanceStatus
+
+from .models import MaintenanceSchedule
 
 
 class MaintenanceScheduleSerializer(serializers.ModelSerializer):
-    room_number = serializers.CharField(source="room.room_number", read_only=True)
-    scheduled_by_email = serializers.EmailField(source="scheduled_by.email", read_only=True, allow_null=True)
-
     class Meta:
         model = MaintenanceSchedule
         fields = [
-            "uuid",
-            "room",
-            "room_number",
-            "scheduled_by",
-            "scheduled_by_email",
+            "id",
+            "room_id",
+            "scheduled_by_id",
             "start_datetime",
             "end_datetime",
             "maintenance_type",
             "status",
             "notes",
-            "created_at",
-            "updated_at",
         ]
-        read_only_fields = ["uuid", "created_at", "updated_at"]
+        read_only_fields = fields
 
 
 class MaintenanceScheduleCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaintenanceSchedule
         fields = [
-            "room",
+            "room_id",
             "start_datetime",
             "end_datetime",
             "maintenance_type",
             "status",
             "notes",
         ]
+
+    def validate(self, attrs):
+        start = attrs.get("start_datetime") or getattr(self.instance, "start_datetime", None)
+        end = attrs.get("end_datetime") or getattr(self.instance, "end_datetime", None)
+        if start and end and end <= start:
+            raise serializers.ValidationError({"end_datetime": "Must be after start_datetime."})
+        return attrs

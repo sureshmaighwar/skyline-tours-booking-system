@@ -3,12 +3,15 @@
  * Web and native both use DatePickerModal for consistent UX.
  */
 import React, { useState } from "react";
+
 import { View, Text, Pressable, StyleSheet, I18nManager } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { format } from "date-fns";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { colors, spacing, typography, radius } from "./theme";
+
 import { DatePickerModal } from "./DatePickerModal";
+import { colors, spacing, typography, radius } from "./theme";
 
 export interface DatePickerProps {
   value: Date | null;
@@ -81,13 +84,14 @@ export function DatePicker({
         accessibilityLabel={label ? `${label}: ${displayValue}` : displayValue}
         accessibilityHint={t("ui.select_date")}
       >
-        <Text style={[styles.triggerText, !value && styles.placeholder]}>
+        <Text style={[styles.triggerText, !value && styles.placeholder, isRTL && styles.triggerTextRTL]} numberOfLines={1}>
           {displayValue}
         </Text>
         <MaterialCommunityIcons
           name="calendar-month-outline"
           size={22}
           color={value ? colors.primary : colors.gray500}
+          style={styles.triggerIcon}
         />
       </Pressable>
 
@@ -125,6 +129,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing[3],
     paddingHorizontal: spacing[4],
     minHeight: 48,
+    maxWidth: "100%",
   },
   triggerDisabled: {
     opacity: 0.6,
@@ -135,6 +140,16 @@ const styles = StyleSheet.create({
   triggerText: {
     ...typography.base,
     color: colors.gray900,
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing[2],
+  },
+  triggerTextRTL: {
+    marginRight: 0,
+    marginLeft: spacing[2],
+  },
+  triggerIcon: {
+    flexShrink: 0,
   },
   placeholder: {
     color: colors.gray500,

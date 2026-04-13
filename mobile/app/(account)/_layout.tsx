@@ -13,10 +13,9 @@ export default function AccountLayout() {
         headerBackTitle: t("common.back"),
       }}
     >
-      <Stack.Screen
-        name="profile"
-        options={{ title: t("profile.edit_profile") }}
-      />
+      <Stack.Screen name="profile" options={{ title: t("profile.title") }} />
+      <Stack.Screen name="edit-profile" options={{ title: t("profile.edit_profile") }} />
+      <Stack.Screen name="change-password" options={{ title: t("profile.change_password") }} />
       <Stack.Screen
         name="bookings"
         options={{ title: t("profile.my_bookings") }}

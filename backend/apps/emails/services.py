@@ -3,6 +3,7 @@ Email service: template rendering, SendGrid/console sending, BCC, attachments.
 """
 import logging
 from datetime import date
+from urllib.parse import quote
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
@@ -97,6 +98,41 @@ def _to_date(value):
     return None
 
 
+def send_guest_booking_confirmation_email(booking):
+    """
+    Guest checkout: same facts as booking confirmation plus register link and newsletter flag.
+    """
+    email = (booking.guest_email or "").strip() or (booking.user.email if booking.user else None)
+    if not email:
+        return False
+    room = booking.room
+    check_in = _to_date(booking.check_in_date)
+    check_out = _to_date(booking.check_out_date)
+    nights = (check_out - check_in).days if check_in and check_out else 0
+    fe = getattr(settings, "FRONTEND_URL", "http://localhost:8081").rstrip("/")
+    register_link = f"{fe}/register?email={quote(email)}"
+    context = {
+        "user_name": booking.guest_name or "Guest",
+        "booking_reference": booking.booking_reference,
+        "room_number": room.room_number if room else "",
+        "room_name": getattr(room, "room_name", "") or "",
+        "room_type": room.room_type.type if room and room.room_type else "",
+        "check_in_date": booking.check_in_date,
+        "check_out_date": booking.check_out_date,
+        "total_price": booking.total_price,
+        "guest_count": booking.guest_count,
+        "nights": nights,
+        "newsletter_subscribed": getattr(booking, "newsletter_subscribed", True),
+        "register_link": register_link,
+    }
+    return send_email(
+        [email],
+        f"Booking Confirmation - {booking.booking_reference}",
+        "guest_booking_confirmation.html",
+        context,
+    )
+
+
 def send_booking_confirmation(booking):
     """Booking created: reference, room, dates, total, policies."""
     email = booking.guest_email or (booking.user.email if booking.user else None)
@@ -110,7 +146,7 @@ def send_booking_confirmation(booking):
         "user_name": (booking.user.get_full_name() if booking.user else None) or booking.guest_name or "Guest",
         "booking_reference": booking.booking_reference,
         "room_number": room.room_number if room else "",
-        "room_type": room.room_type.name if room and room.room_type else "",
+        "room_type": room.room_type.type if room and room.room_type else "",
         "check_in_date": booking.check_in_date,
         "check_out_date": booking.check_out_date,
         "total_price": booking.total_price,

@@ -4,7 +4,9 @@
  */
 
 import React from "react";
-import { ViewStyle, StyleProp, ViewProps } from "react-native";
+
+import { ViewStyle, StyleProp, ViewProps , Pressable } from "react-native";
+
 import Animated, {
   useReducedMotion,
   useAnimatedStyle,
@@ -13,7 +15,7 @@ import Animated, {
   FadeIn,
   FadeInUp,
 } from "react-native-reanimated";
-import { Pressable } from "react-native";
+
 import {
   fadeIn,
   fadeOut,
@@ -173,7 +175,7 @@ export function AnimatedButton({
   return (
     <Pressable
       onPressIn={() => {
-        if (!reduced) scale.value = withTiming(0.98, { duration: 80 });
+        if (!reduced) scale.value = withTiming(0.95, { duration: 80 });
       }}
       onPressOut={() => {
         if (!reduced) scale.value = withTiming(1, { duration: 150 });

@@ -2,6 +2,7 @@
  * Admin Rooms Management: list, filters, Add Room, View/Edit/Delete.
  */
 import React, { useState, useEffect } from "react";
+
 import {
   View,
   Text,
@@ -15,10 +16,16 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Alert,
 } from "react-native";
-import { useTranslation } from "react-i18next";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
+
+import { SearchBar, Button, ConfirmDialog, Input, RoomImageUpload, MessageDialog } from "@/components/ui";
+import { FadeInViewDelayed } from "@/components/ui/Animated";
+import { colors } from "@/components/ui/theme";
 import {
   getAdminRooms,
   getAdminRoomById,
@@ -28,33 +35,45 @@ import {
   getAdminRoomTypes,
   getAmenities,
 } from "@/services/admin.service";
-import { SearchBar, Button, ConfirmDialog, Input, RoomImageUpload } from "@/components/ui";
-import { colors } from "@/components/ui/theme";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { FadeInViewDelayed } from "@/components/ui/Animated";
 import { adminStyles } from "@/styles/adminStyles";
+import { formatCurrency } from "@/utils/currency";
 
 const STATUS_OPTIONS = ["available", "booked", "maintenance"] as const;
 const BED_TYPES = ["King", "Queen", "Twin", "Single", "Double", "Sofa bed", "Bunk", "Other"];
 const BED_SIZES = ["3 ft (Single)", "4.5 ft (Double)", "5 ft (Queen)", "6 ft (King)", "Custom"];
 
+function firstQueryParam(p: string | string[] | undefined): string | undefined {
+  if (p == null) return undefined;
+  return Array.isArray(p) ? p[0] : p;
+}
+
 function FieldLabelWithInfo({ label, tip }: { label: string; tip: string }) {
+  const [tipOpen, setTipOpen] = useState(false);
   return (
     <View style={styles.labelWithInfoRow}>
       <Text style={adminStyles.statLabel}>{label}</Text>
       <Pressable
-        onPress={() => Alert.alert(label, tip)}
+        onPress={() => setTipOpen(true)}
         hitSlop={8}
         style={styles.infoIconBtn}
       >
         <MaterialCommunityIcons name="information-outline" size={18} color={colors.gray500} />
       </Pressable>
+      <MessageDialog
+        visible={tipOpen}
+        title={label}
+        message={tip}
+        variant="info"
+        onDismiss={() => setTipOpen(false)}
+      />
     </View>
   );
 }
 
 export default function AdminRoomsScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ prefill_room?: string; open_add?: string }>();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
@@ -128,6 +147,41 @@ export default function AdminRoomsScreen() {
     amenity_ids: [] as number[],
   });
 
+  /** Door Locks → Rooms: ?prefill_room=1-108 or ?open_add=1&prefill_room=1-108 */
+  useEffect(() => {
+    const pr = firstQueryParam(params.prefill_room);
+    const oa = firstQueryParam(params.open_add);
+    const openAdd = oa === "1" || oa === "true";
+    if (!pr) return;
+    if (openAdd) {
+      if (roomTypesLoading) return;
+      setSaveError(null);
+      setViewingRoomId(null);
+      setRoomForm({
+        room_number: pr,
+        floor_number: "",
+        price_per_night: "",
+        description: "",
+        status: "available",
+        bed_type: "",
+        room_size_sqft: "",
+        bed_size: "",
+        max_occupancy: "",
+        number_of_beds: "",
+        number_of_washrooms: "",
+        imageUrls: [],
+        amenity_ids: [],
+      });
+      if (roomTypes[0]) setRoomTypeId(String(roomTypes[0].id));
+      setRoomModal("add");
+      setSearch(pr);
+      router.setParams({ prefill_room: undefined, open_add: undefined });
+      return;
+    }
+    setSearch(pr);
+    router.setParams({ prefill_room: undefined });
+  }, [params.prefill_room, params.open_add, roomTypesLoading, roomTypes, router]);
+
   const createRoomMutation = useMutation({
     mutationFn: createAdminRoom,
     onSuccess: () => {
@@ -135,6 +189,9 @@ export default function AdminRoomsScreen() {
       setRoomModal(null);
       setRoomForm(emptyForm());
       queryClient.invalidateQueries({ queryKey: ["admin", "rooms"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-door-locks"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-door-locks-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-cardlock-sync-events"] });
     },
     onError: (err: any) => {
       const d = err?.response?.data;
@@ -149,6 +206,8 @@ export default function AdminRoomsScreen() {
       setViewingRoomId(null);
       queryClient.invalidateQueries({ queryKey: ["admin", "rooms"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "room"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-door-locks"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-door-locks-stats"] });
     },
     onError: (err: any) => {
       const d = err?.response?.data;
@@ -297,7 +356,7 @@ export default function AdminRoomsScreen() {
                       {typeof item.room_type === "object" ? item.room_type?.name : item.room_type} · {t("rooms.floor")} {item.floor_number ?? "—"}
                     </Text>
                     <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, gap: 8 }}>
-                      <Text style={[adminStyles.filterChipText, { color: colors.primary }]}>${item.price_per_night}</Text>
+                      <Text style={[adminStyles.filterChipText, { color: colors.primary }]}>{formatCurrency(item.price_per_night)}</Text>
                       <View style={[styles.badge, statusStyle]}>
                         <Text style={styles.badgeText}>{item.status}</Text>
                       </View>
@@ -403,13 +462,14 @@ export default function AdminRoomsScreen() {
                   ))}
                 </View>
                 {roomModal !== "view" && (roomForm.bed_type === "Other" || !BED_TYPES.includes(roomForm.bed_type)) && (
-                  <Input
-                    label="Custom bed type"
-                    value={roomForm.bed_type === "Other" ? "" : roomForm.bed_type}
-                    onChangeText={(v) => setRoomForm((f) => ({ ...f, bed_type: v }))}
-                    placeholder="e.g. King, Queen"
-                    style={styles.customInput}
-                  />
+                  <View style={styles.customInput}>
+                    <Input
+                      label="Custom bed type"
+                      value={roomForm.bed_type === "Other" ? "" : roomForm.bed_type}
+                      onChangeText={(v) => setRoomForm((f) => ({ ...f, bed_type: v }))}
+                      placeholder="e.g. King, Queen"
+                    />
+                  </View>
                 )}
               </View>
               <View style={styles.formRow}>
@@ -432,13 +492,14 @@ export default function AdminRoomsScreen() {
                   </Pressable>
                 </View>
                 {roomModal !== "view" && (roomForm.bed_size === "" || !BED_SIZES.filter((b) => b !== "Custom").includes(roomForm.bed_size)) && (
-                  <Input
-                    label="Custom bed size"
-                    value={roomForm.bed_size}
-                    onChangeText={(v) => setRoomForm((f) => ({ ...f, bed_size: v }))}
-                    placeholder="e.g. 6 ft"
-                    style={styles.customInput}
-                  />
+                  <View style={styles.customInput}>
+                    <Input
+                      label="Custom bed size"
+                      value={roomForm.bed_size}
+                      onChangeText={(v) => setRoomForm((f) => ({ ...f, bed_size: v }))}
+                      placeholder="e.g. 6 ft"
+                    />
+                  </View>
                 )}
               </View>
               <View style={styles.formRow}>
@@ -479,7 +540,7 @@ export default function AdminRoomsScreen() {
               </View>
               {roomModal !== "view" && (
                 <View style={styles.formRow}>
-                  <FieldLabelWithInfo label="Status" tip="Available: bookable. Booked: currently reserved. Maintenance: not available for booking." />
+                  <FieldLabelWithInfo label="Status" tip="Available: bookable. Booked: currently reserved. Maintenance: not available for reservation." />
                   <View style={[styles.statusChips, { flexDirection: rowDir }]}>
                     {STATUS_OPTIONS.map((st) => (
                       <Pressable

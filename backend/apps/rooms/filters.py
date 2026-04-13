@@ -1,13 +1,13 @@
 """
-Filters for RoomViewSet: room_type (multiple), price_min/max, availability, amenities (multiple), floor, max_occupancy.
+Filters for RoomViewSet: room_type, price (websites_price_per_night), availability, floor, capacity.
 """
 from datetime import timedelta
 from django.utils.dateparse import parse_date
 from django_filters import rest_framework as filters
 from django_filters import BaseInFilter, NumberFilter
 
-from .models import Room, RoomType, Amenity, RoomStatus
-from apps.bookings.models import Booking, BookingStatus
+from .models import Room, RoomType
+from apps.bookings.models import Booking
 
 
 class NumberInFilter(BaseInFilter, NumberFilter):
@@ -15,18 +15,19 @@ class NumberInFilter(BaseInFilter, NumberFilter):
 
 
 class RoomFilter(filters.FilterSet):
-    # room_type: multiple selection by id (e.g. ?room_type=1&room_type=2) or by code
+    is_available = filters.BooleanFilter(field_name="is_available")
+    room_status = filters.NumberFilter(field_name="room_status_id")
+    building = filters.NumberFilter(field_name="building_id")
     room_type = NumberInFilter(field_name="room_type__id", lookup_expr="in")
-    room_type_code = filters.CharFilter(field_name="room_type__code", lookup_expr="iexact")
-    price_min = filters.NumberFilter(field_name="price_per_night", lookup_expr="gte")
-    price_max = filters.NumberFilter(field_name="price_per_night", lookup_expr="lte")
-    # Backward compatibility
-    min_price = filters.NumberFilter(field_name="price_per_night", lookup_expr="gte")
-    max_price = filters.NumberFilter(field_name="price_per_night", lookup_expr="lte")
-    status = filters.ChoiceFilter(choices=RoomStatus.choices)
+    room_type_code = filters.CharFilter(field_name="room_type__type", lookup_expr="iexact")
+    price_min = filters.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    price_max = filters.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    min_price = filters.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    max_price = filters.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    status = filters.CharFilter(field_name="room_status__status", lookup_expr="iexact")
     floor_number = filters.NumberFilter(field_name="floor_number")
-    max_occupancy = filters.NumberFilter(field_name="max_occupancy", lookup_expr="gte")
-    amenities = NumberInFilter(field_name="amenities__id", lookup_expr="in")
+    max_occupancy = filters.NumberFilter(field_name="capacity", lookup_expr="gte")
+    amenities = NumberInFilter(method="filter_amenities_stub")
     availability_date = filters.DateFilter(method="filter_availability_date")
     check_in = filters.DateFilter(method="filter_availability_range")
     check_out = filters.DateFilter(method="filter_availability_range")
@@ -34,6 +35,9 @@ class RoomFilter(filters.FilterSet):
     class Meta:
         model = Room
         fields = [
+            "is_available",
+            "room_status",
+            "building",
             "room_type",
             "room_type_code",
             "price_min",
@@ -45,6 +49,10 @@ class RoomFilter(filters.FilterSet):
             "max_occupancy",
             "amenities",
         ]
+
+    def filter_amenities_stub(self, queryset, name, value):
+        """new_schema has no amenity M2M; ignore amenity filter."""
+        return queryset
 
     def filter_availability_date(self, queryset, name, value):
         if not value:
@@ -62,11 +70,14 @@ class RoomFilter(filters.FilterSet):
         return self._exclude_unavailable(queryset, check_in, check_out)
 
     def _exclude_unavailable(self, queryset, check_in, check_out):
-        booked_room_ids = Booking.objects.exclude(
-            booking_status=BookingStatus.CANCELLED,
-        ).filter(
-            check_in_date__lt=check_out,
-            check_out_date__gt=check_in,
-        ).values_list("room_id", flat=True).distinct()
+        booked_room_ids = (
+            Booking.objects.exclude(canceled=True)
+            .filter(
+                check_in__lt=check_out,
+                check_out__gt=check_in,
+            )
+            .values_list("room_id", flat=True)
+            .distinct()
+        )
         queryset = queryset.exclude(id__in=booked_room_ids)
-        return queryset.exclude(status=RoomStatus.MAINTENANCE)
+        return queryset.exclude(room_status__status="maintenance")

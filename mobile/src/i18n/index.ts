@@ -2,13 +2,13 @@
  * i18n configuration: English, Arabic (RTL), Urdu.
  * Detects device language, persists preference, supports RTL.
  */
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Localization from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import * as Localization from "expo-localization";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import en from "./locales/en/translation.json";
 import ar from "./locales/ar/translation.json";
+import en from "./locales/en/translation.json";
 import ur from "./locales/ur/translation.json";
 
 export const LANG_STORAGE_KEY = "stayline_language";
@@ -32,7 +32,9 @@ function getDeviceLocale(): SupportedLocale {
     const locales = Localization.getLocales();
     const code = (locales?.[0]?.languageCode ?? "en").split("-")[0].toLowerCase();
     if (SUPPORTED_LANGUAGES.includes(code as SupportedLocale)) return code as SupportedLocale;
-  } catch (_) {}
+  } catch {
+    /* ignore: locale detection unavailable */
+  }
   return "en";
 }
 
@@ -41,7 +43,9 @@ export async function getStoredLanguage(): Promise<SupportedLocale | null> {
     const stored = await AsyncStorage.getItem(LANG_STORAGE_KEY);
     if (stored && SUPPORTED_LANGUAGES.includes(stored as SupportedLocale))
       return stored as SupportedLocale;
-  } catch (_) {}
+  } catch {
+    /* ignore: storage read failed */
+  }
   return null;
 }
 
@@ -71,7 +75,7 @@ export async function initI18n(): Promise<SupportedLocale> {
 
 /** Changes app language and returns a Promise that resolves when done (so UI can await and re-render). */
 export function changeLanguage(locale: SupportedLocale): Promise<void> {
-  return i18n.changeLanguage(locale);
+  return i18n.changeLanguage(locale).then(() => undefined);
 }
 
 export default i18n;

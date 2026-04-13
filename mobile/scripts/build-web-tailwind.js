@@ -3,9 +3,9 @@
  * Run before `expo start --web` so +html.tsx can inject the styles.
  * Usage: node scripts/build-web-tailwind.js
  */
+const { execSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
 
 const projectRoot = path.resolve(__dirname, "..");
 const webDir = path.join(projectRoot, "web");

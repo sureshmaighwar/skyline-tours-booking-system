@@ -2,6 +2,7 @@
  * Error boundary for navigation/layout. Catches render errors and shows a fallback.
  */
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
+
 import { View, Text, StyleSheet, Button } from "react-native";
 
 interface Props {
@@ -14,6 +15,16 @@ interface State {
   error: Error | null;
 }
 
+function isLikelyExtensionOrDevToolsError(error: Error): boolean {
+  const m = `${error.message} ${error.stack ?? ""}`;
+  return (
+    m.includes("disconnected port") ||
+    m.includes("proxy.js") ||
+    m.includes("react_devtools_backend") ||
+    m.includes("Extension context invalidated")
+  );
+}
+
 export class NavigationErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false, error: null };
 
@@ -22,6 +33,7 @@ export class NavigationErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    if (isLikelyExtensionOrDevToolsError(error)) return;
     console.error("NavigationErrorBoundary:", error, info.componentStack);
   }
 

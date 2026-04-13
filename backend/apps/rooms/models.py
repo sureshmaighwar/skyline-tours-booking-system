@@ -1,111 +1,183 @@
 """
-Rooms app models - RoomType, Amenity, Room with full specifications.
+Rooms — aligned with new_schema.sql: room_status, room_type, buildings, rooms, room_images.
 """
-import uuid
 from django.db import models
 
 
+class RoomStatus(models.Model):
+    """public.room_status"""
+
+    id = models.BigAutoField(primary_key=True)
+    status = models.CharField(max_length=50, unique=True, db_column="status")
+
+    class Meta:
+        db_table = "room_status"
+        ordering = ["status"]
+
+    def __str__(self):
+        return self.status
+
+
 class RoomType(models.Model):
-    """Room type: single, double, twin, suite."""
-    code = models.CharField(max_length=20, unique=True)  # single, double, twin, suite
-    name = models.CharField(max_length=100)
-    description = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    """public.room_type — lookup only (type)."""
+
+    id = models.BigAutoField(primary_key=True)
+    type = models.CharField(max_length=100, unique=True, db_column="type")
 
     class Meta:
-        db_table = "rooms_roomtype"
-        ordering = ["code"]
+        db_table = "room_type"
+        ordering = ["type"]
 
     def __str__(self):
-        return self.name
+        return self.type
 
 
-class Amenity(models.Model):
-    """Amenity that can be attached to rooms (e.g. WiFi, AC)."""
-    code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=100)
-    icon = models.CharField(max_length=50, blank=True)  # optional icon name for UI
-    created_at = models.DateTimeField(auto_now_add=True)
+class Building(models.Model):
+    """public.buildings"""
+
+    id = models.BigAutoField(primary_key=True)
+    building_name = models.CharField(max_length=255, db_column="building_name")
+    building_number = models.CharField(max_length=20, db_column="building_number")
+    area = models.BigIntegerField(db_column="area")
+    address = models.CharField(max_length=500, db_column="address")
 
     class Meta:
-        db_table = "rooms_amenity"
-        ordering = ["code"]
-        verbose_name_plural = "Amenities"
+        db_table = "buildings"
+        ordering = ["building_name"]
 
     def __str__(self):
-        return self.name
-
-
-class RoomStatus(models.TextChoices):
-    AVAILABLE = "available", "Available"
-    BOOKED = "booked", "Booked"
-    MAINTENANCE = "maintenance", "Maintenance"
+        return self.building_name
 
 
 class Room(models.Model):
-    """
-    Room with UUID for API, room_number, type, size, price, images, amenities, status.
-    """
-    id = models.BigAutoField(primary_key=True)  # keep for FK from bookings
-    uuid = models.UUIDField(unique=True, default=uuid.uuid4, editable=False, db_index=True)
-    room_number = models.CharField(max_length=10, unique=True)
-    room_type = models.ForeignKey(
-        RoomType,
-        on_delete=models.PROTECT,
-        related_name="rooms",
+    """public.rooms"""
+
+    id = models.BigAutoField(primary_key=True)
+    room_name = models.CharField(max_length=255, blank=True, null=True, db_column="room_name")
+    room_number = models.CharField(max_length=20, unique=True, db_column="room_number")
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
-    )
-    bed_type = models.CharField(max_length=100, blank=True)  # e.g. King, Queen
-    room_size_sqft = models.IntegerField(null=True, blank=True)
-    bed_size = models.CharField(max_length=50, blank=True)
-    price_per_night = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    description = models.TextField(blank=True)
-    images = models.JSONField(default=list, blank=True)  # list of image URLs
-    amenities = models.ManyToManyField(
-        Amenity,
         related_name="rooms",
+        db_column="building_id",
+    )
+    floor_number = models.IntegerField(db_column="floor_number")
+    capacity = models.IntegerField(db_column="capacity")
+    max_beds = models.IntegerField(null=True, blank=True, db_column="max_beds")
+    area_m2 = models.DecimalField(max_digits=5, decimal_places=1, db_column="area_m2")
+    bathrooms = models.IntegerField(null=True, blank=True, db_column="bathrooms")
+    room_type = models.ForeignKey(
+        RoomType,
+        on_delete=models.SET_NULL,
+        null=True,
         blank=True,
+        related_name="rooms",
+        db_column="room_type_id",
     )
-    status = models.CharField(
-        max_length=20,
-        choices=RoomStatus.choices,
-        default=RoomStatus.AVAILABLE,
+    room_status = models.ForeignKey(
+        RoomStatus,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="rooms",
+        db_column="room_status_id",
     )
-    floor_number = models.IntegerField(default=1)
-    max_occupancy = models.PositiveIntegerField(default=1)
-    number_of_beds = models.PositiveIntegerField(default=1)
-    number_of_washrooms = models.PositiveIntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    # Legacy (from initial migration)
-    name = models.CharField(max_length=255, blank=True)
-    capacity = models.PositiveIntegerField(default=1)
-    is_available = models.BooleanField(default=True)
+    websites_price_per_night = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        db_column="websites_price_per_night",
+    )
+    is_available = models.BooleanField(default=True, db_column="is_available")
+    activation_date = models.DateTimeField(null=True, blank=True, db_column="activation_date")
+    deactivation_date = models.DateTimeField(null=True, blank=True, db_column="deactivation_date")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
 
     class Meta:
-        db_table = "rooms_room"
+        db_table = "rooms"
         ordering = ["floor_number", "room_number"]
+        indexes = [
+            models.Index(fields=["room_type_id"], name="idx_rooms_room_type"),
+            models.Index(fields=["room_status_id"], name="idx_rooms_room_status"),
+        ]
 
     def __str__(self):
         return f"Room {self.room_number}"
 
+    @property
+    def price_per_night(self):
+        return self.websites_price_per_night
+
+    @property
+    def status(self):
+        """Compat: legacy CharField status → FK room_status.status."""
+        if self.room_status_id and self.room_status:
+            return self.room_status.status
+        return "available"
+
     def is_available_for(self, check_in, check_out):
-        """
-        Return True if this room is available for the given date range.
-        Checks status != maintenance and no overlapping confirmed/active bookings.
-        """
-        from apps.bookings.models import Booking, BookingStatus
-        if self.status == RoomStatus.MAINTENANCE:
+        from apps.bookings.models import Reservation
+
+        if (self.status or "").lower() == "maintenance":
             return False
-        if self.status == RoomStatus.AVAILABLE:
-            overlap = Booking.objects.filter(
-                room=self,
-            ).exclude(
-                booking_status=BookingStatus.CANCELLED,
-            ).filter(
-                check_in_date__lt=check_out,
-                check_out_date__gt=check_in,
-            ).exists()
-            return not overlap
-        return False
+        overlap = Reservation.objects.filter(
+            room=self,
+            canceled=False,
+        ).filter(
+            check_in__lt=check_out,
+            check_out__gt=check_in,
+        ).exclude(
+            hold=True,
+        ).exists()
+        return not overlap
+
+
+class RoomImage(models.Model):
+    """public.room_images"""
+
+    id = models.BigAutoField(primary_key=True)
+    room = models.ForeignKey(
+        Room,
+        on_delete=models.CASCADE,
+        related_name="images",
+        db_column="room_id",
+    )
+    image_url = models.CharField(max_length=500, db_column="image_url")
+    image_order = models.IntegerField(default=0, db_column="image_order")
+    is_primary = models.BooleanField(default=False, db_column="is_primary")
+
+    class Meta:
+        db_table = "room_images"
+        ordering = ["image_order", "id"]
+        indexes = [
+            models.Index(fields=["room_id"], name="idx_room_images_room_id"),
+        ]
+
+    def __str__(self):
+        return f"Image {self.pk} for room {self.room_id}"
+
+
+class Amenity(models.Model):
+    """Not present in new_schema — unmanaged placeholder for legacy imports."""
+
+    id = models.AutoField(primary_key=True)
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "amenity"
+
+
+class RoomAmenity(models.Model):
+    """Not present in new_schema — unmanaged placeholder."""
+
+    id = models.BigAutoField(primary_key=True)
+    room = models.ForeignKey(Room, on_delete=models.DO_NOTHING, db_column="room_id")
+    amenity = models.ForeignKey(Amenity, on_delete=models.DO_NOTHING, db_column="amenity_id")
+
+    class Meta:
+        managed = False
+        db_table = "room_amenity"

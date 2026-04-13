@@ -2,12 +2,16 @@
  * Filter drawer: collapsible Room Type, Price Range, Bedrooms, Bathrooms, Amenities, Availability. Apply/Clear.
  */
 import React, { useState } from "react";
+
 import { View, Text, Pressable, TextInput, I18nManager, StyleSheet } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
+
 import { Modal, Button, DatePicker } from "@/components/ui";
-import { FilterSection } from "./FilterSection";
 import { useRoomsFiltersStore, type RoomTypeKey } from "@/store/roomsStore";
+
+import { FilterSection } from "./FilterSection";
 
 const ROOM_TYPES: RoomTypeKey[] = ["apartment", "suite", "room", "studio"];
 const AMENITY_KEYS = ["wifi", "ac", "tv", "security", "housekeeping", "parking", "gym", "pool"];

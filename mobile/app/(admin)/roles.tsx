@@ -2,10 +2,13 @@
  * Admin Roles & Permissions: list roles (static). Styled with adminStyles.
  */
 import React from "react";
+
 import { View, Text, ScrollView, I18nManager } from "react-native";
+
 import { useTranslation } from "react-i18next";
-import { adminStyles } from "@/styles/adminStyles";
+
 import { FadeInViewDelayed } from "@/components/ui/Animated";
+import { adminStyles } from "@/styles/adminStyles";
 
 const ROLES = [
   { key: "super_admin", label: "Super Admin" },

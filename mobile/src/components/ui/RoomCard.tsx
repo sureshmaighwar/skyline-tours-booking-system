@@ -2,19 +2,24 @@
  * RoomCard: image carousel, room number/type, price, availability badge, max guests, size, amenities, wishlist. Grid/list variants, RTL.
  */
 import React, { useState } from "react";
-import { View, Text, Image, Pressable, ScrollView, Dimensions, StyleSheet, I18nManager } from "react-native";
+
+import { View, Text, Image, Pressable, TouchableOpacity, ScrollView, useWindowDimensions, StyleSheet, I18nManager, Platform } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { colors, spacing, typography, radius, shadows } from "./theme";
-import { Badge } from "./Badge";
-import { Button } from "./Button";
-import type { Room } from "@/shared";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const LIST_CARD_WIDTH = SCREEN_WIDTH - spacing[8];
+
+import type { Room } from "@/shared";
+import { formatCurrency } from "@/utils/currency";
+
+import { Badge } from "./Badge";
+import { colors, spacing, typography, radius, shadows } from "./theme";
+
 const IMG_HEIGHT_LIST = 160;
 const IMG_HEIGHT_GRID = 120;
+const DEFAULT_ROOM_IMAGE =
+  "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=1200&q=80";
 
 export type RoomCardVariant = "list" | "grid";
 
@@ -25,6 +30,8 @@ export interface RoomCardProps {
   cardWidth?: number;
   /** Override image height (e.g. 240 for featured section) */
   imageHeight?: number;
+  /** Stronger placeholder when API returns no images (e.g. featured section). */
+  featuredPlaceholderUri?: string;
   onPress?: () => void;
   onWishlistPress?: (room: Room) => void;
   isWishlisted?: boolean;
@@ -63,20 +70,33 @@ export function RoomCard({
   variant = "list",
   cardWidth,
   imageHeight: imageHeightProp,
+  featuredPlaceholderUri,
   onPress,
   onWishlistPress,
   isWishlisted = false,
 }: RoomCardProps) {
   const router = useRouter();
   const { t } = useTranslation();
+  const { width: screenWidth } = useWindowDimensions();
   const [imgIndex, setImgIndex] = useState(0);
   const isGrid = variant === "grid";
-  const width = isGrid && cardWidth != null ? cardWidth : LIST_CARD_WIDTH;
+  const listCardWidth = Math.max(280, (screenWidth || 360) - spacing[8]);
+  const width = isGrid && cardWidth != null ? cardWidth : listCardWidth;
   const defaultImgHeight = isGrid ? IMG_HEIGHT_GRID : IMG_HEIGHT_LIST;
   const imgHeight = imageHeightProp ?? defaultImgHeight;
 
-  const images = room.images?.length ? room.images : ["https://via.placeholder.com/400x240?text=Room"];
-  const roomType = typeof room.room_type === "object" ? room.room_type.name : `Type ${room.room_type}`;
+  const placeholderUri = featuredPlaceholderUri ?? DEFAULT_ROOM_IMAGE;
+  const images =
+    Array.isArray(room.images) && room.images.length > 0
+      ? room.images.map((im) => (typeof im === "string" ? im : im.image_url))
+      : [placeholderUri];
+  const roomType =
+    typeof room.room_type === "object" && room.room_type != null
+      ? (room.room_type as { name?: string; type?: string }).name ??
+        (room.room_type as { type?: string }).type ??
+        "—"
+      : room.room_type_name ?? `Type ${room.room_type}`;
+  const displayPrice = room.price_per_night ?? room.websites_price_per_night ?? 0;
   const amenities = Array.isArray(room.amenities)
     ? (room.amenities as { id: number; name: string }[]).slice(0, 3)
     : [];
@@ -97,19 +117,23 @@ export function RoomCard({
   };
 
   return (
-    <Pressable
-      onPress={handlePress}
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.card,
+        isGrid ? styles.cardGridSurface : styles.cardListSurface,
         isGrid && styles.cardGrid,
         isGrid ? { width } : undefined,
-        shadows.md,
-        pressed && styles.pressed,
         I18nManager.isRTL && styles.cardRTL,
+        Platform.OS === "web" && styles.cardWeb,
       ]}
-      accessibilityRole="button"
-      accessibilityLabel={`${t("ui.room")} ${room.room_number}, ${roomType}, ${room.price_per_night} ${t("rooms.per_night")}`}
     >
+      <TouchableOpacity
+        activeOpacity={0.95}
+        onPress={handlePress}
+        style={styles.cardPressArea}
+        accessibilityRole="button"
+        accessibilityLabel={`${t("ui.room")} ${room.room_number}, ${roomType}, ${formatCurrency(room.price_per_night)} ${t("rooms.per_night")}`}
+      >
       <View style={[styles.carouselWrap, { height: imgHeight }]}>
         <ScrollView
           horizontal
@@ -165,11 +189,17 @@ export function RoomCard({
           <Text style={styles.roomNumber} numberOfLines={1}>
             {t("ui.room")} {room.room_number}
           </Text>
-          <Badge variant={statusVariant} size="sm">
-            {statusLabel}
-          </Badge>
+          <View style={styles.statusWrap}>
+            <Badge variant={statusVariant} size="sm">
+              {statusLabel}
+            </Badge>
+          </View>
         </View>
-        <Text style={styles.roomType} numberOfLines={1}>{roomType}</Text>
+        {!isGrid && (
+          <Text style={styles.roomType} numberOfLines={1}>
+            {roomType}
+          </Text>
+        )}
         {(maxGuests != null || sizeSqft != null) && (
           <View style={[styles.specs, I18nManager.isRTL && styles.specsRTL]}>
             {maxGuests != null && (
@@ -195,20 +225,30 @@ export function RoomCard({
             ))}
           </View>
         )}
+      </View>
+      </TouchableOpacity>
+      <View style={styles.footerBar}>
         <View style={[styles.footerRow, I18nManager.isRTL && styles.footerRowRTL]}>
-          <Text style={styles.price}>
-            ${room.price_per_night}<Text style={styles.perNight}>/{t("rooms.per_night")}</Text>
-          </Text>
-          <Button
-            title={t("rooms.view_details")}
+          <View style={styles.priceBlock}>
+            <Text style={styles.priceAmount} numberOfLines={1}>
+              {formatCurrency(displayPrice)}
+            </Text>
+            <Text style={styles.perNightLabel} numberOfLines={1}>
+              {t("rooms.per_night")}
+            </Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.85}
             onPress={handlePress}
-            variant="primary"
-            size="sm"
+            style={styles.viewDetailsBtn}
+            accessibilityRole="link"
             accessibilityLabel={t("rooms.view_details")}
-          />
+          >
+            <Text style={styles.viewDetailsBtnText}>{t("rooms.view_details")}</Text>
+          </TouchableOpacity>
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -218,15 +258,31 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     overflow: "hidden",
     marginBottom: spacing[4],
+    maxWidth: "100%",
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cardListSurface: {
+    ...shadows.md,
+  },
+  cardGridSurface: {
+    borderRadius: radius.xl,
+    ...shadows.lg,
+    ...(Platform.OS === "web"
+      ? {
+          boxShadow:
+            "0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -8px rgba(30, 64, 175, 0.14), 0 4px 8px -4px rgba(15, 23, 42, 0.06)",
+        }
+      : {}),
+  },
+  cardWeb: {
+    maxWidth: "100%",
   },
   cardGrid: {
-    marginHorizontal: spacing[1],
+    marginHorizontal: 0,
   },
   cardRTL: {
     writingDirection: "rtl",
-  },
-  pressed: {
-    opacity: 0.95,
   },
   carouselWrap: {
     position: "relative",
@@ -256,16 +312,16 @@ const styles = StyleSheet.create({
   },
   roomTypeBadge: {
     position: "absolute",
-    top: spacing[2],
-    left: spacing[2],
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    backgroundColor: colors.accent,
-    borderRadius: radius.sm,
+    top: spacing[3],
+    left: spacing[3],
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: "rgba(30, 64, 175, 0.92)",
+    borderRadius: radius.md,
   },
   roomTypeBadgeRTL: {
     left: undefined,
-    right: spacing[2],
+    right: spacing[3],
   },
   roomTypeBadgeText: {
     fontSize: 11,
@@ -302,14 +358,24 @@ const styles = StyleSheet.create({
     right: undefined,
     left: spacing[2],
   },
+  cardPressArea: {
+    flex: 1,
+  },
   body: {
-    padding: spacing[4],
+    paddingHorizontal: spacing[5],
+    paddingTop: spacing[5],
+    paddingBottom: spacing[4],
   },
   row: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
-    marginBottom: spacing[1],
+    gap: spacing[3],
+    marginBottom: spacing[2],
+  },
+  statusWrap: {
+    flexShrink: 0,
+    paddingTop: 2,
   },
   rowRTL: {
     flexDirection: "row-reverse",
@@ -319,11 +385,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.gray900,
     flex: 1,
+    minWidth: 0,
   },
   roomType: {
     ...typography.sm,
     color: colors.gray600,
-    marginBottom: spacing[2],
+    marginBottom: spacing[3],
   },
   specs: {
     flexDirection: "row",
@@ -357,25 +424,57 @@ const styles = StyleSheet.create({
   amenityIcon: {
     fontSize: 16,
   },
+  footerBar: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.gray50,
+    paddingHorizontal: spacing[5],
+    paddingVertical: spacing[4],
+  },
   footerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: spacing[2],
-    gap: spacing[2],
+    gap: spacing[4],
+    flexWrap: "wrap",
   },
   footerRowRTL: {
     flexDirection: "row-reverse",
   },
-  price: {
-    ...typography.base,
-    fontWeight: "700",
-    color: colors.primary,
+  viewDetailsBtn: {
+    flexShrink: 0,
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: radius.lg,
+    minHeight: 44,
+    justifyContent: "center",
+    alignItems: "center",
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 2px 10px rgba(30, 64, 175, 0.28)" }
+      : { elevation: 3 }),
   },
-  perNight: {
-    fontWeight: "500",
-    fontSize: typography.sm.fontSize,
+  viewDetailsBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: colors.white,
+    letterSpacing: 0.2,
+  },
+  priceBlock: {
+    flexShrink: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  priceAmount: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: colors.primary,
+    letterSpacing: -0.3,
+  },
+  perNightLabel: {
+    ...typography.xs,
     color: colors.gray600,
+    fontWeight: "600",
   },
 });
 

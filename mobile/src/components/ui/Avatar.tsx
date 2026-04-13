@@ -2,7 +2,9 @@
  * Avatar with image or initials fallback, sizes, optional status indicator. RTL-aware.
  */
 import React from "react";
+
 import { View, Text, Image, StyleSheet, ImageSourcePropType, I18nManager } from "react-native";
+
 import { colors, typography, radius } from "./theme";
 
 export type AvatarSize = "sm" | "md" | "lg" | "xl";

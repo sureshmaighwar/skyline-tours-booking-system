@@ -2,8 +2,9 @@
  * usePermissions: check user permissions from role. hasPermission('rooms', 'add').
  */
 import { useCallback, useEffect } from "react";
-import { useAuthStore } from "@/store/authStore";
+
 import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import type { PermissionResource, PermissionAction } from "@/store/permissionsStore";
 

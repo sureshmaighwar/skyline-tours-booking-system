@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-3.0-8b5cf6?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-3.1-8b5cf6?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Django-5.x-092e20?style=flat-square&logo=django" alt="Django" />
   <img src="https://img.shields.io/badge/React%20Native-Expo-000020?style=flat-square&logo=expo" alt="Expo" />
   <img src="https://img.shields.io/badge/PostgreSQL-15+-336791?style=flat-square&logo=postgresql" alt="PostgreSQL" />
@@ -31,6 +31,8 @@
 | [🏃 Quick start](#-quick-start) | [🗂️ Project structure](#️-project-structure) |
 | [🛠️ Tech stack](#️-tech-stack) | [⚙️ Environment](#️-environment) |
 | [🔀 Push to GitHub](docs/GIT_PUSH_GUIDE.md) | Branch strategy, commits, script |
+| [📜 Changelog (Mar 2026)](docs/CHANGELOG_2026-03.md) | OAuth, CORS, migrations, demo seed |
+| [📋 Change manifest](docs/COMMIT_MANIFEST_2026-03-30.md) | What each area of the repo covers |
 
 ---
 
@@ -41,7 +43,7 @@
 
 | | Feature |
 |---|--------|
-| 🔐 | **Auth** — JWT, email verification, password reset |
+| 🔐 | **Auth** — JWT, email verification, password reset, Google/Facebook OAuth (configure `.env`) |
 | 🛏️ | **Rooms** — Catalog, availability, amenities |
 | 📅 | **Bookings** — Reservations, holds, reviews |
 | 🔒 | **Smart locks** — Unlock, access logs, card management |
@@ -87,6 +89,8 @@ npm run web             # Web (Expo)
 | [🔌 API_REFERENCE](docs/API_REFERENCE.md) | REST endpoints (auth, rooms, bookings, locks, payments, maintenance) |
 | [📥 INSTALLATION_GUIDE](docs/INSTALLATION_GUIDE.md) | Step-by-step setup (Python, Postgres, Redis, Node, Docker) |
 | [🗄️ DATABASE_SETUP](docs/DATABASE_SETUP.md) | Database creation and Django migrations |
+| [🔄 MIGRATION_GUIDE](backend/docs/MIGRATION_GUIDE.md) | Schema alignment and migration notes (backend) |
+| [🔴 REDIS (Windows)](docs/REDIS_SETUP_WINDOWS.md) | Redis via Docker/WSL/Memurai for local dev |
 | [🖥️ Backend README](backend/README.md) | Django apps, commands, environment |
 | [🧪 Backend API testing](backend/docs/API_TESTING_THUNDER_CLIENT.md) | Thunder Client (URLs, body, headers) |
 | [📱 Mobile README](mobile/README.md) | React Native + Expo, EAS build, troubleshooting |
@@ -109,6 +113,7 @@ pip install -r requirements.txt
 cp ../.env.example ../.env
 # Edit ../.env with your DB and Redis settings
 python manage.py migrate
+python manage.py seed_room_platform_demo   # optional: demo amenities on RoomPlatform rows
 python manage.py runserver
 ```
 
@@ -248,8 +253,12 @@ Copy **`.env.example`** → **`.env`** in project root (backend). Copy **`mobile
 
 | Layer | Key variables |
 |-------|----------------|
-| **Backend** | `DJANGO_SECRET_KEY`, `POSTGRES_*`, `REDIS_URL`, `CELERY_*`, `CORS_ALLOWED_ORIGINS` |
+| **Backend** | `DJANGO_SECRET_KEY`, `POSTGRES_*`, `REDIS_URL`, `CELERY_*`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` |
 | **Mobile** | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_SCHEME` · optional: `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_FIREBASE_API_KEY` |
+
+**CORS / Expo web:** The browser `Origin` must match an allowed entry (including host **and** port). `localhost` and `127.0.0.1` are different origins. For Expo web on port **8081**, include both `http://localhost:8081` and `http://127.0.0.1:8081` in `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` in `.env`. LAN device testing is supported via regex in Django settings when not using open CORS.
+
+**Demo amenities:** After rooms exist, run `python manage.py seed_room_platform_demo` from `backend/` to attach a demo platform listing with Wi‑Fi, TV, balcony, etc. (PostgreSQL sequence issues are handled automatically when possible).
 
 ---
 
@@ -258,5 +267,5 @@ Copy **`.env.example`** → **`.env`** in project root (backend). Copy **`mobile
 </p>
 
 <p align="center">
-  <sub>Room Booking System v3.0</sub>
+  <sub>Room Booking System v3.1 — see docs/CHANGELOG_2026-03.md</sub>
 </p>

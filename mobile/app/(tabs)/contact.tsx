@@ -2,6 +2,7 @@
  * Contact: hero, contact info, form, map, FAQ, floating WhatsApp + chat. RTL, t() for all text.
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
@@ -13,15 +14,16 @@ import {
   Linking,
   KeyboardAvoidingView,
   ActivityIndicator,
-  Alert,
 } from "react-native";
-import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Header } from "@/components/layout/Header";
-import { Footer } from "@/components/layout/Footer";
-import { Button, Input } from "@/components/ui";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+
 import { FAQAccordion } from "@/components/contact/FAQAccordion";
+import { Footer } from "@/components/layout/Footer";
+import { Header } from "@/components/layout/Header";
+import { Button, Input, MessageDialog, type MessageDialogVariant } from "@/components/ui";
 import {
   submitContactForm,
   getFaqs,
@@ -32,7 +34,7 @@ import {
 const DEFAULT_FAQS: FaqItem[] = [
   { id: 1, question: "How do I modify or cancel my booking?", answer: "Go to Bookings in the app, select your booking, and use Cancel or contact support for changes." },
   { id: 2, question: "What is the check-in and check-out time?", answer: "Check-in is from 3:00 PM and check-out by 11:00 AM. Early or late options may be available on request." },
-  { id: 3, question: "Which payment methods do you accept?", answer: "We accept major credit and debit cards, PayPal, and in some properties cash on arrival or bank transfer." },
+  { id: 3, question: "Which payment methods do you accept?", answer: "We accept major cards, PayPal, and Egyptian pounds (EGP); some properties also accept cash on arrival or local bank transfer." },
   { id: 4, question: "Is there free WiFi?", answer: "Yes, high-speed WiFi is included in all our rooms and common areas." },
 ];
 
@@ -61,6 +63,12 @@ export default function ContactScreen() {
   const [subject, setSubject] = useState<typeof SUBJECT_KEYS[number]>("general");
   const [message, setMessage] = useState("");
   const [successShown, setSuccessShown] = useState(false);
+  const [messageDialog, setMessageDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    variant: MessageDialogVariant;
+  }>({ visible: false, title: "", message: "", variant: "error" });
 
   const { data: faqItems = [], isLoading: faqLoading } = useQuery({
     queryKey: ["faqs"],
@@ -82,7 +90,12 @@ export default function ContactScreen() {
     },
     onError: (err: any) => {
       const msg = err?.response?.data?.message ?? t("errors.server_error");
-      Alert.alert(t("common.error"), msg);
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: msg,
+        variant: "error",
+      });
     },
   });
 
@@ -91,15 +104,30 @@ export default function ContactScreen() {
     const trimEmail = email.trim();
     const trimMessage = message.trim();
     if (trimName.length < 2) {
-      Alert.alert(t("common.error"), t("errors.full_name_min"));
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: t("errors.full_name_min"),
+        variant: "error",
+      });
       return;
     }
     if (!trimEmail) {
-      Alert.alert(t("common.error"), t("errors.invalid_email"));
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: t("errors.invalid_email"),
+        variant: "error",
+      });
       return;
     }
     if (trimMessage.length < 10) {
-      Alert.alert(t("common.error"), t("errors.validation_error"));
+      setMessageDialog({
+        visible: true,
+        title: t("common.error"),
+        message: t("errors.validation_error"),
+        variant: "error",
+      });
       return;
     }
     submitMutation.mutate({
@@ -401,6 +429,14 @@ export default function ContactScreen() {
       >
         <MaterialCommunityIcons name="chat-processing" size={26} color="#fff" />
       </Pressable>
+
+      <MessageDialog
+        visible={messageDialog.visible}
+        title={messageDialog.title}
+        message={messageDialog.message}
+        variant={messageDialog.variant}
+        onDismiss={() => setMessageDialog((d) => ({ ...d, visible: false }))}
+      />
     </View>
   );
 }
@@ -411,7 +447,7 @@ const styles = StyleSheet.create({
   scrollView: {
     flex: 1,
     minHeight: 0,
-    ...(Platform.OS === "web" ? { overflow: "auto" as const } : {}),
+    ...(Platform.OS === "web" ? { overflow: "auto" as any } : {}),
   },
   scrollContent: {
     paddingBottom: 24,

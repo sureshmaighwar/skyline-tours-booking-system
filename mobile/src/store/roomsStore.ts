@@ -2,9 +2,9 @@
  * Rooms listing state: filters, sort, view mode, search.
  * Filters are persisted; clear on logout via clearRoomsFilters().
  */
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const ROOMS_STORAGE_KEY = "stayline-rooms-filters";
 const PAGE_SIZE = 10;
@@ -76,51 +76,51 @@ const persistedKeys: (keyof RoomsFiltersState)[] = [
   "children",
 ];
 
-function partialize(state: RoomsFiltersState) {
-  return persistedKeys.reduce((acc, k) => {
-    acc[k] = state[k];
+function partialize(state: RoomsFiltersState & RoomsFiltersActions): Partial<RoomsFiltersState> {
+  return persistedKeys.reduce((acc: Record<string, unknown>, k) => {
+    if (state[k] !== undefined) acc[k] = state[k];
     return acc;
-  }, {} as Partial<RoomsFiltersState>);
+  }, {}) as Partial<RoomsFiltersState>;
 }
 
 export const useRoomsFiltersStore = create<RoomsFiltersState & RoomsFiltersActions>()(
   persist(
     (set) => ({
       ...initialFilters,
-      setRoomTypes: (roomTypes) => set({ roomTypes }),
-      toggleRoomType: (type) =>
+      setRoomTypes: (roomTypes: RoomTypeKey[]) => set({ roomTypes }),
+      toggleRoomType: (type: RoomTypeKey) =>
         set((s) => ({
           roomTypes: s.roomTypes.includes(type)
             ? s.roomTypes.filter((t) => t !== type)
             : [...s.roomTypes, type],
         })),
-      setPriceRange: (priceMin, priceMax) => set({ priceMin, priceMax }),
-      toggleBedroom: (count) =>
+      setPriceRange: (priceMin: number | null, priceMax: number | null) => set({ priceMin, priceMax }),
+      toggleBedroom: (count: number) =>
         set((s) => ({
           bedroomCounts: s.bedroomCounts.includes(count)
             ? s.bedroomCounts.filter((c) => c !== count)
             : [...s.bedroomCounts, count],
         })),
-      toggleBathroom: (count) =>
+      toggleBathroom: (count: number) =>
         set((s) => ({
           bathroomCounts: s.bathroomCounts.includes(count)
             ? s.bathroomCounts.filter((c) => c !== count)
             : [...s.bathroomCounts, count],
         })),
-      setAmenityIds: (amenityIds) => set({ amenityIds }),
-      toggleAmenity: (id) =>
+      setAmenityIds: (amenityIds: string[]) => set({ amenityIds }),
+      toggleAmenity: (id: string) =>
         set((s) => ({
           amenityIds: s.amenityIds.includes(id)
             ? s.amenityIds.filter((x) => x !== id)
             : [...s.amenityIds, id],
         })),
-      setCheckIn: (checkIn) => set({ checkIn }),
-      setCheckOut: (checkOut) => set({ checkOut }),
-      setAdults: (adults) => set({ adults: Math.max(0, adults) }),
-      setChildren: (children) => set({ children: Math.max(0, children) }),
-      setSearchQuery: (searchQuery) => set({ searchQuery }),
-      setSortBy: (sortBy) => set({ sortBy }),
-      setViewMode: (viewMode) => set({ viewMode }),
+      setCheckIn: (checkIn: string | null) => set({ checkIn }),
+      setCheckOut: (checkOut: string | null) => set({ checkOut }),
+      setAdults: (adults: number) => set({ adults: Math.max(0, adults) }),
+      setChildren: (children: number) => set({ children: Math.max(0, children) }),
+      setSearchQuery: (searchQuery: string) => set({ searchQuery }),
+      setSortBy: (sortBy: SortOption) => set({ sortBy }),
+      setViewMode: (viewMode: ViewMode) => set({ viewMode }),
       clearFilters: () =>
         set({
           roomTypes: [],

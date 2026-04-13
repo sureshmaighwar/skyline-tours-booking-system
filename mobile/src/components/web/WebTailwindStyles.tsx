@@ -4,6 +4,7 @@
  * No global.css @tailwind import to avoid Metro/Constructable Stylesheets issues.
  */
 import React, { useEffect } from "react";
+
 import { Platform } from "react-native";
 
 const STYLE_ID = "stayline-tailwind-fallback";

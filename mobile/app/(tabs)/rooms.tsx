@@ -2,6 +2,7 @@
  * Rooms listing: page header, search, filters, sort, responsive grid, pagination, empty/error states.
  */
 import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
+
 import {
   View,
   Text,
@@ -13,21 +14,23 @@ import {
   StyleSheet,
   Linking,
 } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { Header } from "@/components/layout/Header";
-import { SearchBar, Button, RoomCard, Modal, SlideUpViewDelayed, staggerDelay } from "@/components/ui";
 import { FilterDrawer } from "@/components/rooms/FilterDrawer";
 import { RoomsPageHeader } from "@/components/rooms/RoomsPageHeader";
+import { SearchBar, Button, RoomCard, Modal, SlideUpViewDelayed, staggerDelay } from "@/components/ui";
 import { getRooms, type GetRoomsResponse } from "@/services/rooms.service";
+import type { Room } from "@/shared";
 import {
   useRoomsFiltersStore,
   ROOMS_PAGE_SIZE,
   type SortOption,
   type ViewMode,
 } from "@/store/roomsStore";
-import type { Room } from "@/shared";
 
 const PAD = 24;
 const GAP = 24;

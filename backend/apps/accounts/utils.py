@@ -1,11 +1,17 @@
 """
-Accounts app - token generation and verification helpers.
+Accounts helpers: tokens, password reset consumption.
 """
 import secrets
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
+from django.utils import timezone
+
 from .models import EmailVerificationToken, PasswordResetToken
 
 User = get_user_model()
+
+PASSWORD_RESET_TOKEN_EXPIRY = timedelta(hours=24)
 
 
 def make_token():
@@ -23,7 +29,7 @@ def verify_email_token(token):
     try:
         ev = EmailVerificationToken.objects.get(token=token)
         ev.user.is_verified = True
-        ev.user.save(update_fields=["is_verified", "updated_at"])
+        ev.user.save(update_fields=["is_verified"])
         ev.delete()
         return ev.user
     except EmailVerificationToken.DoesNotExist:
@@ -34,20 +40,6 @@ def create_password_reset_token(user):
     token = make_token()
     PasswordResetToken.objects.create(user=user, token=token)
     return token
-
-
-"""
-Accounts app - token generation and verification helpers.
-"""
-import secrets
-from datetime import timedelta
-from django.contrib.auth import get_user_model
-from django.utils import timezone
-from .models import EmailVerificationToken, PasswordResetToken
-
-User = get_user_model()
-
-PASSWORD_RESET_TOKEN_EXPIRY = timedelta(hours=24)
 
 
 def consume_password_reset_token(token):

@@ -2,8 +2,11 @@
  * Related rooms: horizontal scroll of room cards. RTL.
  */
 import React from "react";
-import { View, Text, FlatList, Dimensions, I18nManager, StyleSheet } from "react-native";
+
+import { View, Text, FlatList, Dimensions, I18nManager, StyleSheet, Pressable } from "react-native";
+
 import { useTranslation } from "react-i18next";
+
 import { RoomCard } from "@/components/ui";
 import type { Room } from "@/shared";
 
@@ -17,9 +20,10 @@ const styles = StyleSheet.create({
 export interface RelatedRoomsSectionProps {
   rooms: Room[];
   onRoomPress?: (room: Room) => void;
+  onViewAllPress?: () => void;
 }
 
-export function RelatedRoomsSection({ rooms, onRoomPress }: RelatedRoomsSectionProps) {
+export function RelatedRoomsSection({ rooms, onRoomPress, onViewAllPress }: RelatedRoomsSectionProps) {
   const { t } = useTranslation();
   const isRTL = I18nManager.isRTL;
 
@@ -27,7 +31,14 @@ export function RelatedRoomsSection({ rooms, onRoomPress }: RelatedRoomsSectionP
 
   return (
     <View className="mb-8" style={isRTL ? { writingDirection: "rtl" } : undefined}>
-      <Text style={styles.sectionTitle}>{t("room_detail.you_may_also_like")}</Text>
+      <View style={{ paddingHorizontal: 24, marginBottom: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={[styles.sectionTitle, { paddingHorizontal: 0, marginBottom: 0 }]}>{t("room_detail.you_may_also_like")}</Text>
+        {onViewAllPress && (
+          <Pressable onPress={onViewAllPress}>
+            <Text style={{ color: "#3b82f6", fontWeight: "600", fontSize: 13 }}>{t("home.featured.view_all")}</Text>
+          </Pressable>
+        )}
+      </View>
       <FlatList
         data={rooms}
         keyExtractor={(item) => String(item.id)}

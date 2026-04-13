@@ -1,7 +1,8 @@
 /**
  * Image gallery: main image (60%) + vertical thumbnail strip (right), 500px main, lightbox, counter, arrows, video button.
  */
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+
 import {
   View,
   Text,
@@ -13,13 +14,16 @@ import {
   I18nManager,
   StyleSheet,
   Platform,
+  Animated,
+  ActivityIndicator,
 } from "react-native";
-import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
 
-const MAIN_HEIGHT_MOBILE = 280;
-const MAIN_HEIGHT_DESKTOP = 500;
-const THUMB_HEIGHT = 110;
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
+
+import { resolveRoomImageUrls } from "@/utils/mediaUrl";
+
+const MAIN_HEIGHT_MOBILE = 260;
 const THUMB_GAP = 8;
 
 export interface ImageGalleryProps {
@@ -34,15 +38,49 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
   const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
 
-  const images =
-    propImages?.length > 0
-      ? propImages
+  const images = useMemo(() => {
+    const resolved = resolveRoomImageUrls(propImages);
+    return resolved.length > 0
+      ? resolved
       : ["https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800"];
+  }, [propImages.join("|\u0001|")]);
   const [index, setIndex] = useState(0);
   const [lightboxVisible, setLightboxVisible] = useState(false);
+  const [showArrows, setShowArrows] = useState(false);
+  const [imageLoading, setImageLoading] = useState(true);
+  const [imageError, setImageError] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const loadWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Avoid loading spinner flash when the same URI reloads (web cache, parent re-renders). */
+  const loadedUriRef = useRef<string | null>(null);
 
-  const isDesktop = width >= 768;
-  const mainHeight = isDesktop ? MAIN_HEIGHT_DESKTOP : MAIN_HEIGHT_MOBILE;
+  const currentUri = images[index] ?? "";
+  const mainImageSource = useMemo(() => ({ uri: currentUri }), [currentUri]);
+
+  useEffect(() => {
+    setImageError(false);
+    fadeAnim.setValue(0);
+    if (loadedUriRef.current !== currentUri) {
+      setImageLoading(true);
+    }
+    if (loadWatchdogRef.current) clearTimeout(loadWatchdogRef.current);
+    loadWatchdogRef.current = setTimeout(() => {
+      setImageLoading((prev) => {
+        if (prev) {
+          setImageError(true);
+          return false;
+        }
+        return prev;
+      });
+    }, 12000);
+    return () => {
+      if (loadWatchdogRef.current) clearTimeout(loadWatchdogRef.current);
+    };
+  }, [currentUri, fadeAnim]);
+
+  const isDesktop = width >= 1024;
+  const mainHeight = isDesktop ? Math.min(520, Math.round(width * 0.33)) : MAIN_HEIGHT_MOBILE;
+  const isSingleImage = images.length === 1;
 
   const go = useCallback(
     (delta: number) => {
@@ -56,19 +94,65 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
       <View style={[styles.galleryRow, isDesktop && { flexDirection: isRTL ? "row-reverse" : "row" }]}>
         <Pressable
           onPress={() => setLightboxVisible(true)}
-          style={[styles.mainWrap, isDesktop && styles.mainWrapDesktop, { height: mainHeight }]}
+          onHoverIn={() => setShowArrows(true)}
+          onHoverOut={() => setShowArrows(false)}
+          style={[
+            styles.mainWrap,
+            isDesktop && styles.mainWrapDesktop,
+            isDesktop && isSingleImage && styles.mainWrapDesktopSingle,
+            { height: mainHeight },
+          ]}
         >
           <Image
-            source={{ uri: images[index] }}
-            style={[styles.mainImage, { height: mainHeight }]}
-            resizeMode="cover"
+            key={currentUri}
+            source={mainImageSource}
+            style={[
+              styles.mainImage,
+              { height: mainHeight },
+              isSingleImage && styles.mainImageSingleZoom,
+            ]}
+            resizeMode={isSingleImage ? "contain" : "cover"}
+            accessibilityLabel={`Room ${roomNumber ?? ""} image ${index + 1}`}
+            onLoadStart={() => {
+              if (loadedUriRef.current !== currentUri) {
+                setImageLoading(true);
+              }
+              setImageError(false);
+              fadeAnim.setValue(0);
+            }}
+            onError={() => {
+              setImageLoading(false);
+              setImageError(true);
+              if (loadedUriRef.current === currentUri) loadedUriRef.current = null;
+            }}
+            onLoadEnd={() => {
+              loadedUriRef.current = currentUri;
+              setImageLoading(false);
+              Animated.timing(fadeAnim, {
+                toValue: 1,
+                duration: 250,
+                useNativeDriver: true,
+              }).start();
+            }}
           />
+          {imageLoading && (
+            <View style={styles.loadingOverlay}>
+              <ActivityIndicator size="large" color="#1e40af" />
+            </View>
+          )}
+          {imageError && (
+            <View style={styles.errorOverlay}>
+              <MaterialCommunityIcons name="image-off-outline" size={40} color="#9ca3af" />
+              <Text style={styles.errorText}>Image unavailable</Text>
+            </View>
+          )}
+          <Animated.View pointerEvents="none" style={[styles.fadeMask, { opacity: fadeAnim }]} />
           <View style={[styles.counter, isRTL && styles.counterRTL]}>
             <Text style={styles.counterText}>
               {t("rooms.image_counter", { current: index + 1, total: images.length })}
             </Text>
           </View>
-          {images.length > 1 && (
+          {images.length > 1 && (showArrows || !isDesktop) && (
             <>
               <Pressable
                 onPress={(e) => { e?.stopPropagation?.(); go(-1); }}
@@ -94,33 +178,16 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
           )}
         </Pressable>
 
-        {isDesktop && images.length > 1 && (
-          <ScrollView
-            style={styles.thumbStrip}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.thumbStripContent}
-          >
-            {images.map((uri, i) => (
-              <Pressable
-                key={i}
-                onPress={() => setIndex(i)}
-                style={[styles.thumbVertical, i === index && styles.thumbActive]}
-              >
-                <Image source={{ uri }} style={styles.thumbImg} resizeMode="cover" />
-              </Pressable>
-            ))}
-          </ScrollView>
-        )}
       </View>
 
-      {!isDesktop && images.length > 1 && (
+      {images.length > 1 && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.thumbList, isRTL && styles.thumbListRTL]}
           style={isRTL ? { writingDirection: "rtl" } : undefined}
         >
-          {images.map((uri, i) => (
+          {images.slice(0, 6).map((uri, i) => (
             <Pressable
               key={i}
               onPress={() => setIndex(i)}
@@ -129,6 +196,11 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
               <Image source={{ uri }} style={styles.thumbImg} resizeMode="cover" />
             </Pressable>
           ))}
+          {images.length > 6 && (
+            <View style={styles.moreThumb}>
+              <Text style={styles.moreThumbText}>+{images.length - 6}</Text>
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -184,6 +256,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
     borderRadius: 16,
     overflow: "hidden",
+    aspectRatio: 16 / 9,
+    backgroundColor: "#e5e7eb",
     ...(Platform.OS === "web"
       ? { boxShadow: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)" }
       : { elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 12 }),
@@ -192,7 +266,15 @@ const styles = StyleSheet.create({
     flex: 0.6,
     maxWidth: "60%",
   },
+  mainWrapDesktopSingle: {
+    flex: 1,
+    maxWidth: "100%",
+  },
   mainImage: { width: "100%", height: "100%" },
+  // Single uploaded image often has large white margins; this zoom reduces that dead space.
+  mainImageSingleZoom: {
+    transform: [{ scale: 1.28 }],
+  },
   counter: {
     position: "absolute",
     top: 12,
@@ -230,28 +312,45 @@ const styles = StyleSheet.create({
   },
   videoBtnRTL: { right: undefined, left: 16 },
   videoBtnText: { color: "#fff", fontSize: 13, marginLeft: 6 },
-  thumbStrip: { flex: 0.4, marginLeft: 12, maxWidth: 200 },
-  thumbStripContent: { gap: THUMB_GAP, paddingVertical: 4 },
-  thumbVertical: {
-    width: "100%",
-    height: THUMB_HEIGHT,
-    borderRadius: 8,
-    overflow: "hidden",
-    borderWidth: 2,
-    borderColor: "transparent",
-  },
   thumbList: { paddingHorizontal: 16, gap: THUMB_GAP, paddingTop: 8 },
   thumbListRTL: { flexDirection: "row-reverse" },
   thumb: {
-    width: 80,
-    height: 80,
+    width: 96,
+    height: 64,
     borderRadius: 8,
     overflow: "hidden",
     borderWidth: 2,
     borderColor: "transparent",
   },
   thumbActive: { borderColor: "#1e40af" },
+  moreThumb: {
+    width: 96,
+    height: 64,
+    borderRadius: 8,
+    backgroundColor: "#111827",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moreThumbText: { color: "#fff", fontSize: 14, fontWeight: "700" },
   thumbImg: { width: "100%", height: "100%" },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f3f4f6",
+  },
+  errorOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f3f4f6",
+    gap: 8,
+  },
+  errorText: { color: "#6b7280", fontSize: 13, fontWeight: "600" },
+  fadeMask: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
   lightboxBackdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.95)",

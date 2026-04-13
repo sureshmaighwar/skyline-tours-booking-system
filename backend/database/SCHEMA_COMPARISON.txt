@@ -1,0 +1,66 @@
+================================================================================
+STAYLINE — YOUR DRAFT SQL vs REPO `new_schema.sql` (CANONICAL)
+================================================================================
+
+1) CANONICAL DATABASE DDL
+   The file `database/new_schema.sql` in this repo is the working, PostgreSQL-valid
+   schema that matches the Django models (user_types, users, room_status as bigint
+   FK, transactions_log trigger for actually_paid, etc.).
+
+2) WHY YOUR PASTED SCRIPT SHOULD NOT BE RUN AS-IS
+   It mixes many invalid or inconsistent pieces, for example:
+   - Columns in CREATE TABLE that do not match INSERT (Room_Status: no Description,
+     Is_Active in table but INSERT uses them).
+   - Invalid identifiers: `Building Name` (space) must be quoted; `Adress` typo;
+     missing commas before CONSTRAINT in several CREATE TABLE blocks.
+   - `REFERENCES public.accounts_user` — Django custom user lives in `users`, not
+     `accounts_user`.
+   - `Room_Status_ID` as varchar FK to `Room_Status(Status)` while the repo uses
+     `room_status_id` bigint → `room_status(id)` (simpler for ORM).
+   - Duplicate / conflicting CHECK constraints on `transaction_types.type`.
+   - Indexes on columns not defined (`Code`, `Is_Active`, `Is_Featured`, `Images_ID`
+     on rooms, etc.).
+   - Trigger function assigns `NEW.Updated_At` but lowercase columns are `updated_at`
+     in PostgreSQL (folded identifiers).
+
+   Use your draft only as a *wish list*; merge features into `new_schema.sql` in
+   small, tested steps if you need them.
+
+3) USERS — NOT “MISSING” IN CANONICAL SCHEMA
+   `new_schema.sql` already defines:
+   - `user_types` (id, type)
+   - `users` (firstname, middlename, lastname, email, nationality, preferred_language,
+     mobile, creationdate, user_type_id)
+   Optional for Django password login: `database/bridge_users_for_django_auth.sql`
+   adds password_hash, username, is_active, is_verified (does not remove your core
+   columns).
+
+4) `transactions_log` vs `gateway_payments` (formerly `payments_payment`)
+   - `transactions_log` = accounting / ledger rows per reservation (amount, type,
+     source, status, gateway jsonb, …). Matches your “real” payment history and drives
+     `reservations.actually_paid` via trigger.
+   - `gateway_payments` = Django app table for the *checkout integration* layer
+     (UUID, redirect URL flow, payment_method enum, gateway_response snapshot, status
+     pending/success/failed). The API (`create_payment`, refunds) uses this model.
+   They are complementary: ledger vs gateway session. Removing `gateway_payments`
+   means rewriting `payment_service`, serializers, admin refund paths, and tests to
+   use only `TransactionLog`.
+
+5) `booking_holds` (formerly `bookings_bookinghold`)
+   - Short-lived “soft lock” on a room for a logged-in user (expires_at), separate
+     from `reservations.hold` (hold flag on an actual reservation row).
+   - Used by availability checks and the holds API so two guests don’t book the same
+     room in the same minute. Not redundant with `reservations` unless you reimplement
+     that logic elsewhere.
+
+6) TABLE NAMING
+   Django’s default is `{app_label}_{modelname}` → ugly names like `bookings_bookinghold`.
+   Renamed for clarity (Django migrations perform ALTER TABLE … RENAME):
+   - `payments_payment`  → `gateway_payments`
+   - `bookings_bookinghold` → `booking_holds`
+
+7) IF YOU WANT FEATURES FROM YOUR DRAFT (Code, Platform codes, etc.)
+   Add columns with a new SQL patch + Django model fields + migration; do not replace
+   the whole file until the DDL is valid and reviewed.
+
+================================================================================

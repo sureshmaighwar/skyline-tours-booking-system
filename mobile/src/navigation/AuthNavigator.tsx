@@ -3,6 +3,7 @@
  * No header; used in app/(auth)/_layout.tsx.
  */
 import React from "react";
+
 import { Stack } from "expo-router";
 
 const screenOptions = {

@@ -2,7 +2,9 @@
  * Card with optional header/content/footer slots, shadow, pressable variant. RTL-aware.
  */
 import React from "react";
+
 import { View, Pressable, I18nManager } from "react-native";
+
 import { cn } from "./Button";
 
 export interface CardProps {

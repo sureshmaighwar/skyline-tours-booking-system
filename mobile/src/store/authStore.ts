@@ -2,7 +2,9 @@
  * Mobile auth store: SecureStore on native, localStorage on web (expo-secure-store is not supported on web).
  */
 import { Platform } from "react-native";
+
 import * as SecureStore from "expo-secure-store";
+
 import { createAuthStore } from "@/shared";
 import type { StorageAdapter } from "@/shared";
 

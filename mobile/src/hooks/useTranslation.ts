@@ -2,8 +2,10 @@
  * useTranslation: wrapper around react-i18next with RTL and language change support.
  * Normalizes language to base locale (en, ar, ur) so dropdown comparison works.
  */
-import { useTranslation as useI18nTranslation } from "react-i18next";
 import { useCallback, useMemo } from "react";
+
+import { useTranslation as useI18nTranslation } from "react-i18next";
+
 import { isRTL } from "@/i18n";
 import { SUPPORTED_LANGUAGES, type SupportedLocale } from "@/i18n";
 

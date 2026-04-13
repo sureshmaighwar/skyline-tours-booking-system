@@ -1,7 +1,7 @@
 """Unit tests for accounts models."""
 import pytest
 from django.contrib.auth import get_user_model
-from apps.accounts.models import UserRole, AuthProvider, EmailVerificationToken, PasswordResetToken
+from apps.accounts.models import UserRole, EmailVerificationToken, PasswordResetToken
 from apps.accounts.factories import UserFactory
 
 User = get_user_model()
@@ -12,10 +12,8 @@ class TestUserModel:
     def test_create_user(self):
         user = UserFactory(email="customer@example.com")
         assert user.pk is not None
-        assert user.uuid is not None
         assert user.email == "customer@example.com"
-        assert user.role == UserRole.CUSTOMER
-        assert user.auth_provider == AuthProvider.EMAIL
+        assert user.role == UserRole.CUSTOMER.value
         assert user.is_verified is False
         assert user.check_password("TestPass123!")
 
@@ -26,11 +24,7 @@ class TestUserModel:
     def test_user_roles(self):
         for role in UserRole:
             user = UserFactory(role=role)
-            assert user.role == role
-
-    def test_auth_provider(self):
-        user = UserFactory(auth_provider=AuthProvider.GOOGLE)
-        assert user.auth_provider == AuthProvider.GOOGLE
+            assert user.role == role.value
 
 
 @pytest.mark.django_db

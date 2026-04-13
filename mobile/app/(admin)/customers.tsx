@@ -2,6 +2,7 @@
  * Admin Customers: list, search, block/unblock. ConfirmDialog for actions. Styled with adminStyles.
  */
 import React, { useState } from "react";
+
 import {
   View,
   Text,
@@ -11,12 +12,14 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getAdminCustomers, blockCustomer, unblockCustomer } from "@/services/admin.service";
+import { useTranslation } from "react-i18next";
+
 import { SearchBar, Button, ConfirmDialog } from "@/components/ui";
-import { colors } from "@/components/ui/theme";
 import { FadeInViewDelayed } from "@/components/ui/Animated";
+import { colors } from "@/components/ui/theme";
+import { getAdminCustomers, blockCustomer, unblockCustomer } from "@/services/admin.service";
 import { adminStyles } from "@/styles/adminStyles";
 
 export default function AdminCustomersScreen() {

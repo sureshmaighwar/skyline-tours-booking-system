@@ -2,9 +2,12 @@
  * CTA: luxury image, dark overlay, "Ready to Experience Luxury?", two buttons.
  */
 import React from "react";
+
 import { View, Text, ImageBackground, I18nManager, useWindowDimensions, StyleSheet } from "react-native";
+
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+
 import { Button, FadeInView } from "@/components/ui";
 
 const CTA_IMAGE =
@@ -16,9 +19,10 @@ export function CTASection() {
   const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
   const isDesktop = width >= 768;
+  const horizontalMargin = width < 400 ? 16 : 24;
 
   return (
-    <FadeInView style={[styles.wrap, { minHeight: isDesktop ? 280 : 240 }]}>
+    <FadeInView style={[styles.wrap, { minHeight: isDesktop ? 280 : 240, marginHorizontal: horizontalMargin }]}>
       <ImageBackground
         source={{ uri: CTA_IMAGE }}
         style={StyleSheet.absoluteFill}
@@ -66,6 +70,7 @@ const styles = StyleSheet.create({
     padding: 32,
     flex: 1,
     justifyContent: "center",
+    maxWidth: "100%",
   },
   contentRTL: {
     alignItems: "flex-end",

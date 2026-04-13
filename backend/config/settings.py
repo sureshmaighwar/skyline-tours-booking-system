@@ -4,13 +4,29 @@ Django 5.x with PostgreSQL, Redis, CORS, and security.
 """
 
 import os
+import sys
 from pathlib import Path
+from urllib.parse import urlunparse, urlparse
 
 # Load .env from project root (skyline_booking/.env) if present
 from dotenv import load_dotenv
+from corsheaders.defaults import default_headers
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
 load_dotenv(ROOT_DIR / ".env")
+
+
+def _running_tests() -> bool:
+    """True during ``manage.py test``, pytest, or when RUNNING_TESTS=1 (used for DB + cache)."""
+    if os.environ.get("RUNNING_TESTS") == "1":
+        return True
+    if "pytest" in sys.argv:
+        return True
+    if any(arg == "test" for arg in sys.argv):
+        return True
+    return False
+
 
 # Build paths
 
@@ -22,6 +38,9 @@ SECRET_KEY = os.environ.get(
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
+
+# website_sync / CardLock MDB agent: Bearer token or X-Cardlock-Ingest-Key must match this value.
+CARDLOCK_INGEST_SECRET = os.environ.get("CARDLOCK_INGEST_SECRET", "").strip()
 
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
@@ -45,6 +64,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
     "allauth.socialaccount.providers.facebook",
+    "social_django",
     "channels",
     "django_celery_beat",
     "django_celery_results",
@@ -66,15 +86,18 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "apps.core.middleware.sanitization.SanitizeQueryMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "allauth.account.middleware.AccountMiddleware",
-    "config.middleware.JWTRequestUserMiddleware",
-    "config.middleware.RateLimitMiddleware",
-    "config.middleware.RoleContextMiddleware",
     "config.request_id_middleware.RequestIDMiddleware",
+    "config.middleware.JWTRequestUserMiddleware",
+    "config.middleware.RoleContextMiddleware",
+    "config.middleware.RoleBasedAccessMiddleware",
+    "config.middleware.RateLimitMiddleware",
     "config.security_middleware.SecurityHeadersMiddleware",
     "config.logging_middleware.RequestLoggingMiddleware",
+    "apps.core.middleware.error_logging_middleware.ErrorLoggingMiddleware",
     "config.logging_middleware.FailedLoginLoggingMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -114,9 +137,26 @@ DATABASES = {
     }
 }
 
-# Redis - cache and Celery broker (optional: set USE_LOCAL_CACHE=1 in .env to run without Redis)
+def _channels_redis_url() -> str:
+    """
+    Django Channels must use its own Redis logical DB (default 3) so it does not clash
+    with django-redis cache (0) and Celery (1, 2). Override with CHANNELS_REDIS_URL.
+    """
+    explicit = os.environ.get("CHANNELS_REDIS_URL", "").strip()
+    if explicit:
+        return explicit
+    base = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+    try:
+        p = urlparse(base)
+        return urlunparse((p.scheme, p.netloc, "/3", p.params, p.query, p.fragment))
+    except Exception:
+        return "redis://127.0.0.1:6379/3"
+
+
+# Redis - cache and Celery broker (optional: set USE_LOCAL_CACHE=1 in .env to run without Redis).
+# Tests use LocMem so ``cache.clear()`` and rate-limit code work without a local Redis server.
 _USE_LOCAL_CACHE = os.environ.get("USE_LOCAL_CACHE", "").lower() in ("1", "true", "yes")
-if _USE_LOCAL_CACHE:
+if _USE_LOCAL_CACHE or _running_tests():
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -124,11 +164,23 @@ if _USE_LOCAL_CACHE:
         }
     }
 else:
+    _redis_max_conn = int(os.environ.get("REDIS_MAX_CONNECTIONS", "50"))
+    _redis_health_check = int(os.environ.get("REDIS_HEALTH_CHECK_INTERVAL", "30"))
     CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
             "LOCATION": os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
-            "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "CONNECTION_POOL_KWARGS": {
+                    # Shorter defaults when Redis is not running (dev) avoid multi-second stalls per cache op
+                    "socket_connect_timeout": int(os.environ.get("REDIS_SOCKET_CONNECT_TIMEOUT", "1")),
+                    "socket_timeout": int(os.environ.get("REDIS_SOCKET_TIMEOUT", "2")),
+                    "max_connections": _redis_max_conn,
+                    "retry_on_timeout": True,
+                    "health_check_interval": _redis_health_check,
+                },
+            },
         }
     }
 
@@ -140,6 +192,9 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "UTC"
 CELERY_RESULT_EXTENDED = True
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = int(os.environ.get("CELERY_TASK_TIME_LIMIT", "300"))
+CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get("CELERY_TASK_SOFT_TIME_LIMIT", "240"))
 
 CELERY_BEAT_SCHEDULE = {
     "release-expired-holds": {
@@ -162,6 +217,22 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.payments.tasks.send_payment_reminder_emails",
         "schedule": 60 * 60 * 24,  # daily
     },
+    "check-recurring-errors": {
+        "task": "apps.admin.tasks.check_recurring_errors",
+        "schedule": 60 * 5,
+    },
+    "cleanup-old-health-logs": {
+        "task": "apps.admin.tasks.cleanup_old_health_logs",
+        "schedule": 60 * 60 * 24,
+    },
+    "auto-expire-alerts": {
+        "task": "apps.admin.tasks.auto_expire_alerts",
+        "schedule": 60 * 10,
+    },
+    "run-health-check": {
+        "task": "apps.admin.tasks.run_health_check",
+        "schedule": 60 * 5,
+    },
 }
 
 # Django Channels - Redis as channel layer (use in-memory when USE_LOCAL_CACHE=1)
@@ -173,7 +244,7 @@ else:
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [os.environ.get("REDIS_URL", "redis://localhost:6379/3").split("/")[0]]},
+            "CONFIG": {"hosts": [_channels_redis_url()]},
         }
     }
 
@@ -215,8 +286,55 @@ CANCELLATION_POLICY_URL = os.environ.get("CANCELLATION_POLICY_URL", "")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:8081")
 EMAIL_VERIFY_URL = os.environ.get("EMAIL_VERIFY_URL", f"{FRONTEND_URL}/verify-email")
 PASSWORD_RESET_URL = os.environ.get("PASSWORD_RESET_URL", f"{FRONTEND_URL}/reset-password")
-# Google OAuth (for POST /api/auth/google/)
-GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+# Google OAuth — id_token (POST /api/auth/google/) and social-auth (access_token)
+_GOOGLE_CID = os.environ.get("GOOGLE_CLIENT_ID") or os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+_GOOGLE_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET") or os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", _GOOGLE_CID)
+
+# python-social-auth — same credentials as Google Cloud OAuth client
+SOCIAL_AUTH_GOOGLE_OAUTH2_KEY = _GOOGLE_CID
+SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET = _GOOGLE_SECRET
+SOCIAL_AUTH_GOOGLE_OAUTH2_SCOPE = [
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
+]
+SOCIAL_AUTH_GOOGLE_OAUTH2_EXTRA_ARGUMENTS = {
+    "access_type": "offline",
+    "approval_prompt": "auto",
+}
+
+SOCIAL_AUTH_FACEBOOK_KEY = os.environ.get("FACEBOOK_APP_ID", "")
+SOCIAL_AUTH_FACEBOOK_SECRET = os.environ.get("FACEBOOK_APP_SECRET", "")
+SOCIAL_AUTH_FACEBOOK_SCOPE = ["email", "public_profile"]
+SOCIAL_AUTH_FACEBOOK_PROFILE_EXTRA_PARAMS = {
+    "fields": "id, name, email, first_name, last_name, picture",
+}
+
+SOCIAL_AUTH_PIPELINE = (
+    "social_core.pipeline.social_auth.social_details",
+    "social_core.pipeline.social_auth.social_uid",
+    "social_core.pipeline.social_auth.auth_allowed",
+    "social_core.pipeline.social_auth.social_user",
+    "social_core.pipeline.social_auth.associate_by_email",
+    "social_core.pipeline.user.get_username",
+    "social_core.pipeline.user.create_user",
+    "social_core.pipeline.social_auth.associate_user",
+    "social_core.pipeline.social_auth.load_extra_data",
+    "social_core.pipeline.user.user_details",
+    "apps.accounts.pipeline.save_extra_data",
+)
+
+LOGIN_REDIRECT_URL = os.environ.get(
+    "LOGIN_REDIRECT_URL",
+    f"{FRONTEND_URL.rstrip('/')}/",
+)
+LOGOUT_REDIRECT_URL = os.environ.get(
+    "LOGOUT_REDIRECT_URL",
+    f"{FRONTEND_URL.rstrip('/')}/",
+)
+
+# Map OAuth profile fields into custom User (python-social-auth)
+SOCIAL_AUTH_USER_FIELDS = ["username", "email", "first_name", "last_name"]
 
 # Door locks: encryption key (optional; falls back to SECRET_KEY), MQTT, HTTP backup
 LOCK_ENCRYPTION_KEY = os.environ.get("LOCK_ENCRYPTION_KEY", "")
@@ -240,9 +358,11 @@ BOOKING_TAX_RATE = float(os.environ.get("BOOKING_TAX_RATE", "0.10"))
 # Default primary key field type
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Test database: use SQLite in memory when running tests (pytest or RUNNING_TESTS=1)
-import sys
-if os.environ.get("RUNNING_TESTS") == "1" or "pytest" in sys.argv:
+# Test database: SQLite in-memory when running tests (avoids empty Postgres without public.users).
+# accounts.0001 uses SeparateDatabaseAndState with empty DB ops for User — only 0000_sqlite_bootstrap
+# creates physical ``users`` on SQLite. Postgres test DBs must therefore use SQLite, or use external DDL.
+# Covers: RUNNING_TESTS=1, pytest, ``manage.py test``, and wrappers (e.g. ``coverage run manage.py test``).
+if _running_tests():
     DATABASES["default"] = {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": ":memory:",
@@ -251,19 +371,37 @@ if os.environ.get("RUNNING_TESTS") == "1" or "pytest" in sys.argv:
 # Custom user - use accounts.User so migrations work (required when custom User exists)
 AUTH_USER_MODEL = "accounts.User"
 
+# Password hashing — PBKDF2-SHA256 with 260000 iterations (project policy)
+PASSWORD_HASHERS = [
+    "apps.core.password_hashers.PBKDF2PasswordHasher260K",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
+]
+
+# Request / upload limits (5 MB — align with apps.core.validators.MAX_UPLOAD_SIZE)
+_DATA_UPLOAD_MAX = int(os.environ.get("DATA_UPLOAD_MAX_MEMORY_SIZE", str(5 * 1024 * 1024)))
+DATA_UPLOAD_MAX_MEMORY_SIZE = _DATA_UPLOAD_MAX
+DATA_UPLOAD_MAX_NUMBER_FIELDS = int(os.environ.get("DATA_UPLOAD_MAX_NUMBER_FIELDS", "1000"))
+FILE_UPLOAD_MAX_MEMORY_SIZE = _DATA_UPLOAD_MAX
+
 # JWT (simplejwt) - 15 min access, 7 day refresh; blacklist refresh on logout
 from datetime import timedelta
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": False,
-    "BLACKLIST_AFTER_ROTATION": True,
+    # Must be False when rotation is off; True + no rotation can confuse simplejwt/blacklist.
+    "BLACKLIST_AFTER_ROTATION": False,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
-# Email + password auth for API; ModelBackend for admin; allauth for OAuth (web)
+# Email + password auth for API; ModelBackend for admin; social + allauth for OAuth
 AUTHENTICATION_BACKENDS = [
     "apps.accounts.backends.EmailAuthBackend",
+    "social_core.backends.google.GoogleOAuth2",
+    "social_core.backends.facebook.FacebookOAuth2",
     "django.contrib.auth.backends.ModelBackend",
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
@@ -279,27 +417,43 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 20,
     "DEFAULT_FILTER_BACKENDS": ["rest_framework.filters.SearchFilter", "rest_framework.filters.OrderingFilter"],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "100/15m",
-        "user": "1000/15m",
-        "auth_anon": "100/15m",
-        "auth_user": "1000/15m",
+        # Align with apps.core.middleware.rate_limiting buckets (per minute)
+        "anon": "100/m",
+        "user": "100/m",
+        "auth_anon": "10/m",
+        "auth_user": "100/m",
         "password_reset": "5/m",
         "lock_control": "10/m",
+        "reservation_create": "5/m",
+        "system_health": "10/m",
+        "token_refresh": "10/m",
+        "admin_api": "50/m",
     },
 }
 
 # CORS - allow frontend and mobile app (Expo, custom scheme)
-CORS_ALLOWED_ORIGINS = os.environ.get(
-    "CORS_ALLOWED_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,exp://localhost,exp://127.0.0.1",
-).split(",")
+CORS_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081,exp://localhost,exp://127.0.0.1",
+    ).split(",")
+    if o.strip()
+]
 CORS_ALLOW_CREDENTIALS = True
+CORS_PREFLIGHT_MAX_AGE = int(os.environ.get("CORS_PREFLIGHT_MAX_AGE", "86400"))
+# Mobile/web axios sends X-Request-ID (api.ts); browsers preflight-reject if not listed here.
+CORS_ALLOW_HEADERS = list(default_headers) + [
+    "x-request-id",
+    "x-csrftoken",
+]
 # CSRF trusted origins (same as CORS for form submissions from frontend)
 _csrf_origins = os.environ.get("CSRF_TRUSTED_ORIGINS", "").strip()
 CSRF_TRUSTED_ORIGINS = _csrf_origins.split(",") if _csrf_origins else [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:8081",
+    "http://127.0.0.1:8081",
 ]
 # Allow Expo and custom scheme (no origin for mobile deep links)
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "false").lower() in ("true", "1", "yes")
@@ -309,6 +463,10 @@ if not CORS_ALLOW_ALL_ORIGINS:
         r"^skyline://.*",
         r"^http://localhost:\d+$",
         r"^http://127\.0\.0\.1:\d+$",
+        # Expo web / dev over LAN (Origin is the machine IP, not localhost)
+        r"^http://192\.168\.\d{1,3}\.\d{1,3}:\d+$",
+        r"^http://10\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$",
+        r"^http://172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}:\d+$",
     ]
 
 # Secure cookie settings (httpOnly, secure in prod, sameSite)
@@ -351,6 +509,9 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "true").lower() in ("true", "1", "yes")
+else:
+    SECURE_SSL_REDIRECT = False
 
 # Logging: request and security loggers; INFO in production, DEBUG in development
 LOGGING = {

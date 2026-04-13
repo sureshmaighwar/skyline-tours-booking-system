@@ -9,7 +9,6 @@ class TestDoorLock:
     def test_create(self):
         lock = DoorLockFactory(lock_serial_number="LOCK-000001")
         assert lock.pk is not None
-        assert lock.uuid is not None
         assert lock.status == LockStatus.ACTIVE
         assert str(lock) == "Lock LOCK-000001"
 

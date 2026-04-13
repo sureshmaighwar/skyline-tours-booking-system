@@ -1,60 +1,131 @@
 """
-Admin dashboard filters - bookings, rooms, customers.
+Admin dashboard filters - reservations, rooms, customers.
 """
+from django.db.models import F, Q
 from django_filters import rest_framework as rf
-from django.db.models import Q
-from apps.bookings.models import Booking, BookingStatus, PaymentStatus
+
+from apps.bookings.models import Booking, PaymentStatus
 from apps.rooms.models import Room
 from apps.accounts.models import User
 
 
 class AdminBookingFilter(rf.FilterSet):
-    booking_status = rf.ChoiceFilter(choices=BookingStatus.choices)
-    payment_status = rf.ChoiceFilter(choices=PaymentStatus.choices)
-    room_id = rf.UUIDFilter(field_name="room__uuid")
-    check_in_from = rf.DateFilter(field_name="check_in_date", lookup_expr="gte")
-    check_in_to = rf.DateFilter(field_name="check_in_date", lookup_expr="lte")
+    """Filters for reservation list (legacy param booking_status + reservation_status)."""
+
+    booking_status = rf.CharFilter(method="filter_status_alias")
+    reservation_status = rf.CharFilter(method="filter_reservation_status")
+    payment_status = rf.CharFilter(method="filter_payment_status")
+    room_id = rf.NumberFilter(field_name="room_id")
+    check_in_from = rf.DateFilter(field_name="check_in", lookup_expr="gte")
+    check_in_to = rf.DateFilter(field_name="check_in", lookup_expr="lte")
+    check_out_from = rf.DateFilter(field_name="check_out", lookup_expr="gte")
+    check_out_to = rf.DateFilter(field_name="check_out", lookup_expr="lte")
     search = rf.CharFilter(method="filter_search")
 
     class Meta:
         model = Booking
-        fields = ["booking_status", "payment_status"]
+        fields = ["room_id"]
+
+    def filter_status_alias(self, qs, name, value):
+        return self._apply_reservation_status(qs, value)
+
+    def filter_reservation_status(self, qs, name, value):
+        return self._apply_reservation_status(qs, value)
+
+    def _apply_reservation_status(self, qs, value):
+        if not value:
+            return qs
+        v = value.strip().lower()
+        if v in ("all", "any"):
+            return qs
+        from django.utils import timezone
+
+        today = timezone.now().date()
+        if v in ("confirmed",):
+            return qs.filter(confirmed=True, canceled=False)
+        if v in ("cancelled", "canceled"):
+            return qs.filter(canceled=True)
+        if v in ("completed",):
+            return qs.filter(confirmed=True, canceled=False, check_out__lt=today)
+        if v in ("hold", "on_hold"):
+            return qs.filter(hold=True, canceled=False)
+        if v in ("pending",):
+            return qs.filter(confirmed=False, canceled=False, hold=False)
+        return qs
+
+    def filter_payment_status(self, qs, name, value):
+        if not value:
+            return qs
+        v = value.strip().lower()
+        if v == PaymentStatus.PAID:
+            return qs.filter(canceled=False).filter(actually_paid__gte=F("total_payment"))
+        if v == PaymentStatus.PENDING:
+            return qs.filter(canceled=False).exclude(actually_paid__gte=F("total_payment"))
+        if v == PaymentStatus.REFUNDED:
+            return qs.filter(canceled=True)
+        return qs
 
     def filter_search(self, qs, name, value):
         if not value:
             return qs
+        v = value.strip()
+        if v.upper().startswith("RES-"):
+            digits = v.split("-", 1)[-1].lstrip("0") or "0"
+            if digits.isdigit():
+                return qs.filter(id=int(digits))
+        if v.isdigit():
+            return qs.filter(Q(id=int(v)) | Q(room__room_number__icontains=v))
         return qs.filter(
-            Q(booking_reference__icontains=value)
-            | Q(user__email__icontains=value)
-            | Q(guest_name__icontains=value)
-            | Q(guest_email__icontains=value)
+            Q(user__email__icontains=v)
+            | Q(user__username__icontains=v)
+            | Q(user__first_name__icontains=v)
+            | Q(user__last_name__icontains=v)
+            | Q(room__room_number__icontains=v)
+            | Q(room__room_name__icontains=v)
         )
 
 
 class AdminRoomFilter(rf.FilterSet):
+    """Room no longer has a DB column `status`; use room_status FK."""
+
+    status = rf.CharFilter(field_name="room_status__status", lookup_expr="iexact")
+    room_type = rf.NumberFilter(field_name="room_type_id")
+    floor_number = rf.NumberFilter(field_name="floor_number")
+
     class Meta:
         model = Room
         fields = ["status", "room_type", "floor_number"]
 
 
 class AdminCustomerFilter(rf.FilterSet):
+    role = rf.CharFilter(field_name="user_type__type")
+    user_type_id = rf.NumberFilter(field_name="user_type_id")
+    is_verified = rf.BooleanFilter(field_name="is_verified")
+
     class Meta:
         model = User
-        fields = ["role", "is_verified"]
+        fields = ["role", "user_type_id", "is_verified"]
 
 
 class AdminEmployeeFilter(rf.FilterSet):
-    role = rf.ChoiceFilter(choices=[
-        ("super_admin", "Super Admin"),
-        ("manager", "Manager"),
-        ("receptionist", "Receptionist"),
-        ("maintenance", "Maintenance"),
-    ])
+    """user_types.type stores display labels (e.g. Super Admin), not slugs."""
+
+    role = rf.CharFilter(method="filter_role")
+    user_type_id = rf.NumberFilter(field_name="user_type_id")
     search = rf.CharFilter(method="filter_search")
 
     class Meta:
         model = User
-        fields = ["role"]
+        fields = ["role", "user_type_id"]
+
+    def filter_role(self, qs, name, value):
+        if not value:
+            return qs
+        from apps.accounts.models import ROLE_SLUG_TO_DISPLAY
+
+        slug = (value or "").strip().lower().replace(" ", "_")
+        display = ROLE_SLUG_TO_DISPLAY.get(slug, value)
+        return qs.filter(user_type__type=display)
 
     def filter_search(self, qs, name, value):
         if not value:

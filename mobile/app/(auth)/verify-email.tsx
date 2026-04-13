@@ -3,10 +3,13 @@
  * UI aligned with register/login: logo, card, styled buttons.
  */
 import React, { useState } from "react";
+
 import { View, Text, ScrollView, I18nManager, StyleSheet, Platform } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui";
 

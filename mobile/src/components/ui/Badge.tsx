@@ -2,7 +2,9 @@
  * Badge with variants (success, warning, error, info), sizes, text and icon. RTL-aware.
  */
 import React from "react";
+
 import { View, Text, StyleSheet, ViewStyle, I18nManager } from "react-native";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 export type BadgeVariant = "success" | "warning" | "error" | "info";

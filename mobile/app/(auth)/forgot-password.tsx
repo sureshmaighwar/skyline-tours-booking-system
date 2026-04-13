@@ -3,14 +3,17 @@
  * Stayline branding, i18n, RTL.
  */
 import React, { useState, useEffect } from "react";
+
 import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Pressable, I18nManager } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast } from "@/components/ui";
-import { validateForgotPassword } from "@/validators/auth.validator";
 import { forgotPassword as apiForgotPassword } from "@/services/auth.service";
+import { validateForgotPassword } from "@/validators/auth.validator";
 
 const FormWrapper =
   Platform.OS === "web"

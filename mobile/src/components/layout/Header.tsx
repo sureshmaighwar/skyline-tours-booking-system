@@ -3,23 +3,29 @@
  * Mobile: hamburger opens MobileNavDrawer. Supports showBack and title for backward compatibility.
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
   Pressable,
+  Image,
   useWindowDimensions,
   StyleSheet,
   Platform,
   I18nManager,
 } from "react-native";
-import { useRouter, usePathname } from "expo-router";
-import { useTranslation } from "@/hooks/useTranslation";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useRouter, usePathname } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
+
 import { LanguageSwitcher } from "@/components/ui";
+import { useTranslation } from "@/hooks/useTranslation";
+import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
+import { currencyCode } from "@/utils/currency";
+
 import { MobileNavDrawer } from "./MobileNavDrawer";
 
 const HEADER_HEIGHT_DESKTOP = 80;
@@ -30,9 +36,12 @@ const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 const NAV_LINKS: { path: string; labelKey: string }[] = [
   { path: "/(tabs)", labelKey: "nav.home" },
   { path: "/(tabs)/rooms", labelKey: "nav.rooms" },
+  { path: "/(tabs)/bookings", labelKey: "nav.bookings" },
+  { path: "/(tabs)/profile", labelKey: "nav.profile" },
   { path: "/(tabs)/about", labelKey: "nav.about" },
   { path: "/(tabs)/contact", labelKey: "nav.contact" },
 ];
+const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 function isPathActive(pathname: string, path: string): boolean {
   if (path === "/(tabs)") return pathname === "/(tabs)" || pathname === "/";
@@ -130,10 +139,9 @@ export function Header({ title, showBack = false }: HeaderProps) {
                   accessibilityLabel={t("nav.home")}
                 >
                   <View style={styles.logoRow}>
-                    <MaterialCommunityIcons name="window-closed-variant" size={28} color="#1e40af" />
-                    <Text style={styles.logoText}>
-                      Stay<Text style={styles.logoAccent}>l</Text>ine
-                    </Text>
+                    <View style={styles.logoCard}>
+                      <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+                    </View>
                   </View>
                 </Pressable>
               </Animated.View>
@@ -143,7 +151,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
           </View>
 
           {/* Center: Logo (mobile), Title (when provided), or Nav links (desktop) */}
-          <View style={styles.center} pointerEvents="box-none">
+          <View style={[styles.center, Platform.OS === 'web' ? { pointerEvents: 'box-none' } : undefined]} {...(Platform.OS !== 'web' ? { pointerEvents: 'box-none' } : {})}>
             {title ? (
               <Text style={styles.title} numberOfLines={1}>
                 {title}
@@ -155,9 +163,9 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 accessibilityRole="link"
                 accessibilityLabel={t("nav.home")}
               >
-                <Text style={styles.mobileLogoText}>
-                  Stay<Text style={styles.logoAccent}>l</Text>ine
-                </Text>
+                <View style={styles.mobileLogoCard}>
+                  <Image source={BRAND_LOGO} style={styles.mobileLogoImage} resizeMode="cover" />
+                </View>
               </Pressable>
             ) : (
               <View style={[styles.navLinks, isRTL && styles.navLinksRTL]}>
@@ -192,7 +200,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
               <>
                 {isDesktop && (
                   <View style={styles.currencyWrap}>
-                    <Text style={styles.currencyText}>USD</Text>
+                    <Text style={styles.currencyText}>{currencyCode()}</Text>
                   </View>
                 )}
                 {!isDesktop && (
@@ -263,12 +271,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingBottom: 12,
+    maxWidth: "100%",
+    overflow: "hidden",
   },
-  left: { flexDirection: "row", alignItems: "center", minWidth: 120 },
+  left: { flexDirection: "row", alignItems: "center", minWidth: 44, flexShrink: 0 },
   leftRTL: { flexDirection: "row-reverse" },
   leftSpacer: { width: 44, minWidth: 44 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", marginHorizontal: 16 },
-  right: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 120, justifyContent: "flex-end" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", marginHorizontal: 8, minWidth: 0 },
+  right: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0, justifyContent: "flex-end", flexWrap: "wrap" },
   rightRTL: { flexDirection: "row-reverse" },
   iconBtn: {
     minWidth: TOUCH_MIN,
@@ -281,8 +291,18 @@ const styles = StyleSheet.create({
   logoBtn: { padding: 4 },
   logoBtnPressed: { opacity: 0.9 },
   logoRow: { flexDirection: "row", alignItems: "center" },
-  logoText: { fontSize: 20, fontWeight: "700", color: "#1e40af", marginLeft: 6 },
-  logoAccent: { color: "#ec4899" },
+  logoCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 3px 10px rgba(0,0,0,0.10)" }
+      : { elevation: 3, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6 }),
+  },
+  logoImage: { width: 220, height: 80 },
   title: { fontSize: 18, fontWeight: "600", color: "#111827" },
   navLinks: { flexDirection: "row", alignItems: "center", gap: 8 },
   navLinksRTL: { flexDirection: "row-reverse" },
@@ -317,6 +337,14 @@ const styles = StyleSheet.create({
   },
   signUpBtnPressed: { opacity: 0.92 },
   signUpBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
-  mobileLogoBtn: { padding: 8 },
-  mobileLogoText: { fontSize: 18, fontWeight: "700", color: "#1e40af" },
+  mobileLogoBtn: { padding: 4 },
+  mobileLogoCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  mobileLogoImage: { width: 180, height: 64 },
 });

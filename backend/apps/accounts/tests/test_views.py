@@ -30,6 +30,8 @@ class TestRegister:
             "email": "existing@example.com",
             "password": "SecurePass123!",
             "password_confirm": "SecurePass123!",
+            "firstname": "X",
+            "lastname": "Y",
         }
         resp = api_client.post("/api/auth/register/", data, format="json")
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
@@ -60,7 +62,8 @@ class TestMe:
     def test_me_success(self, authenticated_client):
         resp = authenticated_client.get("/api/auth/me/")
         assert resp.status_code == status.HTTP_200_OK
-        assert "email" in resp.data
+        assert "data" in resp.data
+        assert "email" in resp.data["data"]
 
 
 @pytest.mark.django_db

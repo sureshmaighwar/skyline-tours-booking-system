@@ -9,15 +9,17 @@ from apps.accounts.models import UserRole
 
 
 class IsAdminDashboardUser(permissions.BasePermission):
-    """Allow staff or role super_admin, manager, receptionist."""
+    """Allow super_admin, manager, or receptionist (``user_type`` slug — not generic is_staff)."""
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        if request.user.is_staff:
-            return True
         role = getattr(request.user, "role", None)
-        return role in (UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.RECEPTIONIST)
+        return role in (
+            UserRole.SUPER_ADMIN.value,
+            UserRole.MANAGER.value,
+            UserRole.RECEPTIONIST.value,
+        )
 
 
 class IsSuperAdmin(permissions.BasePermission):
@@ -28,4 +30,4 @@ class IsSuperAdmin(permissions.BasePermission):
             return False
         if getattr(request.user, "is_superuser", False):
             return True
-        return getattr(request.user, "role", None) == UserRole.SUPER_ADMIN
+        return getattr(request.user, "role", None) == UserRole.SUPER_ADMIN.value

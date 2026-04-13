@@ -3,6 +3,7 @@
  * Real-time validation for password, email, and phone. Professional UI with animations.
  */
 import React, { useState, useCallback, useEffect } from "react";
+
 import {
   View,
   Text,
@@ -13,16 +14,22 @@ import {
   I18nManager,
   StyleSheet,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useTranslation } from "react-i18next";
+
+import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast, PhoneInput, FadeInView } from "@/components/ui";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
-import { validateRegister, getPasswordStrength } from "@/validators/auth.validator";
-import { register as apiRegister } from "@/services/auth.service";
 import { DEFAULT_COUNTRY } from "@/data/countries";
+import { register as apiRegister } from "@/services/auth.service";
+import { linkGuestReservationToAccount } from "@/services/reservations.service";
+import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
+import { trackEvent } from "@/utils/analytics";
+import { validateRegister, getPasswordStrength } from "@/validators/auth.validator";
+import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
 
 const FormWrapper =
   Platform.OS === "web"
@@ -47,9 +54,15 @@ const FormWrapper =
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    email?: string;
+    bookingReference?: string;
+    reservationReference?: string;
+    guestEmail?: string;
+  }>();
   const { t } = useTranslation();
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(params.email ?? "");
   const [dialCode, setDialCode] = useState(DEFAULT_COUNTRY.dialCode);
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -166,6 +179,23 @@ export default function RegisterScreen() {
         setConfirmPassword("");
         setErrors({});
         loginStore(result.user, result.token);
+        const resRef = params.reservationReference ?? params.bookingReference;
+        if (resRef && (params.guestEmail || validation.data.email)) {
+          try {
+            await linkGuestReservationToAccount({
+              reservation_reference: String(resRef),
+              guest_email: String(params.guestEmail || validation.data.email).trim().toLowerCase(),
+            });
+            trackEvent("guest_to_account_conversion_linked", {
+              reservation_reference: String(resRef),
+            });
+          } catch (linkErr: any) {
+            trackEvent("guest_to_account_conversion_link_failed", {
+              reservation_reference: String(resRef),
+              message: linkErr?.message ?? "unknown",
+            });
+          }
+        }
         router.replace("/(tabs)");
       }
     } catch (err: any) {
@@ -349,6 +379,42 @@ export default function RegisterScreen() {
               accessibilityHint={t("auth.register_subtitle")}
             />
 
+            <View style={[styles.dividerRow, isRTL && styles.dividerRowRTL]}>
+              <View style={styles.divider} />
+              <Text style={styles.dividerText}>{t("auth.or_continue_with")}</Text>
+              <View style={styles.divider} />
+            </View>
+
+            <OAuthButtons
+              disabled={loading}
+              onSuccess={({ user, access }) => {
+                loginStore(user, access);
+                const resRef = params.reservationReference ?? params.bookingReference;
+                const email = String(params.guestEmail || user.email || "").trim().toLowerCase();
+                if (resRef && email) {
+                  void linkGuestReservationToAccount({
+                    reservation_reference: String(resRef),
+                    guest_email: email,
+                  })
+                    .then(() =>
+                      trackEvent("guest_to_account_conversion_linked", {
+                        reservation_reference: String(resRef),
+                      })
+                    )
+                    .catch((linkErr: { message?: string }) => {
+                      trackEvent("guest_to_account_conversion_link_failed", {
+                        reservation_reference: String(resRef),
+                        message: linkErr?.message ?? "unknown",
+                      });
+                    });
+                }
+                router.replace((getAuthenticatedHomeRoute(user) as any) || "/(tabs)");
+              }}
+              onError={(message) => {
+                setToast({ message, variant: "error" });
+              }}
+            />
+
             <View style={[styles.footerRow, isRTL && styles.footerRowRTL]}>
               <Text style={styles.footerLabel}>{t("auth.have_account")} </Text>
               <Pressable onPress={() => router.replace("/(auth)/login")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })} accessibilityRole="link" accessibilityLabel={t("auth.sign_in")}>
@@ -392,6 +458,10 @@ const styles = StyleSheet.create({
   hero: { marginBottom: 20 },
   heroTitle: { fontSize: 22, fontWeight: "700", color: "#0f172a", textAlign: "center", marginBottom: 8 },
   heroSubtitle: { fontSize: 14, color: "#64748b", textAlign: "center" },
+  dividerRow: { flexDirection: "row", alignItems: "center", marginVertical: 20 },
+  dividerRowRTL: { flexDirection: "row-reverse" },
+  divider: { flex: 1, height: 1, backgroundColor: "#e2e8f0" },
+  dividerText: { fontSize: 13, color: "#94a3b8", paddingHorizontal: 16 },
   formCard: {
     backgroundColor: "#fff",
     paddingHorizontal: 20,

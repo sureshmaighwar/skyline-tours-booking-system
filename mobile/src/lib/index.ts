@@ -1,9 +1,17 @@
 /**
  * Inlined shared lib for mobile bundle (no resolution outside project root).
  */
-export type { User, Room, Booking, StorageAdapter } from "./types";
+export type {
+  User,
+  UserTypeRef,
+  Room,
+  Reservation,
+  ReservationWithRoom,
+  TransactionLog,
+  StorageAdapter,
+} from "./types";
 export { setApiBaseUrl, setTokenGetter, getApiBaseUrl } from "./api";
-export { getProfile } from "./auth.service";
+export { getProfile } from "@/services/profile.service";
 export { createAuthStore } from "./authStore";
 export type { AuthState } from "./authStore";
-export { useBookingStore } from "./bookingStore";
+export { useReservationStore } from "./reservationStore";

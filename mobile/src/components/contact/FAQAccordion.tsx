@@ -2,6 +2,7 @@
  * FAQ accordion with optional search. RTL, ARIA, keyboard-friendly.
  */
 import React, { useMemo, useState } from "react";
+
 import {
   View,
   Text,
@@ -12,10 +13,12 @@ import {
   UIManager,
   StyleSheet,
 } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import type { FaqItem } from "@/services/contact.service";
+import { useTranslation } from "react-i18next";
+
 import { Input } from "@/components/ui";
+import type { FaqItem } from "@/services/contact.service";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);

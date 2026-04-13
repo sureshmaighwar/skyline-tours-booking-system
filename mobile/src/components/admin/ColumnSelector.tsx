@@ -3,6 +3,7 @@
  * Search, select all / deselect all, checkbox list, Generate / Cancel.
  */
 import React, { useState, useMemo, useEffect } from "react";
+
 import {
   View,
   Text,
@@ -12,10 +13,13 @@ import {
   I18nManager,
   StyleSheet,
 } from "react-native";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Modal } from "@/components/ui/Modal";
+
 import { Button } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
 import { colors, spacing } from "@/components/ui/theme";
+
 import type { ReportColumnDef } from "./reportColumns";
 
 export interface ColumnSelectorProps {

@@ -3,9 +3,12 @@
  * 4 columns desktop, 2 mobile.
  */
 import React from "react";
+
 import { View, Text, useWindowDimensions, I18nManager, StyleSheet, Platform } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
+
 import { FadeInView } from "@/components/ui";
 
 const AMENITIES: { key: string; icon: string; descKey: string }[] = [
@@ -24,12 +27,12 @@ export function AmenitiesSection() {
   const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
   const numColumns = width >= 768 ? 4 : 2;
-  const padding = 24;
+  const padding = width < 400 ? 16 : 24;
   const gap = 12;
-  const cardWidth = (width - padding * 2 - gap * (numColumns - 1)) / numColumns;
+  const cardWidth = Math.max(140, (width - padding * 2 - gap * (numColumns - 1)) / numColumns);
 
   return (
-    <FadeInView style={[styles.section, isRTL && styles.sectionRTL]}>
+    <FadeInView style={[styles.section, isRTL && styles.sectionRTL, { paddingHorizontal: padding }]}>
       <Text style={styles.title}>{t("home.amenities.title")}</Text>
       <View style={[styles.grid, { flexDirection: "row", flexWrap: "wrap" }]}>
         {AMENITIES.map((item, index) => (
@@ -67,7 +70,7 @@ const styles = StyleSheet.create({
   section: {
     backgroundColor: "#f8fafc",
     paddingVertical: 48,
-    paddingHorizontal: 24,
+    maxWidth: "100%",
   },
   sectionRTL: {
     writingDirection: "rtl",

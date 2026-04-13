@@ -73,7 +73,7 @@ def create_payment(booking, callback_url: str = None, payment_method: str = None
         "reference": booking.booking_reference,
         "transaction_id": transaction_id,
         "callback_url": callback,
-        "metadata": {"booking_id": str(booking.uuid)},
+        "metadata": {"booking_id": str(booking.pk)},
     })
     payment = Payment.objects.create(
         booking=booking,
@@ -93,8 +93,8 @@ def verify_payment(transaction_id: str):
     Verify payment status with gateway; update Payment and Booking if success.
     Returns (payment, success).
     """
+    from django.utils import timezone as dj_tz
     from .models import Payment, PaymentStatus
-    from apps.bookings.models import Booking
     try:
         payment = Payment.objects.select_related("booking").get(transaction_id=transaction_id)
     except Payment.DoesNotExist:
@@ -104,8 +104,12 @@ def verify_payment(transaction_id: str):
         payment.status = PaymentStatus.SUCCESS
         payment.gateway_response = {**payment.gateway_response, "verified": data}
         payment.save(update_fields=["status", "gateway_response", "updated_at"])
-        payment.booking.payment_status = "paid"
-        payment.booking.save(update_fields=["payment_status", "updated_at"])
+        booking = payment.booking
+        booking.actually_paid = booking.total_payment
+        booking.confirmed = True
+        if not booking.confirmation_date:
+            booking.confirmation_date = dj_tz.now()
+        booking.save(update_fields=["actually_paid", "confirmed", "confirmation_date"])
         try:
             from apps.bookings.tasks import send_payment_receipt_email
             send_payment_receipt_email.delay(payment.booking_id)
@@ -142,11 +146,13 @@ def process_refund(payment_id, amount=None):
         "amount": str(refund_amount),
     })
     if ok and data.get("refund_id"):
+        from decimal import Decimal
         payment.gateway_response = {**payment.gateway_response, "refund": data}
+        booking = payment.booking
+        booking.actually_paid = max(Decimal("0"), booking.actually_paid - refund_amount)
+        booking.save(update_fields=["actually_paid"])
         if refund_amount >= payment.amount:
             payment.status = PaymentStatus.REFUNDED
-            payment.booking.payment_status = "refunded"
-            payment.booking.save(update_fields=["payment_status", "updated_at"])
         payment.save(update_fields=["gateway_response", "status", "updated_at"])
         return True, "Refund initiated"
     return False, data.get("error", "Refund failed")

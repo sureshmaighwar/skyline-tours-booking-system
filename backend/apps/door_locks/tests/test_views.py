@@ -22,35 +22,35 @@ class TestLockList:
 @pytest.mark.django_db
 class TestLockUnlock:
     def test_unlock_requires_auth(self, api_client):
-        room = RoomFactory()
-        resp = api_client.post(f"/api/locks/{room.uuid}/unlock/", {}, format="json")
+        lock = DoorLockFactory()
+        resp = api_client.post(f"/api/locks/{lock.pk}/unlock/", {}, format="json")
         assert resp.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_unlock_room_without_lock_404(self, authenticated_client):
         room = RoomFactory()
-        resp = authenticated_client.post(f"/api/locks/{room.uuid}/unlock/", {}, format="json")
+        resp = authenticated_client.post("/api/locks/999999/unlock/", {}, format="json")
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
     def test_unlock_room_with_lock_mocked(self, authenticated_client):
         lock = DoorLockFactory()
         room = lock.room
-        booking = BookingFactory(room=room, user=authenticated_client.user)
+        BookingFactory(room=room, user=authenticated_client.user)
         with patch("apps.door_locks.views.lock_command", return_value=(True, "OK")):
-            resp = authenticated_client.post(f"/api/locks/{room.uuid}/unlock/", {}, format="json")
+            resp = authenticated_client.post(f"/api/locks/{lock.pk}/unlock/", {}, format="json")
         assert resp.status_code in (status.HTTP_200_OK, status.HTTP_403_FORBIDDEN, status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 @pytest.mark.django_db
 class TestLockStatus:
     def test_status_requires_auth(self, api_client):
-        room = RoomFactory()
-        resp = api_client.get(f"/api/locks/{room.uuid}/status/")
+        lock = DoorLockFactory()
+        resp = api_client.get(f"/api/locks/{lock.pk}/status/")
         assert resp.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_status_room_with_lock_mocked(self, authenticated_client):
         lock = DoorLockFactory()
         room = lock.room
-        booking = BookingFactory(room=room, user=authenticated_client.user)
+        BookingFactory(room=room, user=authenticated_client.user)
         with patch("apps.door_locks.lock_service.get_status", return_value={"is_locked": True, "battery_level": 100}):
-            resp = authenticated_client.get(f"/api/locks/{room.uuid}/status/")
+            resp = authenticated_client.get(f"/api/locks/{lock.pk}/status/")
         assert resp.status_code in (status.HTTP_200_OK, status.HTTP_403_FORBIDDEN)

@@ -6,14 +6,71 @@
  * injects Stayline variables, reset, and utilities; +html provides same fallback for first paint.
  */
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Stack, ErrorBoundary as ExpoErrorBoundary } from "expo-router";
-import { View, ActivityIndicator, StyleSheet, Platform, LogBox, I18nManager } from "react-native";
-import { enableLayoutAnimations } from "react-native-reanimated";
 
-// Suppress known dependency warnings (react-native-web, react-native-paper, Constructable Stylesheets, navigation)
+import {
+  View,
+  ActivityIndicator,
+  StyleSheet,
+  Platform,
+  LogBox,
+  I18nManager,
+  AppState,
+  type ViewStyle,
+} from "react-native";
+import * as SecureStore from "expo-secure-store";
+
+import {
+  useFonts as useNotoFonts,
+  NotoNastaliqUrdu_400Regular,
+  NotoNastaliqUrdu_500Medium,
+  NotoNastaliqUrdu_700Bold,
+} from "@expo-google-fonts/noto-nastaliq-urdu";
+import {
+  useFonts as useTajawalFonts,
+  Tajawal_400Regular,
+  Tajawal_500Medium,
+  Tajawal_700Bold,
+} from "@expo-google-fonts/tajawal";
+import * as Font from "expo-font";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Stack, ErrorBoundary as ExpoErrorBoundary } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { useTranslation , I18nextProvider } from "react-i18next";
+import { PaperProvider, MD3LightTheme, configureFonts } from "react-native-paper";
+import { enableLayoutAnimations } from "react-native-reanimated";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+import { GoogleAuthBridge } from "@/providers/GoogleAuthBridge";
+import { NavigationErrorBoundary } from "@/components/NavigationErrorBoundary";
+import { WebTailwindStyles } from "@/components/web/WebTailwindStyles";
+import i18n, { initI18n, isRTL } from "@/i18n";
+import { AppNavigator } from "@/navigation/AppNavigator";
+import { TOKEN_KEY } from "@/constants/authStorageKeys";
+import { clearTokens } from "@/services/auth.service";
+import {
+  api,
+  clearProactiveRefreshSchedule,
+  primeAuthSession,
+  rescheduleProactiveRefreshFromStorage,
+  scheduleProactiveAccessRefresh,
+  setAccessTokenFromStore,
+  setOnAccessTokenRefreshed,
+  setOnAuthCleared,
+} from "@/services/api";
+import { setMonitoringUserIdGetter } from "@/services/monitoring.service";
+import type { AuthState } from "@/shared";
+import { setApiBaseUrl, setTokenGetter } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
+import { FONT_FAMILIES } from "@/theme/fonts";
+import type { LocaleFontKey } from "@/theme/fonts";
+
+
+// Suppress known dependency warnings (react-native-web, react-native-paper, navigation, extensions)
 LogBox.ignoreLogs([
   "props.pointerEvents is deprecated",
   "Use style.pointerEvents",
+  "pointerEvents",
   "@import rules are not allowed here",
   "Cannot record touch end without a touch start",
   "Added non-passive event listener",
@@ -26,38 +83,13 @@ LogBox.ignoreLogs([
   "Attempting to use a disconnected port",
   "proxy.js",
   "Could not establish connection",
+  "Failed to decode downloaded font",
+  "OTS parsing error",
+  "invalid sfntVersion",
 ]);
 
 // Force Error Boundary correctly in Expo web layout
 export { ExpoErrorBoundary as ErrorBoundary };
-import { PaperProvider, MD3LightTheme } from "react-native-paper";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
-import { setApiBaseUrl, setTokenGetter } from "@/shared";
-import { AppNavigator } from "@/navigation/AppNavigator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { NavigationErrorBoundary } from "@/components/NavigationErrorBoundary";
-import { WebTailwindStyles } from "@/components/web/WebTailwindStyles";
-import * as SplashScreen from "expo-splash-screen";
-import { useTranslation } from "react-i18next";
-import { I18nextProvider } from "react-i18next";
-import { initI18n, isRTL } from "@/i18n";
-import i18n from "@/i18n";
-import { FONT_FAMILIES } from "@/theme/fonts";
-import type { LocaleFontKey } from "@/theme/fonts";
-import {
-  useFonts as useTajawalFonts,
-  Tajawal_400Regular,
-  Tajawal_500Medium,
-  Tajawal_700Bold,
-} from "@expo-google-fonts/tajawal";
-import {
-  useFonts as useNotoFonts,
-  NotoNastaliqUrdu_400Regular,
-  NotoNastaliqUrdu_500Medium,
-  NotoNastaliqUrdu_700Bold,
-} from "@expo-google-fonts/noto-nastaliq-urdu";
 
 SplashScreen.preventAutoHideAsync?.();
 
@@ -93,6 +125,7 @@ if (Platform.OS === "web" && typeof window !== "undefined" && !window.setImmedia
 /** Inner app tree: only mounted after i18n is ready so useTranslation() runs with a valid i18n instance (stable hook order). */
 function AppWithProviders() {
   const token = useAuthStore((s: AuthState) => s.token);
+  const user = useAuthStore((s: AuthState) => s.user);
   const { i18n } = useTranslation();
 
   const [tajawalLoaded] = useTajawalFonts({
@@ -107,24 +140,95 @@ function AppWithProviders() {
   });
   const fontsLoaded = tajawalLoaded && notoLoaded;
 
+  /**
+   * Web: load Material Community Icons once before any <MaterialCommunityIcons /> mounts.
+   * Otherwise each icon calls expo-font → FontFaceObserver in parallel (hundreds of loads,
+   * 6s timeouts, uncaught rejections, and scheduler "Violation" spam).
+   */
+  const [materialCommunityIconsReady, setMaterialCommunityIconsReady] = useState(
+    Platform.OS !== "web",
+  );
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await Font.loadAsync(MaterialCommunityIcons.font);
+      } catch {
+        /* timeout / blocked font fetch — still mount app; icons may be missing briefly */
+      } finally {
+        if (!cancelled) setMaterialCommunityIconsReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** Web: never block the app forever on Google Fonts (slow network, adblock, extensions). */
+  const [webFontDeadlinePassed, setWebFontDeadlinePassed] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const id = setTimeout(() => setWebFontDeadlinePassed(true), 2500);
+    return () => clearTimeout(id);
+  }, []);
+
   const locale = (() => {
     const code = i18n.language?.split("-")[0] || "en";
     return (code === "ar" || code === "ur" ? code : "en") as LocaleFontKey;
   })();
-  const theme = useMemo(
-    () => ({
+  const theme = useMemo(() => {
+    const fam = FONT_FAMILIES[locale];
+    /** RN Paper MD3 typescale on web hardcodes Roboto → broken /Roboto-Regular.ttf fetch; remap whole scale. */
+    const webStack =
+      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+    if (Platform.OS === "web") {
+      const webFamily = locale === "en" ? webStack : `${fam.regular}, ${webStack}`;
+      return {
+        ...baseTheme,
+        fonts: configureFonts({
+          isV3: true,
+          config: { fontFamily: webFamily },
+        }),
+      };
+    }
+    return {
       ...baseTheme,
       fonts: {
-        ...baseTheme.fonts,
-        regular: { ...baseTheme.fonts.regular, fontFamily: FONT_FAMILIES[locale].regular },
-        medium: { ...baseTheme.fonts.medium, fontFamily: FONT_FAMILIES[locale].medium },
-        bold: { ...baseTheme.fonts.bold, fontFamily: FONT_FAMILIES[locale].bold },
+        ...(baseTheme.fonts as object),
+        regular: { fontFamily: fam.regular },
+        medium: { fontFamily: fam.medium },
+        bold: { fontFamily: fam.bold },
       },
-    }),
-    [locale]
-  );
+    };
+  }, [locale]);
 
-  const appReady = fontsLoaded;
+  const appReady =
+    Platform.OS === "web"
+      ? materialCommunityIconsReady && (fontsLoaded || webFontDeadlinePassed)
+      : fontsLoaded;
+
+  /** Axios reads this on every request so admin calls see the token before Zustand copies it to TOKEN_KEY. */
+  useEffect(() => {
+    setAccessTokenFromStore(() => useAuthStore.getState().token ?? null);
+    return () => setAccessTokenFromStore(null);
+  }, []);
+
+  const [authSessionPrimed, setAuthSessionPrimed] = useState(false);
+  useEffect(() => {
+    if (!appReady) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await primeAuthSession();
+      } finally {
+        if (!cancelled) setAuthSessionPrimed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [appReady]);
 
   const onLayoutRootView = useCallback(async () => {
     if (appReady) await SplashScreen.hideAsync?.();
@@ -135,7 +239,82 @@ function AppWithProviders() {
     setTokenGetter(() => token ?? null);
   }, [token]);
 
-  if (!appReady) {
+  /** Keep SecureStore / localStorage in sync with persisted Zustand token (avoids 401s before interceptors see the latest access token). */
+  useEffect(() => {
+    if (!token) return;
+    (async () => {
+      try {
+        if (Platform.OS === "web" && typeof localStorage !== "undefined") {
+          localStorage.setItem(TOKEN_KEY, token);
+        } else if (Platform.OS !== "web") {
+          await SecureStore.setItemAsync(TOKEN_KEY, token);
+        }
+        api.defaults.headers.common.Authorization = `Bearer ${token}`;
+        scheduleProactiveAccessRefresh(token);
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, [token]);
+
+  /** No access token in store: drop axios default Bearer (avoids sending stale JWT after logout / refresh failure). */
+  useEffect(() => {
+    if (token) return;
+    try {
+      clearProactiveRefreshSchedule();
+      delete api.defaults.headers.common.Authorization;
+    } catch {
+      /* ignore */
+    }
+  }, [token]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void rescheduleProactiveRefreshFromStorage();
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    setOnAuthCleared(() => {
+      void (async () => {
+        try {
+          await clearTokens();
+        } catch {
+          /* ignore */
+        }
+        try {
+          useAuthStore.getState().logout();
+        } catch {
+          /* ignore: logout must not break monitoring setup */
+        }
+      })();
+    });
+  }, []);
+
+  useEffect(() => {
+    setOnAccessTokenRefreshed((access) => {
+      try {
+        useAuthStore.getState().setToken(access);
+      } catch {
+        /* ignore */
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    setMonitoringUserIdGetter(() => {
+      try {
+        const u = useAuthStore.getState().user;
+        if (!u) return null;
+        return String((u as { id?: number }).id ?? (u as { uuid?: string }).uuid ?? "");
+      } catch {
+        return null;
+      }
+    });
+  }, [user?.id]);
+
+  if (!appReady || !authSessionPrimed) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator size="large" color="#1e40af" />
@@ -144,23 +323,26 @@ function AppWithProviders() {
   }
 
   const layoutRTL = isRTL(locale);
-  const rootViewStyle =
+  const writingDirection: "rtl" | "ltr" = layoutRTL ? "rtl" : "ltr";
+  const rootViewStyle: ViewStyle | ViewStyle[] =
     Platform.OS === "web"
-      ? [styles.root, { writingDirection: layoutRTL ? "rtl" : "ltr" }]
+      ? [styles.root, { writingDirection }]
       : styles.root;
 
   return (
-    <SafeAreaProvider onLayout={onLayoutRootView}>
-      <PaperProvider theme={theme}>
-        <View style={rootViewStyle}>
-          <NavigationErrorBoundary>
-            <AppNavigator>
-              <Stack screenOptions={{ headerShown: false }} />
-            </AppNavigator>
-          </NavigationErrorBoundary>
-        </View>
-      </PaperProvider>
-    </SafeAreaProvider>
+    <GoogleAuthBridge>
+      <SafeAreaProvider onLayout={onLayoutRootView}>
+        <PaperProvider theme={theme}>
+          <View style={rootViewStyle}>
+            <NavigationErrorBoundary>
+              <AppNavigator>
+                <Stack screenOptions={{ headerShown: false }} />
+              </AppNavigator>
+            </NavigationErrorBoundary>
+          </View>
+        </PaperProvider>
+      </SafeAreaProvider>
+    </GoogleAuthBridge>
   );
 }
 

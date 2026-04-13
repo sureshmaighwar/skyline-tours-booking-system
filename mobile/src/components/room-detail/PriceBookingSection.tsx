@@ -1,12 +1,16 @@
 /**
  * Price & booking: sticky sidebar card, price 40px, dates, guests, breakdown, Book Now 56px, trust badges.
  */
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+
 import { View, Text, Pressable, I18nManager, StyleSheet, Platform } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { addDays } from "date-fns";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { Button, DatePicker } from "@/components/ui";
+import { formatCurrency } from "@/utils/currency";
 
 export interface PriceBookingSectionProps {
   pricePerNight: number;
@@ -53,6 +57,7 @@ export function PriceBookingSection({
 }: PriceBookingSectionProps) {
   const { t } = useTranslation();
   const isRTL = I18nManager.isRTL;
+  const [policyExpanded, setPolicyExpanded] = useState(false);
 
   const nights = useMemo(() => {
     const diff = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
@@ -65,11 +70,30 @@ export function PriceBookingSection({
   const taxes = Math.round((roomCharges + cleaning + service) * 0.1);
   const total = roomCharges + cleaning + service + taxes;
 
+  const onPolicyPress = () => {
+    if (onCancellationPress) onCancellationPress();
+    else if (cancellationSummary) setPolicyExpanded((v) => !v);
+  };
+
   return (
     <View style={[styles.card, isRTL && styles.cardRTL]}>
+      <View style={styles.cardAccent} />
+      <View style={[styles.topBadgeRow, isRTL && styles.topBadgeRowRTL]}>
+        <MaterialCommunityIcons name="star-four-points" size={14} color="#1e3a8a" />
+        <Text style={styles.topBadgeText}>{t("booking.special_offer", { defaultValue: "Curated stay" })}</Text>
+      </View>
       <View style={[styles.priceRow, isRTL && styles.priceRowRTL]}>
-        <Text style={styles.price}>${pricePerNight}</Text>
-        <Text style={styles.perNight}>{t("rooms.per_night")}</Text>
+        <Text style={styles.price}>{formatCurrency(pricePerNight)}</Text>
+        <Text style={[styles.perNight, isRTL ? { marginRight: 8 } : { marginLeft: 8 }]}>{t("rooms.per_night")}</Text>
+      </View>
+      <View style={[styles.metaRow, isRTL && styles.metaRowRTL]}>
+        <Text style={styles.metaText}>
+          {nights} {t("booking.nights")}
+        </Text>
+        <Text style={styles.metaDot}>•</Text>
+        <Text style={styles.metaText}>
+          {adults + children} {t("booking.guests")}
+        </Text>
       </View>
 
       <DatePicker
@@ -134,35 +158,45 @@ export function PriceBookingSection({
         <View style={styles.breakdown}>
           <View style={[styles.breakdownRow, isRTL && styles.breakdownRowRTL]}>
             <Text style={styles.breakdownLabel}>{t("booking.room_charges")}</Text>
-            <Text style={styles.breakdownValue}>${roomCharges}</Text>
+            <Text style={styles.breakdownValue}>{formatCurrency(roomCharges)}</Text>
           </View>
           {cleaning > 0 && (
             <View style={[styles.breakdownRow, isRTL && styles.breakdownRowRTL]}>
               <Text style={styles.breakdownLabel}>{t("booking.cleaning_fee")}</Text>
-              <Text style={styles.breakdownValue}>${cleaning}</Text>
+              <Text style={styles.breakdownValue}>{formatCurrency(cleaning)}</Text>
             </View>
           )}
           {service > 0 && (
             <View style={[styles.breakdownRow, isRTL && styles.breakdownRowRTL]}>
               <Text style={styles.breakdownLabel}>{t("booking.service_fee")}</Text>
-              <Text style={styles.breakdownValue}>${service}</Text>
+              <Text style={styles.breakdownValue}>{formatCurrency(service)}</Text>
             </View>
           )}
           <View style={[styles.breakdownRow, isRTL && styles.breakdownRowRTL]}>
             <Text style={styles.breakdownLabel}>{t("booking.taxes")}</Text>
-            <Text style={styles.breakdownValue}>${taxes}</Text>
+            <Text style={styles.breakdownValue}>{formatCurrency(taxes)}</Text>
           </View>
           <View style={[styles.totalRow, isRTL && styles.totalRowRTL]}>
             <Text style={styles.totalLabel}>{t("booking.total")}</Text>
-            <Text style={styles.totalValue}>${total}</Text>
+            <Text style={styles.totalValue}>{formatCurrency(total)}</Text>
           </View>
         </View>
       )}
 
       {(cancellationSummary || onCancellationPress) && (
-        <Pressable onPress={onCancellationPress} style={styles.cancellationWrap}>
-          <Text style={styles.cancellationLink}>{t("room_detail.cancellation_policy")}</Text>
-        </Pressable>
+        <View style={styles.cancellationBlock}>
+          <Pressable onPress={onPolicyPress} style={[styles.cancellationRow, isRTL && styles.cancellationRowRTL]}>
+            <MaterialCommunityIcons
+              name={policyExpanded ? "chevron-up" : "chevron-down"}
+              size={18}
+              color="#2563eb"
+            />
+            <Text style={styles.cancellationLink}>{t("room_detail.cancellation_policy")}</Text>
+          </Pressable>
+          {policyExpanded && cancellationSummary ? (
+            <Text style={[styles.cancellationBody, isRTL && styles.cardRTL]}>{cancellationSummary}</Text>
+          ) : null}
+        </View>
       )}
 
       <View style={styles.bookBtnWrap}>
@@ -196,19 +230,46 @@ export function PriceBookingSection({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: "#fff",
-    borderRadius: 16,
+    borderRadius: 20,
     padding: 24,
+    paddingTop: 20,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
+    borderColor: "#e2e8f0",
+    overflow: "hidden",
     ...(Platform.OS === "web"
-      ? { boxShadow: "0 10px 24px rgba(0,0,0,0.08)" }
-      : { elevation: 6, shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.08, shadowRadius: 24 }),
+      ? { boxShadow: "0 20px 50px rgba(15,23,42,0.12)" }
+      : { elevation: 8, shadowColor: "#0f172a", shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.12, shadowRadius: 28 }),
+  },
+  cardAccent: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 4,
+    backgroundColor: "#1e3a8a",
   },
   cardRTL: { writingDirection: "rtl" },
+  topBadgeRow: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: "#eff6ff",
+    marginBottom: 12,
+    gap: 6,
+  },
+  topBadgeRowRTL: { flexDirection: "row-reverse" },
+  topBadgeText: { fontSize: 12, fontWeight: "700", color: "#1e3a8a" },
   priceRow: { flexDirection: "row", alignItems: "baseline", marginBottom: 20 },
   priceRowRTL: { flexDirection: "row-reverse" },
-  price: { fontSize: 40, fontWeight: "700", color: "#1e40af" },
-  perNight: { fontSize: 14, color: "#6b7280", marginLeft: 8 },
+  price: { fontSize: 40, fontWeight: "800", color: "#0f172a", letterSpacing: -0.5 },
+  perNight: { fontSize: 14, color: "#64748b", fontWeight: "600" },
+  metaRow: { flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: 14 },
+  metaRowRTL: { flexDirection: "row-reverse" },
+  metaText: { fontSize: 12, color: "#6b7280", fontWeight: "600" },
+  metaDot: { marginHorizontal: 8, color: "#9ca3af", fontSize: 12 },
   minStay: { fontSize: 12, color: "#6b7280", marginBottom: 12 },
   guestsLabel: { fontSize: 14, color: "#374151", marginBottom: 6 },
   stepperRow: { flexDirection: "row", gap: 16, marginBottom: 16 },
@@ -218,11 +279,11 @@ const styles = StyleSheet.create({
   stepperBtns: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#d1d5db", borderRadius: 8 },
   stepperBtnsRTL: { flexDirection: "row-reverse" },
   stepperBtn: { padding: 10, minWidth: 44 },
-  stepperBtnText: { fontSize: 18, fontWeight: "600", color: "#1e40af" },
+  stepperBtnText: { fontSize: 18, fontWeight: "600", color: "#1e3a8a" },
   stepperValue: { flex: 1, textAlign: "center", fontSize: 16, fontWeight: "600", color: "#111827" },
   breakdownToggle: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
   breakdownToggleRTL: { flexDirection: "row-reverse" },
-  breakdownToggleText: { fontSize: 14, fontWeight: "600", color: "#1e40af", marginLeft: 6 },
+  breakdownToggleText: { fontSize: 14, fontWeight: "600", color: "#2563eb", marginLeft: 6 },
   breakdown: { marginBottom: 16 },
   breakdownRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
   breakdownRowRTL: { flexDirection: "row-reverse" },
@@ -231,9 +292,17 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: "row", justifyContent: "space-between", paddingTop: 12, marginTop: 4, borderTopWidth: 1, borderTopColor: "#e5e7eb" },
   totalRowRTL: { flexDirection: "row-reverse" },
   totalLabel: { fontSize: 16, fontWeight: "700", color: "#111827" },
-  totalValue: { fontSize: 20, fontWeight: "700", color: "#1e40af" },
-  cancellationWrap: { marginBottom: 16 },
-  cancellationLink: { fontSize: 14, color: "#3b82f6", fontWeight: "500" },
+  totalValue: { fontSize: 20, fontWeight: "800", color: "#1e3a8a" },
+  cancellationBlock: { marginBottom: 16 },
+  cancellationRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  cancellationRowRTL: { flexDirection: "row-reverse" },
+  cancellationLink: { fontSize: 14, color: "#2563eb", fontWeight: "700" },
+  cancellationBody: {
+    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 20,
+    color: "#475569",
+  },
   bookBtnWrap: { marginBottom: 16 },
   bookBtn: { height: 56, borderRadius: 12 },
   trustBadges: { gap: 8 },

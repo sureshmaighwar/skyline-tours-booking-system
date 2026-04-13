@@ -72,7 +72,8 @@ export function validateRegister(data: unknown): { success: true; data: Register
   const errors: RegisterErrors = {};
   const fieldErrors = result.error.flatten().fieldErrors as Record<string, string[] | undefined>;
   (Object.keys(fieldErrors) as (keyof RegisterInput)[]).forEach((key) => {
-    if (fieldErrors[key]?.[0]) errors[key] = fieldErrors[key][0];
+    const first = fieldErrors[key]?.[0];
+    if (first) errors[key] = first;
   });
   return { success: false, errors };
 }
@@ -126,7 +127,8 @@ export function validateResetPassword(data: unknown): { success: true; data: Res
   const errors: ResetPasswordErrors = {};
   const fieldErrors = result.error.flatten().fieldErrors as Record<string, string[] | undefined>;
   (Object.keys(fieldErrors) as (keyof ResetPasswordInput)[]).forEach((key) => {
-    if (fieldErrors[key]?.[0]) errors[key] = fieldErrors[key][0];
+    const first = fieldErrors[key]?.[0];
+    if (first) errors[key] = first;
   });
   return { success: false, errors };
 }

@@ -2,6 +2,7 @@
  * Admin dashboard header: Stayline logo (→ admin home), LanguageSwitcher, notification bell, profile menu.
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
@@ -10,19 +11,23 @@ import {
   Platform,
   I18nManager,
   Modal,
-  Alert,
+  Image,
 } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuthStore } from "@/store/authStore";
-import { LanguageSwitcher } from "@/components/ui";
-import { clearTokens } from "@/services/auth.service";
-import { clearRoomsFilters } from "@/store/roomsStore";
+
+import { LanguageSwitcher, MessageDialog } from "@/components/ui";
 import { colors } from "@/components/ui/theme";
+import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
+import { clearTokens } from "@/services/auth.service";
+import { useAuthStore } from "@/store/authStore";
+import { clearRoomsFilters } from "@/store/roomsStore";
 
 const HEADER_HEIGHT = 56;
+const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export function AdminHeader() {
   const router = useRouter();
@@ -31,10 +36,12 @@ export function AdminHeader() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const isRTL = I18nManager.isRTL;
 
   const handleLogoPress = useCallback(() => {
-    router.replace("/(admin)");
+    const u = useAuthStore.getState().user;
+    router.replace((getAuthenticatedHomeRoute(u) as `${string}`) as any);
   }, [router]);
 
   const handleLogout = useCallback(async () => {
@@ -51,20 +58,21 @@ export function AdminHeader() {
   }, [router]);
 
   const openNotifications = useCallback(() => {
-    Alert.alert(
-      t("notifications.title", { defaultValue: "Notifications" }),
-      t("notifications.empty", { defaultValue: "No new notifications." })
-    );
-  }, [t]);
+    setNotificationsOpen(true);
+  }, []);
 
-  const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.email || "Admin";
+  const displayName =
+    [user?.firstname ?? user?.first_name, user?.lastname ?? user?.last_name].filter(Boolean).join(" ") ||
+    user?.email ||
+    "Admin";
   const paddingTop = Platform.OS === "ios" ? Math.min(insets.top, 12) : 8;
 
   return (
     <View style={[styles.header, { paddingTop }]}>
       <Pressable onPress={handleLogoPress} style={styles.logoWrap} hitSlop={8}>
-        <MaterialCommunityIcons name="view-dashboard" size={24} color={colors.primary} />
-        <Text style={styles.logoText}>{t("admin.header_title", { defaultValue: "Stayline Admin" })}</Text>
+        <View style={styles.logoCard}>
+          <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+        </View>
       </Pressable>
 
       <View style={[styles.right, isRTL && styles.rightRTL]}>
@@ -100,6 +108,14 @@ export function AdminHeader() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <MessageDialog
+        visible={notificationsOpen}
+        title={t("notifications.title", { defaultValue: "Notifications" })}
+        message={t("notifications.empty", { defaultValue: "No new notifications." })}
+        variant="info"
+        onDismiss={() => setNotificationsOpen(false)}
+      />
     </View>
   );
 }
@@ -120,11 +136,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  logoText: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: colors.primary,
+  logoCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 3px 12px rgba(0,0,0,0.1)" }
+      : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 5 }),
   },
+  logoImage: { width: 176, height: 62 },
   right: {
     flexDirection: "row",
     alignItems: "center",
@@ -157,11 +180,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 16,
     minWidth: 220,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 8,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }
+      : {
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: 0.15,
+          shadowRadius: 12,
+          elevation: 8,
+        }),
   },
   menuName: { fontSize: 16, fontWeight: "700", color: colors.gray900 },
   menuEmail: { fontSize: 12, color: colors.gray500, marginTop: 2 },

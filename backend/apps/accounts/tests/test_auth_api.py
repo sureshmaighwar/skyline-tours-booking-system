@@ -36,8 +36,12 @@ class RegisterViewTests(APITestCase):
         }
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertIn("user", response.data)
-        self.assertEqual(response.data["user"]["email"], "jane@example.com")
+        payload = response.data
+        user_block = payload.get("data", payload).get("user") if isinstance(payload.get("data"), dict) else payload.get("user")
+        if user_block is None and isinstance(payload.get("data"), dict):
+            user_block = payload["data"].get("user")
+        self.assertIsNotNone(user_block)
+        self.assertEqual(user_block["email"], "jane@example.com")
         self.assertTrue(User.objects.filter(email="jane@example.com").exists())
         mock_send.assert_called_once()
 
@@ -52,6 +56,8 @@ class RegisterViewTests(APITestCase):
             "email": "existing@example.com",
             "password": _strong_password(),
             "password_confirm": _strong_password(),
+            "firstname": "A",
+            "lastname": "B",
         }
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -62,6 +68,8 @@ class RegisterViewTests(APITestCase):
             "email": "u@example.com",
             "password": "weak",
             "password_confirm": "weak",
+            "firstname": "U",
+            "lastname": "Ser",
         }
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -178,19 +186,19 @@ class MeViewTests(APITestCase):
         self.client.force_authenticate(user=self.user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["email"], "me@example.com")
+        self.assertEqual(response.data["data"]["email"], "me@example.com")
 
     def test_me_put_update(self):
         self.client.force_authenticate(user=self.user)
         response = self.client.put(
             self.url,
-            {"first_name": "Updated", "phone": "+999"},
+            {"firstname": "Updated", "mobile": "+1234567890"},
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, "Updated")
-        self.assertEqual(self.user.phone, "+999")
+        self.assertEqual(self.user.phone, "+1234567890")
 
 
 class ChangePasswordViewTests(APITestCase):

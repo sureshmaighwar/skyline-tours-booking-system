@@ -8,7 +8,7 @@ declare namespace NodeJS {
   }
 }
 
-declare var process: {
+declare let process: {
   env: NodeJS.ProcessEnv;
 };
 

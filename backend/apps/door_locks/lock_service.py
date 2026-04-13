@@ -26,12 +26,13 @@ def _cache_key(room_id: str, suffix: str = "status") -> str:
 
 
 def get_lock_by_room_id(room_id):
-    """Resolve room by uuid and return its door_lock (DoorLock or None)."""
+    """Resolve room by primary key (int or numeric string) and return its door_lock (DoorLock or None)."""
     from .models import DoorLock
     from apps.rooms.models import Room
     try:
-        room = Room.objects.get(uuid=room_id)
-    except Room.DoesNotExist:
+        pk = int(str(room_id).strip())
+        room = Room.objects.get(pk=pk)
+    except (ValueError, TypeError, Room.DoesNotExist):
         return None
     try:
         return DoorLock.objects.select_related("room").get(room=room)
@@ -95,7 +96,7 @@ def lock_command(lock, action: str) -> tuple[bool, str]:
     Send lock/unlock command. Topic: skyline/locks/{room_id}/unlock or .../lock.
     Returns (success, error_message).
     """
-    room_id = str(lock.room.uuid) if lock.room_id else str(lock.uuid)
+    room_id = str(lock.room_id) if lock.room_id else str(lock.pk)
     topic_suffix = f"{room_id}/{action}"
     payload = {"action": action, "lock_serial": lock.lock_serial_number}
     if _publish_mqtt(topic_suffix, payload):
@@ -110,7 +111,7 @@ def lock_command(lock, action: str) -> tuple[bool, str]:
 
 def get_status(lock, use_cache: bool = True) -> dict:
     """Get lock status; Redis cache TTL LOCK_CACHE_TIMEOUT (5 min)."""
-    room_id = str(lock.room.uuid) if lock.room_id else str(lock.uuid)
+    room_id = str(lock.room_id) if lock.room_id else str(lock.pk)
     if use_cache:
         cached = cache.get(_cache_key(room_id))
         if cached is not None:
@@ -136,7 +137,7 @@ def get_status(lock, use_cache: bool = True) -> dict:
 
 def register_card(lock, card_id: str) -> tuple[bool, str]:
     """Register new card via MQTT or HTTP."""
-    room_id = str(lock.room.uuid) if lock.room_id else str(lock.uuid)
+    room_id = str(lock.room_id) if lock.room_id else str(lock.pk)
     payload = {"lock_serial": lock.lock_serial_number, "card_id": card_id}
     if _publish_mqtt(f"{room_id}/card/register", payload):
         return True, ""
@@ -148,7 +149,7 @@ def register_card(lock, card_id: str) -> tuple[bool, str]:
 
 def delete_card(lock, card_id: str) -> tuple[bool, str]:
     """Deactivate card via MQTT or HTTP."""
-    room_id = str(lock.room.uuid) if lock.room_id else str(lock.uuid)
+    room_id = str(lock.room_id) if lock.room_id else str(lock.pk)
     payload = {"lock_serial": lock.lock_serial_number, "card_id": card_id}
     if _publish_mqtt(f"{room_id}/card/delete", payload):
         return True, ""
@@ -164,15 +165,15 @@ def generate_temp_code(lock, duration_minutes: int = 60) -> tuple[str, str]:
     Returns (code, error_message). Empty error_message on success.
     """
     code = "".join(random.choices(string.digits, k=6))
-    room_id = str(lock.room.uuid) if lock.room_id else str(lock.uuid)
+    room_id = str(lock.room_id) if lock.room_id else str(lock.pk)
     payload = {"lock_serial": lock.lock_serial_number, "code": code, "duration_minutes": duration_minutes}
     if _publish_mqtt(f"{room_id}/code", payload):
         lock.access_code = code
-        lock.save(update_fields=["access_code_encrypted", "updated_at"])
+        lock.save(update_fields=["access_code"])
         return code, ""
     ok, data = _http_request("POST", f"{room_id}/generate-code", {"code": code, "duration_minutes": duration_minutes})
     if ok:
         lock.access_code = code
-        lock.save(update_fields=["access_code_encrypted", "updated_at"])
+        lock.save(update_fields=["access_code"])
         return code, ""
     return "", data.get("error", "Generate code failed")

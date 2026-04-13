@@ -2,6 +2,7 @@
  * Mobile navigation drawer: slide-in from right, 280px width, overlay, nav links, auth, language.
  */
 import React, { useEffect, useState } from "react";
+
 import {
   View,
   Text,
@@ -12,17 +13,19 @@ import {
   Platform,
   ScrollView,
 } from "react-native";
-import { useRouter, usePathname } from "expo-router";
-import { useTranslation } from "@/hooks/useTranslation";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useRouter, usePathname } from "expo-router";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
 } from "react-native-reanimated";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
+
 import { LanguageSwitcher } from "@/components/ui";
+import { useTranslation } from "@/hooks/useTranslation";
+import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
 
 const DRAWER_WIDTH = 280;
 const ANIM_DURATION = 250;

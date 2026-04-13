@@ -1,30 +1,35 @@
 """
-Factory Boy factories for bookings app.
+Factory Boy factories for bookings app (Reservation = Booking alias).
 """
 from datetime import timedelta
+from decimal import Decimal
+
 import factory
 from django.utils import timezone
-from apps.bookings.models import Booking, BookingHold, Review
-from apps.bookings.models import PaymentStatus as BookingPaymentStatus
-from apps.bookings.models import BookingStatus
+
+from apps.bookings.models import Reservation, BookingHold, Review
 from apps.accounts.factories import UserFactory
 from apps.rooms.factories import RoomFactory
 
 
-class BookingFactory(factory.django.DjangoModelFactory):
+class ReservationFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = Booking
+        model = Reservation
 
     user = factory.SubFactory(UserFactory)
     room = factory.SubFactory(RoomFactory)
-    check_in_date = factory.LazyFunction(lambda: timezone.now().date() + timedelta(days=7))
-    check_out_date = factory.LazyFunction(lambda: timezone.now().date() + timedelta(days=9))
-    total_price = factory.Faker("pydecimal", left_digits=3, right_digits=2, positive=True)
-    payment_status = BookingPaymentStatus.PENDING
-    booking_status = BookingStatus.CONFIRMED
-    guest_count = 2
-    special_requests = ""
-    booking_reference = factory.Sequence(lambda n: f"SKY-TEST-{n:04d}")
+    platform = None
+    check_in = factory.LazyFunction(lambda: timezone.now().date() + timedelta(days=7))
+    check_out = factory.LazyFunction(lambda: timezone.now().date() + timedelta(days=9))
+    total_payment = factory.Faker("pydecimal", left_digits=4, right_digits=2, positive=True)
+    actually_paid = Decimal("0")
+    confirmed = True
+    canceled = False
+    hold = False
+
+
+# Backward compatibility for tests and payments
+BookingFactory = ReservationFactory
 
 
 class BookingHoldFactory(factory.django.DjangoModelFactory):
@@ -41,7 +46,7 @@ class ReviewFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Review
 
-    booking = factory.SubFactory(BookingFactory)
+    booking = factory.SubFactory(ReservationFactory)
     rating = 5
     comment = factory.Faker("paragraph")
     verified = True

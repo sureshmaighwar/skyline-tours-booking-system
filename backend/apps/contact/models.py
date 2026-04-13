@@ -25,6 +25,7 @@ class ContactSubmission(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        managed = False
         db_table = "contact_submission"
         ordering = ["-created_at"]
         verbose_name = "Contact submission"
@@ -46,6 +47,7 @@ class FAQ(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        managed = False
         db_table = "contact_faq"
         ordering = ["order", "id"]
         verbose_name = "FAQ"

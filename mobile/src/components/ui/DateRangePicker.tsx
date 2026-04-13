@@ -3,12 +3,16 @@
  * Ensures check-out > check-in and optional minimum nights.
  */
 import React, { useMemo } from "react";
+
 import { View, Text, StyleSheet, I18nManager } from "react-native";
+
 import { addDays } from "date-fns";
 import { useTranslation } from "react-i18next";
+
+import { getNights } from "@/utils/date";
+
 import { DatePicker } from "./DatePicker";
 import { colors } from "./theme";
-import { getNights } from "@/utils/date";
 
 export interface DateRangePickerProps {
   checkIn: Date | null;

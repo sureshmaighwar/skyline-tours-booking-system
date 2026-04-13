@@ -3,6 +3,7 @@
  * Stayline branding, i18n, RTL. Invalid/expired token: show message + link to request new.
  */
 import React, { useState, useEffect } from "react";
+
 import {
   View,
   Text,
@@ -12,13 +13,15 @@ import {
   Pressable,
   I18nManager,
 } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast } from "@/components/ui";
-import { validateResetPassword, getPasswordStrength } from "@/validators/auth.validator";
 import { resetPassword as apiResetPassword } from "@/services/auth.service";
+import { validateResetPassword, getPasswordStrength } from "@/validators/auth.validator";
 
 const FormWrapper =
   Platform.OS === "web"

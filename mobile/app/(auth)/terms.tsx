@@ -2,9 +2,12 @@
  * Terms and Conditions placeholder. Link target from register page.
  */
 import React from "react";
+
 import { View, Text, ScrollView } from "react-native";
+
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+
 import { Header } from "@/components/layout/Header";
 
 export default function TermsScreen() {

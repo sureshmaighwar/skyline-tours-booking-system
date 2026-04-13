@@ -1,12 +1,26 @@
 """
-Security validators: file upload (size, type).
+Security validators: file upload (size, type), string sanitization.
 """
 import os
+import re
+
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
 # 5MB
 MAX_UPLOAD_SIZE = 5 * 1024 * 1024
+
+# Control chars that should not appear in text inputs
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def strip_null_bytes(value: str) -> str:
+    """Remove NUL bytes (and other C0 controls except tab/newline) from user-supplied strings."""
+    if not value or not isinstance(value, str):
+        return value
+    return _CTRL_RE.sub("", value.replace("\x00", ""))
+
+
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml"}
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
 

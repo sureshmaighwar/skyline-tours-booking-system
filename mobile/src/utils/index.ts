@@ -1,5 +1,5 @@
 export { formatDate, formatDateTime, formatShortDate, getNights, isDateAvailable, formatRelative } from "./date";
-export { formatCurrency, getCurrencySymbol } from "./currency";
+export { formatCurrency } from "./currency";
 export { isValidEmail, isValidPhone, getPasswordStrength, isStrongPassword } from "./validation";
 export type { PasswordStrength } from "./validation";
 export { storage, secureStorage, getStoredLanguage, setStoredLanguage } from "./storage";

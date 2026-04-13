@@ -33,6 +33,9 @@ export type { ModalProps } from "./Modal";
 export { ConfirmDialog } from "./ConfirmDialog";
 export type { ConfirmDialogProps } from "./ConfirmDialog";
 
+export { MessageDialog } from "./MessageDialog";
+export type { MessageDialogProps, MessageDialogVariant } from "./MessageDialog";
+
 export { DatePicker } from "./DatePicker";
 export type { DatePickerProps } from "./DatePicker";
 export { DatePickerModal } from "./DatePickerModal";
@@ -49,8 +52,8 @@ export type { RoomCardProps } from "./RoomCard";
 export { RoomImageUpload } from "./RoomImageUpload";
 export type { RoomImageUploadProps } from "./RoomImageUpload";
 
-export { BookingCard } from "./BookingCard";
-export type { BookingCardProps } from "./BookingCard";
+export { ReservationCard } from "./ReservationCard";
+export type { ReservationCardProps } from "./ReservationCard";
 
 export { Header } from "./Header";
 export type { HeaderProps } from "./Header";

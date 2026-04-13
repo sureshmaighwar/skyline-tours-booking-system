@@ -1,0 +1,37 @@
+Stayline — verify tables dropped (prompt_02)
+============================================
+
+Correct psql path (you must point -f at the real file):
+
+  Option A — current directory is backend/scripts:
+    psql -U postgres -d skyline_booking -v ON_ERROR_STOP=1 -f drop_old_tables.sql
+
+  Option B — from repo root Room-Booking:
+    psql -U postgres -d skyline_booking -v ON_ERROR_STOP=1 -f skyline_booking/backend/scripts/drop_old_tables.sql
+
+Use database name that matches pgAdmin (skyline_booking vs skyline_new_system):
+    psql -U postgres -d skyline_new_system -v ON_ERROR_STOP=1 -f drop_old_tables.sql
+
+Full wipe (ALL tables in public — django + allauth + everything):
+    psql -U postgres -d YOUR_DATABASE -v ON_ERROR_STOP=1 -f wipe_public_schema.sql
+
+Run after selective drop:
+    psql -U postgres -d skyline_booking -v ON_ERROR_STOP=1 -f drop_old_tables.sql
+
+1) List public tables (psql)
+   \dt public.*
+
+2) List sequences
+   \ds public.*
+
+3) SQL — only non-Django tables left?
+   See queries at bottom of drop_old_tables.sql.
+
+Expected:
+   • Stayline domain tables (users, rooms, reservation, …) are GONE.
+   • django_migrations, django_content_type, auth_permission, django_session (if used), etc. REMAIN unless you intentionally removed them.
+
+Important
+---------
+• Do not run this without a current backup (prompt_01).
+• Preserving django_* means migration history still references old state; coordinate with your team before running `migrate` on the recreated schema.

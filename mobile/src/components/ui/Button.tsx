@@ -4,10 +4,13 @@
  * Min touch target 44x44, hitSlop, pressed state, optional dev logging.
  */
 import React from "react";
+
 import { Pressable, Text, ActivityIndicator, StyleSheet, Platform } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+
 import { clsx } from "clsx";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { twMerge } from "tailwind-merge";
+
 import { colors, radius } from "./theme";
 
 export function cn(...inputs: (string | undefined | null | false)[]) {
@@ -31,9 +34,6 @@ export interface ButtonProps extends Omit<React.ComponentProps<typeof Pressable>
 const MIN_TOUCH_HEIGHT = 44;
 const MIN_TOUCH_WIDTH = 44;
 const HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
-const isDev =
-  (typeof globalThis !== "undefined" && (globalThis as any).__DEV__ === true) ||
-  (typeof process !== "undefined" && process.env?.NODE_ENV === "development");
 
 const variantBaseStyles = StyleSheet.create({
   primary: {
@@ -89,14 +89,9 @@ export function Button({
   const handlePress = React.useCallback(
     (e: any) => {
       if (isBtnDisabled) return;
-      if (isDev && title) {
-        try {
-          console.log("[Button] press:", title);
-        } catch (_) {}
-      }
       onPress?.(e);
     },
-    [isBtnDisabled, onPress, title]
+    [isBtnDisabled, onPress]
   );
 
   const animatedStyle = useAnimatedStyle(() => ({

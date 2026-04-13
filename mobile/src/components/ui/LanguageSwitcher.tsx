@@ -3,6 +3,7 @@
  * updates i18n so all app text re-renders. RTL applied for Arabic.
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
@@ -12,6 +13,7 @@ import {
   I18nManager,
   Modal,
 } from "react-native";
+
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   changeLanguage as setI18nLanguage,

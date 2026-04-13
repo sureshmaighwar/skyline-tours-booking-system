@@ -2,10 +2,12 @@
  * Rooms listing page header: gradient, title, subtitle, breadcrumb (Home > Rooms).
  */
 import React from "react";
+
 import { View, Text, Pressable, I18nManager, StyleSheet } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 export function RoomsPageHeader() {
   const router = useRouter();

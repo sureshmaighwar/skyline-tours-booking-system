@@ -2,10 +2,15 @@
  * Header: logo, title, optional back button, right actions (notifications, settings).
  */
 import React from "react";
-import { View, Text, Pressable, StyleSheet, ViewStyle, I18nManager } from "react-native";
+
+import { View, Text, Pressable, StyleSheet, ViewStyle, I18nManager, Image } from "react-native";
+
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+
 import { colors, spacing, typography } from "./theme";
+
+const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export interface HeaderProps {
   title?: string;
@@ -47,7 +52,9 @@ export function Header({
           </Pressable>
         ) : null}
         {logo && !title ? (
-          <Text style={styles.logo}>{t("ui.stayline_logo")}</Text>
+          <View style={styles.logoCard}>
+            <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+          </View>
         ) : title ? (
           <Text style={styles.title} numberOfLines={1}>
             {title}
@@ -89,11 +96,15 @@ const styles = StyleSheet.create({
     fontSize: 24,
     color: colors.gray800,
   },
-  logo: {
-    ...typography.lg,
-    fontWeight: "700",
-    color: colors.primary,
+  logoCard: {
+    backgroundColor: colors.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
+  logoImage: { width: 170, height: 56 },
   title: {
     ...typography.lg,
     fontWeight: "600",

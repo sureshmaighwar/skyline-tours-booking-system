@@ -2,9 +2,11 @@
  * Amenities: title 24px, grid 4 cols desktop / 2 mobile, icon 24px, show more.
  */
 import React, { useState } from "react";
+
 import { View, Text, Pressable, useWindowDimensions, I18nManager, StyleSheet } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 
 const AMENITY_ICONS: Record<string, string> = {
   wifi: "wifi",
@@ -18,6 +20,9 @@ const AMENITY_ICONS: Record<string, string> = {
   pool: "pool",
   kitchen: "silverware-fork-knife",
   hair_dryer: "hair-dryer",
+  mini_bar: "glass-cocktail",
+  safe: "safe",
+  balcony: "window-open-variant",
   towels: "towel",
   linens: "bed",
   smoke_detector: "smoke-detector",
@@ -36,6 +41,9 @@ function getAmenitySlug(name: string): string {
   if (n.includes("gym") || n.includes("fitness")) return "gym";
   if (n.includes("pool")) return "pool";
   if (n.includes("kitchen")) return "kitchen";
+  if (n.includes("mini") && n.includes("bar")) return "mini_bar";
+  if (n === "safe" || (n.includes("safe") && !n.includes("first"))) return "safe";
+  if (n.includes("balcony")) return "balcony";
   if (n.includes("hair") || n.includes("dryer")) return "hair_dryer";
   if (n.includes("towel")) return "towels";
   if (n.includes("linen") || n.includes("bed")) return "linens";
@@ -69,34 +77,61 @@ export function AmenitiesList({ amenities }: AmenitiesListProps) {
     return (
       <View style={[styles.wrap, isRTL && styles.wrapRTL]}>
         <Text style={styles.title}>{t("rooms.amenities")}</Text>
-        <Text style={styles.empty}>{t("common.loading")}</Text>
+        <Text style={styles.empty}>{t("room_detail.no_amenities")}</Text>
       </View>
     );
   }
 
-  const numCols = width >= 768 ? 4 : 2;
-  const itemWidth = numCols === 4 ? "25%" : "50%";
+  const numCols = width >= 1024 ? 3 : width >= 768 ? 2 : 1;
+  const itemWidth = numCols === 3 ? "33.333%" : numCols === 2 ? "50%" : "100%";
   const visible = showAll ? list : list.slice(0, INITIAL_SHOW);
   const hasMore = list.length > INITIAL_SHOW;
+  const grouped = {
+    basic: visible.filter((x) => ["wifi", "parking", "housekeeping"].includes(getAmenitySlug(x))),
+    comfort: visible.filter((x) =>
+      ["ac", "heating", "linens", "towels", "kitchen", "hair_dryer", "mini_bar", "safe", "balcony"].includes(
+        getAmenitySlug(x)
+      )
+    ),
+    entertainment: visible.filter((x) => ["tv", "pool", "gym"].includes(getAmenitySlug(x))),
+    safety: visible.filter((x) => ["security", "smoke_detector", "first_aid"].includes(getAmenitySlug(x))),
+  } as const;
+  const covered = new Set(Object.values(grouped).flat().map((x) => x));
+  const others = visible.filter((x) => !covered.has(x));
+  const sections: { key: string; title: string; items: string[] }[] = [
+    { key: "basic", title: t("amenities.basic"), items: grouped.basic },
+    { key: "comfort", title: t("amenities.bedroom"), items: grouped.comfort },
+    { key: "entertainment", title: t("amenities.entertainment"), items: grouped.entertainment },
+    { key: "safety", title: t("amenities.safety"), items: grouped.safety },
+  ];
+  if (others.length > 0) sections.push({ key: "others", title: t("rooms.amenities"), items: others });
 
   return (
     <View style={[styles.wrap, isRTL && styles.wrapRTL]}>
       <Text style={styles.title}>{t("rooms.amenities")}</Text>
-      <View style={styles.grid}>
-        {visible.map((name, i) => (
-          <View key={i} style={[styles.item, isRTL && styles.itemRTL, { width: itemWidth }]}>
-            <MaterialCommunityIcons
-              name={getAmenityIcon(name) as any}
-              size={24}
-              color="#1e40af"
-              style={isRTL ? { marginLeft: 10 } : { marginRight: 10 }}
-            />
-            <Text style={styles.label} numberOfLines={1}>
-              {t(`amenities.${getAmenitySlug(name)}`) || name}
-            </Text>
+      {sections.map((section) =>
+        section.items.length > 0 ? (
+          <View key={section.key} style={styles.sectionWrap}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <View style={styles.grid}>
+              {section.items.map((name, i) => (
+                <View key={`${section.key}-${i}`} style={[styles.item, isRTL && styles.itemRTL, { width: itemWidth }]}>
+                  <View style={styles.iconCircle}>
+                    <MaterialCommunityIcons
+                      name={getAmenityIcon(name) as any}
+                      size={18}
+                      color="#1e40af"
+                    />
+                  </View>
+                  <Text style={styles.label} numberOfLines={1}>
+                    {t(`amenities.${getAmenitySlug(name)}`, { defaultValue: name })}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </View>
-        ))}
-      </View>
+        ) : null
+      )}
       {hasMore && !showAll && (
         <Pressable onPress={() => setShowAll(true)} style={styles.showMoreWrap}>
           <Text style={styles.showMore}>{t("room_detail.show_more_amenities")}</Text>
@@ -112,8 +147,19 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: "700", color: "#111827", marginBottom: 16 },
   empty: { fontSize: 14, color: "#6b7280" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
+  sectionWrap: { marginBottom: 14 },
+  sectionTitle: { fontSize: 13, fontWeight: "700", color: "#111827", marginBottom: 8 },
   item: { flexDirection: "row", alignItems: "center", width: "50%", marginBottom: 12 },
   itemRTL: { flexDirection: "row-reverse" },
+  iconCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "#dbeafe",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
   label: { fontSize: 14, color: "#6b7280", flex: 1 },
   showMoreWrap: { marginTop: 8 },
   showMore: { fontSize: 14, fontWeight: "600", color: "#3b82f6" },

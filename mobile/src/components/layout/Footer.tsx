@@ -2,6 +2,7 @@
  * Professional footer: Stayline branding, 4 columns (desktop), Quick Links, Contact, Newsletter, copyright bar.
  */
 import React, { useState } from "react";
+
 import {
   View,
   Text,
@@ -12,11 +13,14 @@ import {
   StyleSheet,
   TextInput,
   Platform,
+  Image,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { useTranslation } from "@/hooks/useTranslation";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+
 import { FadeInView } from "@/components/ui";
+import { useTranslation } from "@/hooks/useTranslation";
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 const MIN_TOUCH = 44;
@@ -36,6 +40,7 @@ const QUICK_LINKS: { labelKey: string; route: string }[] = [
   { labelKey: "home.footer.terms_conditions", route: "/(auth)/terms" },
   { labelKey: "home.footer.privacy_policy", route: "/(auth)/terms" },
 ];
+const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export function Footer() {
   const router = useRouter();
@@ -48,12 +53,16 @@ export function Footer() {
 
   const isDesktop = width >= 1024;
   const isTablet = width >= 768;
+  const isNarrow = width < 400;
   const numCols = isDesktop ? 4 : isTablet ? 2 : 1;
+  const footerPadding = isNarrow ? 16 : 24;
   const colStyle = [
     styles.col,
-    numCols === 4 && { flex: 1, flexBasis: "25%" },
-    numCols === 2 && { flex: 1, flexBasis: "50%" },
-    numCols === 1 && { width: "100%" },
+    numCols === 4
+      ? { flex: 1, width: "25%" as any }
+      : numCols === 2
+        ? { flex: 1, width: "50%" as any }
+        : { width: "100%" as any },
   ];
 
   const handleSubscribe = () => {
@@ -63,15 +72,14 @@ export function Footer() {
   };
 
   return (
-    <View style={[styles.footer, isRTL && styles.footerRTL]}>
+    <View style={[styles.footer, isRTL && styles.footerRTL, { paddingHorizontal: footerPadding }]}>
       <FadeInView style={[styles.grid, numCols === 1 && styles.gridSingle]}>
         {/* Column 1: Brand */}
         <View style={colStyle}>
           <View style={[styles.logoRow, isRTL && styles.logoRowRTL]}>
-            <MaterialCommunityIcons name="window-closed-variant" size={36} color="#fff" />
-            <Text style={styles.logoText}>
-              Stay<Text style={styles.logoAccent}>l</Text>ine
-            </Text>
+            <View style={styles.logoCard}>
+              <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+            </View>
           </View>
           <Text style={styles.tagline}>{t("home.footer.tagline")}</Text>
           <Text style={styles.description}>{t("home.footer.description")}</Text>
@@ -167,7 +175,7 @@ export function Footer() {
       </FadeInView>
 
       {/* Copyright bar */}
-      <View style={[styles.copyrightBar, isRTL && styles.copyrightBarRTL]}>
+      <View style={[styles.copyrightBar, isRTL && styles.copyrightBarRTL, { marginHorizontal: -footerPadding, paddingHorizontal: footerPadding }]}>
         <Text style={styles.copyrightText}>© {currentYear} Stayline. {t("home.footer.copyright")}</Text>
         <View style={[styles.paymentRow, isRTL && styles.paymentRowRTL]}>
           <Text style={styles.paymentLabel}>{t("home.footer.payment_methods")}</Text>
@@ -187,7 +195,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1e40af",
     paddingTop: 60,
     paddingBottom: 40,
-    paddingHorizontal: 24,
+    maxWidth: "100%",
   },
   footerRTL: { writingDirection: "rtl" },
   grid: {
@@ -207,13 +215,18 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   logoRowRTL: { flexDirection: "row-reverse" },
-  logoText: {
-    fontSize: 26,
-    fontWeight: "700",
-    color: "#fff",
-    marginLeft: 10,
+  logoCard: {
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.25)",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 6px 16px rgba(0,0,0,0.18)" }
+      : { elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8 }),
   },
-  logoAccent: { color: "#ec4899" },
+  logoImage: { width: 220, height: 78 },
   tagline: {
     fontSize: 14,
     color: "#fff",
@@ -316,10 +329,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     flexWrap: "wrap",
     backgroundColor: "#1a3a8a",
-    marginHorizontal: -24,
     marginBottom: -40,
     paddingVertical: 20,
-    paddingHorizontal: 24,
     gap: 16,
   },
   copyrightBarRTL: { flexDirection: "row-reverse" },

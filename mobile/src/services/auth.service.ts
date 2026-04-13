@@ -2,9 +2,20 @@
  * Auth API: login, token storage in SecureStore, 401/403 handling, multi-language errors.
  */
 import { Platform } from "react-native";
+
 import * as SecureStore from "expo-secure-store";
-import { api, TOKEN_KEY, REFRESH_TOKEN_KEY } from "./api";
+
 import type { User } from "@/shared";
+import { getErrorMessage, withRetry } from "@/utils/errorHandler";
+
+import { TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/constants/authStorageKeys";
+
+import {
+  api,
+  scheduleProactiveAccessRefresh,
+  clearProactiveRefreshSchedule,
+  refreshSessionAccessToken,
+} from "./api";
 
 export interface LoginResponse {
   access: string;
@@ -17,6 +28,14 @@ export interface LoginCredentials {
   password: string;
 }
 
+/**
+ * Persist JWT after Google/Facebook OAuth (`POST /auth/google/` or `/auth/facebook/`).
+ * Call after parsing `access` / `refresh` from the API envelope.
+ */
+export async function persistOAuthTokens(access: string, refresh: string): Promise<void> {
+  await storeTokens(access, refresh || access);
+}
+
 /** Store tokens in SecureStore (or localStorage on web) and return user + access token. */
 async function storeTokens(access: string, refresh: string): Promise<void> {
   if (Platform.OS === "web") {
@@ -26,6 +45,8 @@ async function storeTokens(access: string, refresh: string): Promise<void> {
     await SecureStore.setItemAsync(TOKEN_KEY, access);
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refresh);
   }
+  api.defaults.headers.common.Authorization = `Bearer ${access}`;
+  scheduleProactiveAccessRefresh(access);
 }
 
 /**
@@ -34,10 +55,18 @@ async function storeTokens(access: string, refresh: string): Promise<void> {
  */
 export async function login(credentials: LoginCredentials): Promise<{ user: User; token: string }> {
   try {
-    const { data } = await api.post<LoginResponse>("/auth/login/", {
-      email: credentials.email.trim().toLowerCase(),
-      password: credentials.password,
-    });
+    // Backend login can take 15+ s with default password hasher; use longer timeout so response is received
+    const { data } = await withRetry(() =>
+      api.post<LoginResponse>(
+        "/auth/login/",
+        {
+          email: credentials.email.trim().toLowerCase(),
+          password: credentials.password,
+        },
+        { timeout: 25000 }
+      ),
+      { retries: 1 }
+    );
 
     const { access, refresh, user } = data;
     if (!access || !user) {
@@ -47,34 +76,129 @@ export async function login(credentials: LoginCredentials): Promise<{ user: User
     await storeTokens(access, refresh || access);
     return { user, token: access };
   } catch (err: any) {
-    if (err.code === "ECONNABORTED" || err.message === "Network Error" || !err.response) {
-      throw new Error("errors.network_error");
-    }
     const status = err.response?.status;
-    const data = err.response?.data;
-    const detail = data?.detail || data?.message || (Array.isArray(data?.non_field_errors) ? data.non_field_errors[0] : undefined);
     if (status === 401 || status === 403) {
       throw new Error("errors.invalid_credentials");
     }
-    if (status >= 500) {
-      throw new Error("errors.server_error");
-    }
-    if (typeof detail === "string" && detail.length) {
-      throw new Error(detail);
-    }
-    throw new Error("errors.server_error");
+    throw new Error(getErrorMessage(err));
   }
 }
 
 
 /** Clear tokens from SecureStore / localStorage. */
 export async function clearTokens(): Promise<void> {
+  clearProactiveRefreshSchedule();
+  delete api.defaults.headers.common.Authorization;
   if (Platform.OS === "web") {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
   } else {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  }
+}
+
+/**
+ * Rotate access JWT using stored refresh (shared queue with axios 401 interceptor).
+ */
+export async function refreshTokens(): Promise<string | null> {
+  return refreshSessionAccessToken();
+}
+
+/**
+ * POST /auth/logout/ with refresh body (blacklist), then clear local tokens.
+ */
+export async function logoutSession(): Promise<void> {
+  let refreshToken: string | null = null;
+  if (Platform.OS === "web") {
+    refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  } else {
+    try {
+      refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+    } catch {
+      refreshToken = null;
+    }
+  }
+  if (refreshToken) {
+    try {
+      await api.post("/auth/logout/", { refresh: refreshToken });
+    } catch {
+      /* still clear local session */
+    }
+  }
+  try {
+    const { oauthProviderLogout } = await import("./oauth.service");
+    await oauthProviderLogout();
+  } catch {
+    /* ignore */
+  }
+  await clearTokens();
+}
+
+export interface ProfileUpdatePayload {
+  name?: string;
+  firstname?: string;
+  middlename?: string | null;
+  lastname?: string;
+  mobile?: string;
+  nationality?: string | null;
+  preferred_language?: string;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  date_of_birth?: string | null;
+}
+
+function unwrapProfileEnvelope<T>(body: unknown): T {
+  const b = body as { success?: boolean; data?: T } | T;
+  if (b && typeof b === "object" && "success" in b && "data" in b && (b as { data?: T }).data !== undefined) {
+    return (b as { data: T }).data;
+  }
+  return b as T;
+}
+
+function profileWriteBody(payload: ProfileUpdatePayload): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const first =
+    payload.firstname ?? payload.first_name ?? (payload.name ? String(payload.name).trim().split(/\s+/)[0] : undefined);
+  const last =
+    payload.lastname ??
+    payload.last_name ??
+    (payload.name ? String(payload.name).trim().split(/\s+/).slice(1).join(" ") : undefined);
+  if (first !== undefined) out.firstname = first;
+  if (last !== undefined) out.lastname = last;
+  if (payload.middlename !== undefined) out.middlename = payload.middlename;
+  if (payload.nationality !== undefined) out.nationality = payload.nationality;
+  if (payload.preferred_language !== undefined) out.preferred_language = payload.preferred_language;
+  const mobile = payload.mobile ?? payload.phone;
+  if (mobile !== undefined) out.mobile = mobile;
+  return out;
+}
+
+/**
+ * PUT /auth/profile/ — same handler as `/auth/me/`; body uses DB-aligned API names.
+ */
+export async function updateAuthenticatedProfile(
+  payload: ProfileUpdatePayload
+): Promise<User> {
+  try {
+    const { data } = await withRetry(
+      () => api.put<unknown>("/auth/profile/", profileWriteBody(payload)),
+      { retries: 1 }
+    );
+    return unwrapProfileEnvelope<User>(data);
+  } catch (err: unknown) {
+    throw new Error(getErrorMessage(err));
+  }
+}
+
+/** GET /auth/profile/ — returns `data` when the backend wraps `{ success, data }`. */
+export async function getAuthProfile(): Promise<User> {
+  try {
+    const { data } = await withRetry(() => api.get<unknown>("/auth/profile/"), { retries: 1 });
+    return unwrapProfileEnvelope<User>(data);
+  } catch (err: unknown) {
+    throw new Error(getErrorMessage(err));
   }
 }
 
@@ -100,22 +224,20 @@ function usernameFromEmail(email: string): string {
 
 const __DEV__ = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
-/**
- * POST /auth/register/. On success: either auto-login (user + token) or requires email verification.
- * Backend returns 201 with { success: true, data: { user, email }, message } or 400 with { success: false, message, errors }.
- * Throws with i18n key: errors.email_exists, errors.weak_password, errors.network_error, errors.server_error.
- */
-export async function register(payload: RegisterPayload): Promise<RegisterResult> {
+export interface RegisterAccountPayload {
+  firstname: string;
+  lastname: string;
+  email: string;
+  mobile: string;
+  password: string;
+  password_confirm: string;
+}
+
+async function registerWithBody(
+  body: Record<string, unknown>,
+  emailForFallback: string
+): Promise<RegisterResult> {
   try {
-    const email = payload.email.trim().toLowerCase();
-    const body = {
-      username: usernameFromEmail(email),
-      email,
-      password: payload.password,
-      password_confirm: payload.password,
-      name: payload.full_name.trim() || undefined,
-      phone: payload.phone?.trim() || undefined,
-    };
     if (__DEV__) {
       console.log("[Auth] Register request:", { url: "/auth/register/", bodyKeys: Object.keys(body) });
     }
@@ -143,11 +265,11 @@ export async function register(payload: RegisterPayload): Promise<RegisterResult
       }
       if (user || asSuccess.data?.user) {
         const u = user ?? (asSuccess.data as any)?.user;
-        const emailSent = (asSuccess.data as any)?.email ?? payload.email;
+        const emailSent = (asSuccess.data as any)?.email ?? emailForFallback;
         return { requiresVerification: true, email: emailSent };
       }
       if (asSuccess.success === true && asSuccess.data) {
-        return { requiresVerification: true, email: (asSuccess.data as any).email ?? payload.email };
+        return { requiresVerification: true, email: (asSuccess.data as any).email ?? emailForFallback };
       }
     }
 
@@ -212,24 +334,58 @@ export async function register(payload: RegisterPayload): Promise<RegisterResult
 }
 
 /**
+ * POST /auth/register/. Full-name form → firstname/lastname for `RegisterSerializer`.
+ */
+export async function register(payload: RegisterPayload): Promise<RegisterResult> {
+  const email = payload.email.trim().toLowerCase();
+  const nameParts = payload.full_name.trim().split(/\s+/).filter(Boolean);
+  const firstname = nameParts[0] || "Guest";
+  const lastname = nameParts.slice(1).join(" ") || firstname;
+  return registerWithBody(
+    {
+      username: usernameFromEmail(email),
+      email,
+      password: payload.password,
+      password_confirm: payload.password,
+      firstname,
+      lastname,
+      mobile: (payload.phone || "").trim(),
+    },
+    email
+  );
+}
+
+export async function registerAccount(data: RegisterAccountPayload): Promise<RegisterResult> {
+  const email = data.email.trim().toLowerCase();
+  return registerWithBody(
+    {
+      username: usernameFromEmail(email),
+      email,
+      password: data.password,
+      password_confirm: data.password_confirm,
+      firstname: data.firstname.trim(),
+      lastname: data.lastname.trim(),
+      mobile: (data.mobile || "").trim(),
+    },
+    email
+  );
+}
+
+/**
  * POST /auth/forgot-password/. Sends reset link to email.
  * Throws with i18n key: errors.network_error, errors.server_error.
  */
 export async function forgotPassword(email: string): Promise<void> {
   try {
-    await api.post("/auth/forgot-password/", {
-      email: email.trim().toLowerCase(),
-    });
+    await withRetry(
+      () =>
+        api.post("/auth/forgot-password/", {
+          email: email.trim().toLowerCase(),
+        }),
+      { retries: 1 }
+    );
   } catch (err: any) {
-    if (err.code === "ECONNABORTED" || err.message === "Network Error" || !err.response) {
-      throw new Error("errors.network_error");
-    }
-    if (err.response?.status >= 500) {
-      throw new Error("errors.server_error");
-    }
-    const detail = err.response?.data?.detail || err.response?.data?.message;
-    if (typeof detail === "string" && detail.length) throw new Error(detail);
-    throw new Error("errors.server_error");
+    throw new Error(getErrorMessage(err));
   }
 }
 
@@ -237,16 +393,44 @@ export async function forgotPassword(email: string): Promise<void> {
  * POST /auth/reset-password/. Resets password with token from email link.
  * Throws with i18n key: auth.reset_link_expired, auth.invalid_token, errors.network_error, errors.server_error.
  */
+/**
+ * PUT /auth/change-password/. Authenticated user; invalidates password (re-login recommended).
+ */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  newPasswordConfirm: string
+): Promise<void> {
+  try {
+    await withRetry(
+      () =>
+        api.put(
+          "/auth/change-password/",
+          {
+            current_password: currentPassword,
+            new_password: newPassword,
+            new_password_confirm: newPasswordConfirm,
+          },
+          { timeout: 20000 }
+        ),
+      { retries: 0 }
+    );
+  } catch (err: unknown) {
+    throw new Error(getErrorMessage(err));
+  }
+}
+
 export async function resetPassword(token: string, password: string): Promise<void> {
   try {
-    await api.post("/auth/reset-password/", {
-      token: token.trim(),
-      password,
-    });
+    await withRetry(
+      () =>
+        api.post("/auth/reset-password/", {
+          token: token.trim(),
+          password,
+        }),
+      { retries: 1 }
+    );
   } catch (err: any) {
-    if (err.code === "ECONNABORTED" || err.message === "Network Error" || !err.response) {
-      throw new Error("errors.network_error");
-    }
     const status = err.response?.status;
     const detail = err.response?.data?.detail || err.response?.data?.message;
     if (status === 400 || status === 401 || status === 404) {
@@ -256,10 +440,20 @@ export async function resetPassword(token: string, password: string): Promise<vo
       }
       throw new Error("auth.invalid_token");
     }
-    if (status >= 500) {
-      throw new Error("errors.server_error");
-    }
-    if (typeof detail === "string" && detail.length) throw new Error(detail);
-    throw new Error("errors.server_error");
+    throw new Error(getErrorMessage(err));
   }
 }
+
+export const authService = {
+  login: (email: string, password: string) => login({ email, password }),
+  logout: logoutSession,
+  register: registerAccount,
+  registerFromFullName: register,
+  getProfile: getAuthProfile,
+  updateProfile: updateAuthenticatedProfile,
+  refreshTokens,
+  forgotPassword,
+  changePassword,
+  resetPassword,
+  clearTokens,
+};

@@ -3,10 +3,11 @@
  * Header with logo and notifications.
  */
 import React from "react";
-import { Tabs } from "expo-router";
-import { useTheme } from "react-native-paper";
+
 import { View, StyleSheet } from "react-native";
-import { Text } from "react-native-paper";
+
+import { Tabs } from "expo-router";
+import { useTheme , Text } from "react-native-paper";
 
 function TabIcon({ name, focused }: { name: string; focused: boolean }) {
   const theme = useTheme();

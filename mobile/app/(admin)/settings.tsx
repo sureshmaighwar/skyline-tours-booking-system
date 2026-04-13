@@ -2,14 +2,17 @@
  * Admin Settings: sub-tabs General, Booking, Payment, Email, Security.
  */
 import React, { useState, useCallback, useEffect, useRef } from "react";
+
 import { View, Text, ScrollView, Pressable, ActivityIndicator, I18nManager } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getAdminSettings, updateAdminSettings } from "@/services/admin.service";
+import { useTranslation } from "react-i18next";
+
 import { Button, Input } from "@/components/ui";
-import { colors } from "@/components/ui/theme";
-import { adminStyles } from "@/styles/adminStyles";
 import { FadeInViewDelayed } from "@/components/ui/Animated";
+import { colors } from "@/components/ui/theme";
+import { getAdminSettings, updateAdminSettings } from "@/services/admin.service";
+import { adminStyles } from "@/styles/adminStyles";
 
 type SettingsSubTab = "general" | "booking" | "payment" | "email" | "security";
 
@@ -202,7 +205,7 @@ export default function AdminSettingsScreen() {
                 label="Payment notes (methods, currency, tax)"
                 value={paymentNotes}
                 onChangeText={setPaymentNotes}
-                placeholder="e.g. Credit card, USD, 10% tax"
+                placeholder="e.g. Credit card, EGP, 14% VAT"
                 multiline
               />
             </View>

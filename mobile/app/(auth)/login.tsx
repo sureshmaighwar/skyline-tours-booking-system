@@ -2,7 +2,8 @@
  * Login page: Stayline branding, validation, auth service, toast errors, redirect.
  * Professional UI with section card and animations. Multi-language and RTL support.
  */
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, createElement } from "react";
+
 import {
   View,
   Text,
@@ -13,30 +14,52 @@ import {
   I18nManager,
   StyleSheet,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useTranslation } from "react-i18next";
+
+import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast, FadeInView } from "@/components/ui";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
-import { validateLogin } from "@/validators/auth.validator";
 import { login as apiLogin } from "@/services/auth.service";
+import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
+import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
+import { validateLogin } from "@/validators/auth.validator";
 
 const REMEMBER_EMAIL_KEY = "stayline_remember_email";
 
-const FormWrapper =
-  Platform.OS === "web"
-    ? ({ children }: { children: React.ReactNode }) => (
-        <View style={{ flex: 1 }} accessibilityRole="form">
-          {children}
-        </View>
-      )
-    : ({ children }: { children: React.ReactNode }) => <>{children}</>;
+type LoginFormShellProps = {
+  children: React.ReactNode;
+  /** Web: wraps fields in <form> so password managers / Chromium a11y are satisfied */
+  onSubmitForm?: () => void | Promise<void>;
+};
+
+function NativeLoginFormShell({ children }: LoginFormShellProps) {
+  return <>{children}</>;
+}
+
+function WebLoginFormShell({ children, onSubmitForm }: LoginFormShellProps) {
+  return createElement(
+    "form",
+    {
+      onSubmit: (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        void onSubmitForm?.();
+      },
+      style: { width: "100%", flex: 1, display: "flex", flexDirection: "column" },
+    },
+    children
+  );
+}
+
+const FormWrapper = Platform.OS === "web" ? WebLoginFormShell : NativeLoginFormShell;
 
 export default function LoginScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ returnTo?: string }>();
   const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,13 +77,11 @@ export default function LoginScreen() {
   const isRTL = I18nManager.isRTL;
 
   const user = useAuthStore((s: AuthState) => s.user);
-  const isAdminUser =
-    (user as any)?.is_staff === true ||
-    ["super_admin", "manager", "receptionist"].includes((user as any)?.role ?? "");
-
   useEffect(() => {
-    if (token) router.replace(isAdminUser ? "/(admin)" : "/(tabs)");
-  }, [token, isAdminUser, router]);
+    if (token && user) {
+      router.replace((params.returnTo as any) || (getAuthenticatedHomeRoute(user) as any));
+    }
+  }, [token, user, router, params.returnTo]);
 
   useEffect(() => {
     AsyncStorage.getItem(REMEMBER_EMAIL_KEY).then((saved) => {
@@ -96,10 +117,7 @@ export default function LoginScreen() {
       } else {
         await AsyncStorage.removeItem(REMEMBER_EMAIL_KEY);
       }
-      const isAdmin =
-        (user as any)?.is_staff === true ||
-        ["super_admin", "manager", "receptionist"].includes((user as any)?.role ?? "");
-      router.replace(isAdmin ? "/(admin)" : "/(tabs)");
+      router.replace((params.returnTo as any) || (getAuthenticatedHomeRoute(user) as any));
     } catch (err: any) {
       const messageKey = err?.message || "errors.server_error";
       const message = messageKey.startsWith("errors.") ? t(messageKey) : messageKey;
@@ -135,7 +153,7 @@ export default function LoginScreen() {
           <Text style={styles.heroSubtitle}>{t("auth.sign_in_subtitle")}</Text>
         </View>
 
-        <FormWrapper onSubmit={handleLogin}>
+        <FormWrapper onSubmitForm={handleLogin}>
           <FadeInView style={styles.formCard} reduceMotion={Platform.OS === "web"}>
             <Input
               label={t("auth.email")}
@@ -205,16 +223,16 @@ export default function LoginScreen() {
               <View style={styles.divider} />
             </View>
 
-            <View style={[styles.socialRow, isRTL && styles.socialRowRTL]}>
-              <Pressable style={styles.socialBtn} accessibilityRole="button" accessibilityLabel="Google">
-                <MaterialCommunityIcons name="google" size={22} color="#4285F4" />
-                <Text style={styles.socialBtnText}>Google</Text>
-              </Pressable>
-              <Pressable style={styles.socialBtn} accessibilityRole="button" accessibilityLabel="Facebook">
-                <MaterialCommunityIcons name="facebook" size={22} color="#1877F2" />
-                <Text style={styles.socialBtnText}>Facebook</Text>
-              </Pressable>
-            </View>
+            <OAuthButtons
+              disabled={loading}
+              onSuccess={({ user, access }) => {
+                loginStore(user, access);
+                router.replace((params.returnTo as any) || (getAuthenticatedHomeRoute(user) as any));
+              }}
+              onError={(message) => {
+                setToast({ message, variant: "error" });
+              }}
+            />
 
             <View style={[styles.footerRow, isRTL && styles.footerRowRTL]}>
               <Text style={styles.footerLabel}>{t("auth.no_account")} </Text>
@@ -296,20 +314,6 @@ const styles = StyleSheet.create({
   dividerRowRTL: { flexDirection: "row-reverse" },
   divider: { flex: 1, height: 1, backgroundColor: "#e2e8f0" },
   dividerText: { fontSize: 13, color: "#94a3b8", paddingHorizontal: 16 },
-  socialRow: { flexDirection: "row", gap: 12 },
-  socialRowRTL: { flexDirection: "row-reverse" },
-  socialBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    backgroundColor: "#fff",
-  },
-  socialBtnText: { fontSize: 15, fontWeight: "600", color: "#475569", marginLeft: 8 },
   footerRow: { flexDirection: "row", justifyContent: "center", marginTop: 28 },
   footerRowRTL: { flexDirection: "row-reverse" },
   footerLabel: { fontSize: 15, color: "#64748b" },

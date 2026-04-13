@@ -3,11 +3,14 @@
  * Shows loading spinner while checking auth; redirects to login if not authenticated.
  */
 import React, { useEffect, useState } from "react";
-import { useRouter } from "expo-router";
-import { useAuthStore } from "@/store/authStore";
-import type { AuthState } from "@/shared";
+
 import { View, StyleSheet, ActivityIndicator } from "react-native";
+
+import { useRouter } from "expo-router";
 import { Text } from "react-native-paper";
+
+import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
 
 interface AuthGuardProps {
   children: React.ReactNode;

@@ -20,6 +20,7 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    "**/*.d.ts",
     "global.d.ts",
     "nativewind-env.d.ts"
   ],

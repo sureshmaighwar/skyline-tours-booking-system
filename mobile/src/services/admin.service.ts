@@ -1,10 +1,16 @@
 /**
- * Admin dashboard API - stats, bookings, rooms, customers, reports, settings.
- * All under /api/admin/. Responses are { success, data }; we unwrap to data.
+ * Admin dashboard API — stats, reservations, rooms, customers, user types, reports, settings.
+ * All under /api/admin/. Responses are { success, data }; unwrap to `data`.
  */
+import { Platform, Share } from "react-native";
+
 import { api } from "./api";
 
 const ADMIN = "/admin";
+const ADMIN_RESERVATIONS = `${ADMIN}/reservations`;
+
+/** System-health endpoints can block on Redis/cache; avoid false timeouts in the admin UI. */
+const SYSTEM_HEALTH_TIMEOUT_MS = 45000;
 
 function unwrap<T>(res: { data?: { success?: boolean; data?: T } }): T | undefined {
   const body = res.data as any;
@@ -15,12 +21,15 @@ function unwrap<T>(res: { data?: { success?: boolean; data?: T } }): T | undefin
 
 export interface DashboardStats {
   total_rooms: number;
-  todays_bookings: number;
+  /** Legacy API field; prefer `todays_reservations`. */
+  todays_bookings?: number;
+  todays_reservations?: number;
   occupancy_rate: number;
-  revenue: string;
+  revenue: string | number;
+  cache_status?: string;
 }
 
-export interface BookingTrendPoint {
+export interface ReservationTrendPoint {
   date: string;
   count: number;
 }
@@ -46,24 +55,35 @@ export interface OccupancyByRoomType {
 export interface TodayStats {
   check_ins: number;
   check_outs: number;
-  new_bookings: number;
+  new_bookings?: number;
+  new_reservations?: number;
+}
+
+function normalizeDashboardStats(raw: DashboardStats | undefined): DashboardStats {
+  const r = raw ?? {
+    total_rooms: 0,
+    occupancy_rate: 0,
+    revenue: 0,
+  };
+  const tr = r.todays_reservations ?? r.todays_bookings ?? 0;
+  const rev = r.revenue;
+  return {
+    ...r,
+    todays_reservations: tr,
+    todays_bookings: r.todays_bookings ?? tr,
+    revenue: typeof rev === "number" ? rev : String(rev ?? "0"),
+  };
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   const res = await api.get(`${ADMIN}/stats/`);
   const data = unwrap<DashboardStats>(res);
-  if (data) return data;
-  return {
-    total_rooms: 0,
-    todays_bookings: 0,
-    occupancy_rate: 0,
-    revenue: "0",
-  };
+  return normalizeDashboardStats(data);
 }
 
-export async function getBookingsTrend(): Promise<{ trend: BookingTrendPoint[] }> {
-  const res = await api.get(`${ADMIN}/stats/bookings-trend/`);
-  const data = unwrap<{ trend: BookingTrendPoint[] }>(res);
+export async function getReservationsTrend(): Promise<{ trend: ReservationTrendPoint[] }> {
+  const res = await api.get(`${ADMIN}/stats/reservations-trend/`);
+  const data = unwrap<{ trend: ReservationTrendPoint[] }>(res);
   return data ?? { trend: [] };
 }
 
@@ -85,19 +105,75 @@ export async function getOccupancyRate(): Promise<{
 export async function getTodayStats(): Promise<TodayStats> {
   const res = await api.get(`${ADMIN}/stats/today/`);
   const data = unwrap<TodayStats>(res);
-  return data ?? { check_ins: 0, check_outs: 0, new_bookings: 0 };
+  const d = data ?? { check_ins: 0, check_outs: 0 };
+  const nr = d.new_reservations ?? d.new_bookings ?? 0;
+  return { ...d, new_reservations: nr, new_bookings: d.new_bookings ?? nr };
 }
 
-// --------------- Admin Bookings ---------------
+// --------------- Admin reservations (public.reservation) ---------------
 
-export interface AdminBookingsParams {
+export interface AdminReservationRoom {
+  id?: number;
+  room_number?: string;
+  room_name?: string;
+  room_type?: unknown;
+  price_per_night?: string | number;
+}
+
+export interface AdminReservationUser {
+  id: number;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+}
+
+/** Mirrors `AdminReservationReadSerializer` (backend). */
+export interface AdminReservation {
+  id: number;
+  user_id: number | null;
+  room_id: number;
+  platform_id: number | null;
+  check_in: string;
+  check_out: string;
+  total_payment: string | number;
+  actually_paid: string | number;
+  confirmed: boolean;
+  confirmation_date: string | null;
+  confirmed_by: string | null;
+  canceled: boolean;
+  cancelation_date: string | null;
+  canceled_by: string | null;
+  cancelation_reason: string | null;
+  cancelation_policy_rate: string | number;
+  hold: boolean;
+  holding_date: string | null;
+  held_by: string | null;
+  room?: AdminReservationRoom | null;
+  booking_reference?: string;
+  reservation_reference?: string;
+  check_in_date?: string;
+  check_out_date?: string;
+  total_price?: string | number;
+  booking_status?: string;
+  reservation_status?: string;
+  payment_status?: string;
+  user?: AdminReservationUser | null;
+}
+
+export interface AdminReservationsParams {
   page?: number;
   page_size?: number;
+  /** confirmed | canceled | cancelled | hold | pending | completed */
+  reservation_status?: string;
+  /** Legacy alias; sent as `reservation_status` when `reservation_status` omitted. */
   booking_status?: string;
   payment_status?: string;
-  room_id?: string;
+  room_id?: string | number;
   check_in_from?: string;
   check_in_to?: string;
+  check_out_from?: string;
+  check_out_to?: string;
   search?: string;
   ordering?: string;
 }
@@ -109,9 +185,26 @@ export interface PaginatedData<T> {
   previous: string | null;
 }
 
-export async function getAdminBookings(params: AdminBookingsParams = {}): Promise<PaginatedData<any>> {
-  const res = await api.get(`${ADMIN}/bookings/`, { params: params as Record<string, string | number | undefined> });
-  const data = unwrap<PaginatedData<any>>(res);
+function reservationListParams(params: AdminReservationsParams): Record<string, string | number | undefined> {
+  const q: Record<string, string | number | undefined> = {};
+  if (params.page != null) q.page = params.page;
+  if (params.page_size != null) q.page_size = params.page_size;
+  const st = params.reservation_status ?? params.booking_status;
+  if (st) q.reservation_status = st;
+  if (params.payment_status) q.payment_status = params.payment_status;
+  if (params.room_id != null) q.room_id = params.room_id;
+  if (params.check_in_from) q.check_in_from = params.check_in_from;
+  if (params.check_in_to) q.check_in_to = params.check_in_to;
+  if (params.check_out_from) q.check_out_from = params.check_out_from;
+  if (params.check_out_to) q.check_out_to = params.check_out_to;
+  if (params.search) q.search = params.search;
+  if (params.ordering) q.ordering = params.ordering;
+  return q;
+}
+
+async function fetchReservationPage(url: string, params: AdminReservationsParams): Promise<PaginatedData<AdminReservation>> {
+  const res = await api.get(url, { params: reservationListParams(params) as Record<string, string | number | undefined> });
+  const data = unwrap<PaginatedData<AdminReservation>>(res);
   if (data?.results) return data;
   const raw = (res.data as any)?.data ?? res.data;
   return {
@@ -122,29 +215,84 @@ export async function getAdminBookings(params: AdminBookingsParams = {}): Promis
   };
 }
 
-export async function getAdminBookingById(id: string): Promise<any> {
-  const res = await api.get(`${ADMIN}/bookings/${id}/`);
-  const data = unwrap<any>(res);
+export async function getAdminReservations(params: AdminReservationsParams = {}): Promise<PaginatedData<AdminReservation>> {
+  return fetchReservationPage(`${ADMIN_RESERVATIONS}/`, params);
+}
+
+export async function getAdminReservationById(id: string): Promise<AdminReservation> {
+  const res = await api.get(`${ADMIN_RESERVATIONS}/${id}/`);
+  const data = unwrap<AdminReservation>(res);
   if (data) return data;
   return (res.data as any)?.data ?? res.data;
 }
 
-export async function updateAdminBookingStatus(id: string, booking_status: string): Promise<any> {
-  const res = await api.put(`${ADMIN}/bookings/${id}/status/`, { booking_status });
-  return unwrap<any>(res) ?? (res.data as any)?.data ?? res.data;
+export async function updateAdminReservationStatus(
+  id: string,
+  reservation_status: "confirmed" | "cancelled" | "completed"
+): Promise<AdminReservation> {
+  const body = { reservation_status };
+  const res = await api.put(`${ADMIN_RESERVATIONS}/${id}/status/`, body);
+  return unwrap<AdminReservation>(res) ?? (res.data as any)?.data ?? res.data;
 }
 
-export async function refundAdminBooking(id: string): Promise<any> {
-  const res = await api.post(`${ADMIN}/bookings/${id}/refund/`);
-  return unwrap<any>(res) ?? res.data;
+export async function cancelAdminReservation(id: string): Promise<AdminReservation> {
+  return updateAdminReservationStatus(id, "cancelled");
 }
 
-export async function exportAdminBookings(format: "csv" | "excel" = "csv", params?: Record<string, string>): Promise<Blob | string> {
-  const res = await api.get(`${ADMIN}/bookings/export/`, {
+export async function releaseAdminReservationHold(id: string): Promise<AdminReservation> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/${id}/release-hold/`, {});
+  return unwrap<AdminReservation>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function confirmAdminReservation(id: string): Promise<AdminReservation> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/${id}/confirm/`, {});
+  return unwrap<AdminReservation>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function refundAdminReservation(id: string): Promise<{ reservation?: AdminReservation; refund?: unknown }> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/${id}/refund/`);
+  const raw =
+    unwrap<{ reservation?: AdminReservation; booking?: AdminReservation; refund?: unknown }>(res) ??
+    (res.data as any)?.data ??
+    res.data;
+  return { reservation: raw?.reservation ?? raw?.booking, refund: raw?.refund };
+}
+
+export async function exportAdminReservations(
+  format: "csv" | "excel" = "csv",
+  params?: Record<string, string>
+): Promise<Blob | ArrayBuffer | string> {
+  const res = await api.get(`${ADMIN_RESERVATIONS}/export/`, {
     params: { format, ...params },
-    responseType: "blob",
+    responseType: Platform.OS === "web" ? "blob" : "arraybuffer",
   });
   return res.data;
+}
+
+/** Trigger browser download (web) or share text snippet (native) for CSV/Excel exports. */
+export async function downloadAdminExport(
+  data: Blob | ArrayBuffer | string,
+  filename: string,
+  mime: string
+): Promise<void> {
+  if (Platform.OS === "web" && typeof document !== "undefined") {
+    const blob =
+      data instanceof Blob
+        ? data
+        : new Blob([data instanceof ArrayBuffer ? data : String(data)], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+  let text: string;
+  if (typeof data === "string") text = data;
+  else if (data instanceof ArrayBuffer) text = new TextDecoder().decode(data);
+  else text = await (data as Blob).text();
+  await Share.share({ message: text.slice(0, 48000), title: filename });
 }
 
 // --------------- Admin Rooms ---------------
@@ -273,6 +421,7 @@ export interface AdminCustomersParams {
   page?: number;
   page_size?: number;
   role?: string;
+  user_type_id?: number;
   is_verified?: boolean;
   search?: string;
   ordering?: string;
@@ -347,6 +496,7 @@ export interface AdminEmployeesParams {
   page_size?: number;
   search?: string;
   role?: string;
+  user_type_id?: number;
 }
 
 export async function getAdminEmployees(params: AdminEmployeesParams = {}): Promise<PaginatedData<any>> {
@@ -401,14 +551,34 @@ export async function getOccupancyReport(params?: { start_date?: string; end_dat
   return unwrap<any>(res) ?? res.data;
 }
 
-export async function getCustomersReport(): Promise<any> {
-  const res = await api.get(`${ADMIN}/reports/customers/`);
+export async function getCustomersReport(params?: { start_date?: string; end_date?: string }): Promise<any> {
+  const res = await api.get(`${ADMIN}/reports/customers/`, { params });
   return unwrap<any>(res) ?? res.data;
+}
+
+/** Client-built CSV when server has no dedicated customer export endpoint. */
+export function buildCustomersReportCsv(data: {
+  new_customers_count?: number;
+  returning_customers_count?: number;
+  top_customers?: { user_id?: string; email?: string; booking_count?: number; total_spent?: string }[];
+}): string {
+  const lines = [
+    "metric,value",
+    `new_customers,${data.new_customers_count ?? 0}`,
+    `returning_customers,${data.returning_customers_count ?? 0}`,
+    "",
+    "user_id,email,reservation_count,total_spent",
+  ];
+  for (const row of data.top_customers ?? []) {
+    const email = (row.email ?? "").replace(/,/g, " ");
+    lines.push(`${row.user_id ?? ""},${email},${row.booking_count ?? 0},${row.total_spent ?? ""}`);
+  }
+  return lines.join("\n");
 }
 
 export async function exportReport(payload: {
   format: "csv" | "excel" | "pdf";
-  report_type: string;
+  report_type: "revenue" | "occupancy" | "customers" | "bookings" | "reservations" | "transactions" | string;
   start_date?: string;
   end_date?: string;
   columns?: string[];
@@ -422,16 +592,83 @@ export async function exportReport(payload: {
   if (payload.columns?.length) {
     body.columns = payload.columns;
   }
-  const res = await api.post(`${ADMIN}/reports/export/`, body, { responseType: "blob" });
+  const res = await api.post(`${ADMIN}/reports/export/`, body, {
+    responseType: Platform.OS === "web" ? "blob" : "arraybuffer",
+  });
   return res.data;
+}
+
+// --------------- Admin user types (public.user_type) ---------------
+
+export interface AdminUserType {
+  id: number;
+  type: string;
+  is_system?: boolean;
+  permissions?: string[];
+  user_count?: number;
+}
+
+export async function getAdminUserTypes(params?: { page?: number; page_size?: number }): Promise<PaginatedData<AdminUserType>> {
+  const res = await api.get(`${ADMIN}/user-types/`, { params: params as Record<string, number | undefined> });
+  const data = unwrap<PaginatedData<AdminUserType>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? (Array.isArray(raw) ? raw : []),
+    count: raw?.count ?? (Array.isArray(raw) ? raw.length : 0),
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function getAdminUserTypeById(id: string | number): Promise<AdminUserType> {
+  const res = await api.get(`${ADMIN}/user-types/${id}/`);
+  const data = unwrap<AdminUserType>(res);
+  if (data) return data;
+  return (res.data as any)?.data ?? res.data;
+}
+
+export async function createAdminUserType(payload: { type: string }): Promise<AdminUserType> {
+  const res = await api.post(`${ADMIN}/user-types/`, payload);
+  return unwrap<AdminUserType>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function updateAdminUserType(id: string | number, payload: { type?: string }): Promise<AdminUserType> {
+  const res = await api.patch(`${ADMIN}/user-types/${id}/`, payload);
+  return unwrap<AdminUserType>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function deleteAdminUserType(id: string | number): Promise<void> {
+  await api.delete(`${ADMIN}/user-types/${id}/`);
 }
 
 // --------------- System Health (Monitoring) ---------------
 
 export interface SystemHealthStatus {
+  status?: string;
   database: { online: boolean; latency_ms: number | null; last_backup: string | null; storage_used_mb: number | null };
-  api: { online: boolean; response_time_avg_ms: number; requests_per_minute: number | null; error_rate_percent: number };
-  redis: { online: boolean; memory_used_mb: number | null; connected_clients: number | null };
+  api: {
+    online: boolean;
+    response_time_avg_ms: number;
+    requests_per_minute: number | null;
+    error_rate_percent: number;
+    /** Server: not real APM; use client monitoring rows for admin route health. */
+    placeholder_metrics?: boolean;
+  };
+  redis: {
+    online: boolean;
+    memory_used_mb: number | null;
+    connected_clients: number | null;
+    /** django-redis vs LocMem when USE_LOCAL_CACHE=1 */
+    backend?: string | null;
+  };
+  celery?: {
+    broker_reachable?: boolean;
+    workers_online?: number;
+    workers_responded_to_inspect?: boolean;
+    online?: boolean;
+    inspect_available?: boolean;
+  };
   door_locks: { total: number; online: number; offline: number; battery_alerts: number };
   email_service: { configured: boolean; last_sent_at: string | null; failed_24h: number };
   payment_gateway: { configured: boolean; last_transaction_at: string | null; failed_24h: number };
@@ -439,7 +676,7 @@ export interface SystemHealthStatus {
 }
 
 export async function getSystemHealth(): Promise<SystemHealthStatus> {
-  const res = await api.get(`${ADMIN}/system-health/`);
+  const res = await api.get(`${ADMIN}/system-health/`, { timeout: SYSTEM_HEALTH_TIMEOUT_MS });
   const data = unwrap<SystemHealthStatus>(res);
   if (data) return data;
   return (res.data as any)?.data ?? res.data;
@@ -463,7 +700,10 @@ export async function getSystemHealthLogs(params?: {
   page?: number;
   page_size?: number;
 }): Promise<{ results: SystemHealthLog[]; count: number; page: number; page_size: number; next: boolean; previous: boolean }> {
-  const res = await api.get(`${ADMIN}/system-health/logs/`, { params: params as Record<string, string | number | undefined> });
+  const res = await api.get(`${ADMIN}/system-health/logs/`, {
+    params: params as Record<string, string | number | undefined>,
+    timeout: SYSTEM_HEALTH_TIMEOUT_MS,
+  });
   const data = unwrap<any>(res);
   if (data?.results) return data;
   const raw = (res.data as any)?.data ?? res.data;
@@ -484,7 +724,7 @@ export async function getSystemHealthMetrics(): Promise<{
   database_avg_query_ms: number;
   cache_hit_rate_percent: number;
 }> {
-  const res = await api.get(`${ADMIN}/system-health/metrics/`);
+  const res = await api.get(`${ADMIN}/system-health/metrics/`, { timeout: SYSTEM_HEALTH_TIMEOUT_MS });
   const data = unwrap<any>(res);
   return data ?? (res.data as any)?.data ?? res.data;
 }
@@ -500,7 +740,7 @@ export interface SystemHealthAlert {
 }
 
 export async function getSystemHealthAlerts(): Promise<{ results: SystemHealthAlert[]; count: number }> {
-  const res = await api.get(`${ADMIN}/system-health/alerts/`);
+  const res = await api.get(`${ADMIN}/system-health/alerts/`, { timeout: SYSTEM_HEALTH_TIMEOUT_MS });
   const data = unwrap<any>(res);
   if (data?.results) return data;
   const raw = (res.data as any)?.data ?? res.data;

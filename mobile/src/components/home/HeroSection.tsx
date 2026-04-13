@@ -3,24 +3,28 @@
  * Professional luxury hotel style. Responsive typography (48px desktop / 32px mobile).
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
   ImageBackground,
+  Image,
   I18nManager,
   Pressable,
   useWindowDimensions,
   StyleSheet,
   Platform,
 } from "react-native";
+
+import { addDays } from "date-fns";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { addDays } from "date-fns";
+
 import { Button, DatePicker, FadeInViewDelayed, SlideUpViewDelayed } from "@/components/ui";
 
 const HERO_IMAGE =
   "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=2070&auto=format&fit=crop";
+const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export function HeroSection() {
   const router = useRouter();
@@ -33,8 +37,11 @@ export function HeroSection() {
   const isRTL = I18nManager.isRTL;
 
   const isDesktop = width >= 768;
+  const isNarrow = width < 380;
   const headlineSize = isDesktop ? 36 : 28;
   const subheadlineSize = isDesktop ? 18 : 16;
+  const contentPadding = isNarrow ? 16 : 24;
+  const searchCardPadding = isNarrow ? 16 : 24;
 
   const handleCheckInChange = useCallback((date: Date) => {
     setCheckIn(date);
@@ -57,13 +64,12 @@ export function HeroSection() {
       />
       {/* Gradient: dark top to transparent bottom */}
       <View style={styles.gradient} />
-      <View style={[styles.content, isRTL && styles.contentRTL]}>
+      <View style={[styles.content, isRTL && styles.contentRTL, { paddingHorizontal: contentPadding }]}>
         {/* Logo */}
         <View style={[styles.logoRow, isRTL && styles.logoRowRTL]}>
-          <MaterialCommunityIcons name="window-closed-variant" size={44} color="#fff" />
-          <Text style={styles.logoText}>
-            Stay<Text style={styles.logoAccent}>l</Text>ine
-          </Text>
+          <View style={styles.logoCard}>
+            <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+          </View>
         </View>
         {/* Headline */}
         <FadeInViewDelayed delayMs={200}>
@@ -78,7 +84,7 @@ export function HeroSection() {
           </Text>
         </FadeInViewDelayed>
         {/* Search widget - floating card */}
-        <SlideUpViewDelayed delayMs={600} style={styles.searchCard}>
+        <SlideUpViewDelayed delayMs={600} style={[styles.searchCard, { padding: searchCardPadding, alignSelf: "center", width: "100%", maxWidth: "100%" }]}>
           <DatePicker
             label={t("booking.check_in")}
             value={checkIn}
@@ -91,7 +97,7 @@ export function HeroSection() {
             onChange={setCheckOut}
             minimumDate={addDays(checkIn, 1)}
           />
-          <View style={[styles.guestsRow, isRTL && styles.guestsRowRTL]}>
+          <View style={[styles.guestsRow, isRTL && styles.guestsRowRTL, isNarrow && styles.guestsRowStack]}>
             <View style={styles.guestsBlock}>
               <Text style={styles.guestsLabel}>{t("booking.adults")}</Text>
               <View style={[styles.stepper, isRTL && styles.stepperRTL]}>
@@ -155,9 +161,9 @@ const styles = StyleSheet.create({
   },
   content: {
     position: "relative",
-    paddingHorizontal: 24,
     paddingTop: 48,
     paddingBottom: 32,
+    maxWidth: "100%",
   },
   contentRTL: {
     flexDirection: "column",
@@ -172,18 +178,20 @@ const styles = StyleSheet.create({
   logoRowRTL: {
     flexDirection: "row-reverse",
   },
-  logoText: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#fff",
-    marginLeft: 8,
-    marginRight: 8,
+  logoCard: {
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(30,64,175,0.18)",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     ...(Platform.OS === "web"
-      ? { textShadow: "0 1px 2px rgba(0,0,0,0.3)" }
-      : { textShadowColor: "rgba(0,0,0,0.3)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }),
+      ? { boxShadow: "0 10px 28px rgba(0,0,0,0.20)" }
+      : { elevation: 9, shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.2, shadowRadius: 16 }),
   },
-  logoAccent: {
-    color: "#ec4899",
+  logoImage: {
+    width: 360,
+    height: 128,
   },
   headline: {
     fontWeight: "700",
@@ -202,7 +210,6 @@ const styles = StyleSheet.create({
   searchCard: {
     backgroundColor: "rgba(255,255,255,0.95)",
     borderRadius: 16,
-    padding: 24,
     ...(Platform.OS === "web"
       ? { boxShadow: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)" }
       : { shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.1, shadowRadius: 15, elevation: 10 }),
@@ -214,6 +221,9 @@ const styles = StyleSheet.create({
   },
   guestsRowRTL: {
     flexDirection: "row-reverse",
+  },
+  guestsRowStack: {
+    flexDirection: "column",
   },
   guestsBlock: {
     flex: 1,

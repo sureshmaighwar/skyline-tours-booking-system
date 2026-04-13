@@ -39,6 +39,26 @@ def send_booking_confirmation(self, booking_id):
 
 
 @shared_task(bind=True, max_retries=3)
+def send_guest_booking_confirmation(self, booking_id):
+    """Trigger: guest booking created (walk-in / no login)."""
+    import logging
+
+    from apps.bookings.models import Booking
+    from apps.emails.services import send_guest_booking_confirmation_email as do_send
+
+    log = logging.getLogger(__name__)
+    try:
+        booking = Booking.objects.select_related("room", "room__room_type", "user").get(pk=booking_id)
+    except Booking.DoesNotExist:
+        log.error("send_guest_booking_confirmation: booking %s not found", booking_id)
+        return
+    if do_send(booking):
+        log.info("Sent guest booking confirmation for reservation %s", booking_id)
+        return True
+    raise self.retry(countdown=60)
+
+
+@shared_task(bind=True, max_retries=3)
 def send_payment_receipt(self, booking_id, payment_id=None):
     """Trigger: payment successful."""
     from apps.bookings.models import Booking

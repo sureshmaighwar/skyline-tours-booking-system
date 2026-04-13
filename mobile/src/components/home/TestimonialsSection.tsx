@@ -2,6 +2,7 @@
  * Testimonials: "What Our Guests Say", carousel with 80px guest photo, stars, italic review, arrows + dots.
  */
 import React, { useEffect, useRef, useState } from "react";
+
 import {
   View,
   Text,
@@ -12,8 +13,9 @@ import {
   StyleSheet,
   Platform,
 } from "react-native";
-import { useTranslation } from "react-i18next";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 
 const INTERVAL_MS = 5000;
 
@@ -30,7 +32,8 @@ export function TestimonialsSection() {
   const [index, setIndex] = useState(0);
   const isRTL = I18nManager.isRTL;
 
-  const cardWidth = width - 48;
+  const padding = width < 400 ? 16 : 24;
+  const cardWidth = Math.max(280, width - padding * 2);
   const gap = 16;
 
   useEffect(() => {
@@ -72,7 +75,7 @@ export function TestimonialsSection() {
   };
 
   return (
-    <View style={[styles.section, isRTL && styles.sectionRTL]}>
+    <View style={[styles.section, isRTL && styles.sectionRTL, { paddingHorizontal: padding }]}>
       <Text style={styles.title}>{t("home.testimonials.title")}</Text>
       <View style={styles.carouselWrap}>
         <Pressable
@@ -147,7 +150,7 @@ export function TestimonialsSection() {
 const styles = StyleSheet.create({
   section: {
     paddingVertical: 48,
-    paddingHorizontal: 24,
+    maxWidth: "100%",
   },
   sectionRTL: {
     writingDirection: "rtl",
@@ -225,6 +228,24 @@ const styles = StyleSheet.create({
   },
   starsRTL: {
     flexDirection: "row-reverse",
+  },
+  dots: {
+    flexDirection: "row",
+    justifyContent: "center",
+    marginTop: 16,
+  },
+  dotsRTL: {
+    flexDirection: "row-reverse",
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#cbd5e1",
+    marginHorizontal: 4,
+  },
+  dotActive: {
+    backgroundColor: "#1e40af",
   },
   review: {
     fontSize: 15,

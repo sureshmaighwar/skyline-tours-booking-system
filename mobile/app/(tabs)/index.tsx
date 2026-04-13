@@ -1,8 +1,9 @@
 import React, { useCallback } from "react";
+
 import { View, ScrollView, RefreshControl, Platform, StyleSheet } from "react-native";
+
 import { useQuery } from "@tanstack/react-query";
-import { Header } from "@/components/layout/Header";
-import { Footer } from "@/components/layout/Footer";
+
 import {
   HeroSection,
   FeaturedRoomsSection,
@@ -11,6 +12,8 @@ import {
   TestimonialsSection,
   CTASection,
 } from "@/components/home";
+import { Footer } from "@/components/layout/Footer";
+import { Header } from "@/components/layout/Header";
 import { getFeaturedRooms } from "@/services/rooms.service";
 
 export default function ExploreScreen() {
@@ -29,6 +32,7 @@ export default function ExploreScreen() {
       <Header />
       <ScrollView
         style={Platform.OS === "web" ? styles.scrollWeb : undefined}
+        contentContainerStyle={styles.scrollContent}
         className="flex-1"
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -56,7 +60,18 @@ export default function ExploreScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
-  pageWeb: { backgroundColor: "#f9fafb" },
-  scrollWeb: { flex: 1 },
+  page: {
+    flex: 1,
+    width: "100%",
+    maxWidth: "100%",
+  },
+  pageWeb: {
+    backgroundColor: "#f9fafb",
+    overflow: "hidden",
+  },
+  scrollWeb: { flex: 1, maxWidth: "100%" },
+  scrollContent: {
+    flexGrow: 1,
+    maxWidth: "100%",
+  },
 });

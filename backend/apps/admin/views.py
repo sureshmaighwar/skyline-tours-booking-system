@@ -4,13 +4,15 @@ All under /api/admin/. Permissions: IsAdminDashboardUser; role change & settings
 """
 import csv
 import io
+import logging
 import uuid
 from datetime import timedelta
 from decimal import Decimal
 from django.utils import timezone
 from django.conf import settings
 from django.http import HttpResponse
-from django.db.models import Sum, Count, Q
+from django.db import utils as db_utils
+from django.db.models import Sum, Count, Q, F
 from django.core.files.storage import default_storage
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -21,11 +23,17 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from django_filters.rest_framework import DjangoFilterBackend
 
 from apps.core.validators import validate_file_upload
+from apps.core.throttling import SystemHealthUserThrottle
 
 from apps.rooms.models import Room, RoomType, RoomStatus
-from apps.bookings.models import Booking, BookingStatus, PaymentStatus
-from apps.accounts.models import User
-from apps.accounts.models import UserRole
+from apps.bookings.models import Booking
+from apps.accounts.models import (
+    DISPLAY_TO_ROLE_SLUG,
+    ROLE_SLUG_TO_DISPLAY,
+    User,
+    UserRole,
+    UserType,
+)
 from apps.maintenance.models import MaintenanceSchedule, MaintenanceType, MaintenanceStatus
 from apps.payments.models import Payment
 from apps.payments.payment_service import process_refund
@@ -47,15 +55,21 @@ from .serializers import (
     EmployeeCreateUpdateSerializer,
     SettingsSerializer,
     ReportExportSerializer,
+    AdminReservationReadSerializer,
+    UserTypeAdminSerializer,
 )
 from . import services
+from . import system_health as sys_health
+from .models import SystemAlert
 from .filters import AdminBookingFilter, AdminRoomFilter, AdminCustomerFilter, AdminEmployeeFilter
-from apps.bookings.serializers import BookingDetailSerializer, CancellationSerializer
+from apps.bookings.serializers import CancellationSerializer
 from apps.rooms.serializers import RoomListSerializer, RoomDetailSerializer, RoomCreateUpdateSerializer, RoomTypeSerializer
 
 # Cache keys for settings (no model)
 ADMIN_SETTINGS_CACHE_PREFIX = "admin_settings:"
 ADMIN_SETTINGS_TTL = 86400 * 7  # 7 days
+
+logger = logging.getLogger(__name__)
 
 
 def _api_response(success=True, data=None, message=None, status_code=200):
@@ -103,27 +117,48 @@ class AdminDashboardViewSet(viewsets.ViewSet):
         data = services.get_today_stats(use_cache=True)
         return _api_response(success=True, data=data)
 
+    @action(detail=False, methods=["get"], url_path="reservations-trend")
+    def reservations_trend(self, request):
+        """Alias for bookings-trend (same data; reservation terminology)."""
+        data = services.get_bookings_trend(use_cache=True)
+        return _api_response(success=True, data=data)
 
-# --------------- Booking Management ---------------
+
+# --------------- Reservation / legacy Booking Management ---------------
 
 
 class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET /bookings/, GET /bookings/{id}/, PUT /bookings/{id}/status/, POST /bookings/{id}/refund/, GET /bookings/export/."""
+    """GET /bookings/ or /reservations/, status, refund, export, release-hold, staff confirm."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
     pagination_class = AdminPagination
-    lookup_field = "uuid"
+    lookup_field = "pk"
     lookup_url_kwarg = "id"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminBookingFilter
-    search_fields = ["booking_reference", "guest_name", "guest_email", "user__email"]
-    ordering_fields = ["created_at", "check_in_date", "total_price"]
-    ordering = ["-created_at"]
+    search_fields = ["user__email", "room__room_number", "room__room_name"]
+    ordering_fields = [
+        "id",
+        "check_in",
+        "check_out",
+        "total_payment",
+        "creation_date",
+        "created_at",
+        "updated_at",
+        "actually_paid",
+    ]
+    ordering = ["-check_in"]
 
     def get_queryset(self):
-        return Booking.objects.select_related("room", "room__room_type", "user").order_by("-created_at")
+        return Booking.objects.select_related(
+            "room",
+            "room__room_type",
+            "room__room_status",
+            "user",
+            "cancelation_reason",
+        ).order_by("-check_in")
 
     def get_serializer_class(self):
-        return BookingDetailSerializer
+        return AdminReservationReadSerializer
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -137,26 +172,73 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        return _api_response(success=True, data=BookingDetailSerializer(instance).data)
+        return _api_response(success=True, data=AdminReservationReadSerializer(instance).data)
 
     @action(detail=True, methods=["put"], url_path="status")
     def update_status(self, request, id=None):
         booking = self.get_object()
         ser = BookingStatusUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        booking.booking_status = ser.validated_data["booking_status"]
-        booking.save(update_fields=["booking_status", "updated_at"])
+        st = ser.validated_data["_resolved_status"]
+        if st == "cancelled":
+            booking.canceled = True
+            booking.cancelation_date = timezone.now()
+            booking.save(update_fields=["canceled", "cancelation_date"])
+        elif st == "confirmed":
+            booking.confirmed = True
+            booking.confirmation_date = timezone.now()
+            booking.save(update_fields=["confirmed", "confirmation_date"])
+        elif st == "completed":
+            booking.confirmed = True
+            booking.save(update_fields=["confirmed"])
+        booking.refresh_from_db()
         return _api_response(
             success=True,
-            data=BookingDetailSerializer(booking).data,
+            data=AdminReservationReadSerializer(booking).data,
             message="Status updated.",
+        )
+
+    @action(detail=True, methods=["post"], url_path="release-hold")
+    def release_hold(self, request, id=None):
+        booking = self.get_object()
+        booking.hold = False
+        booking.holding_date = None
+        booking.held_by = ""
+        booking.save(update_fields=["hold", "holding_date", "held_by"])
+        booking.refresh_from_db()
+        return _api_response(
+            success=True,
+            data=AdminReservationReadSerializer(booking).data,
+            message="Hold released.",
+        )
+
+    @action(detail=True, methods=["post"], url_path="confirm")
+    def staff_confirm(self, request, id=None):
+        """Mark reservation confirmed (admin); does not verify payment gateway."""
+        booking = self.get_object()
+        if booking.canceled:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Reservation is canceled.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        booking.confirmed = True
+        if not booking.confirmation_date:
+            booking.confirmation_date = timezone.now()
+        booking.save(update_fields=["confirmed", "confirmation_date"])
+        booking.refresh_from_db()
+        return _api_response(
+            success=True,
+            data=AdminReservationReadSerializer(booking).data,
+            message="Reservation confirmed.",
         )
 
     @action(detail=True, methods=["post"], url_path="refund")
     def refund(self, request, id=None):
         booking = self.get_object()
-        if booking.booking_status == BookingStatus.CANCELLED:
-            return _api_response(success=False, data=None, message="Booking is already cancelled.", status_code=status.HTTP_400_BAD_REQUEST)
+        if booking.canceled:
+            return _api_response(success=False, data=None, message="Reservation is already canceled.", status_code=status.HTTP_400_BAD_REQUEST)
         refund_info = CancellationSerializer.get_refund_for_booking(booking)
         payment = Payment.objects.filter(booking=booking, status="success").order_by("-created_at").first()
         if not payment:
@@ -164,12 +246,13 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
         ok, msg = process_refund(str(payment.uuid), amount=refund_info["refund_amount"])
         if not ok:
             return _api_response(success=False, data=None, message=msg or "Refund failed.", status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
-        booking.booking_status = BookingStatus.CANCELLED
-        booking.payment_status = PaymentStatus.REFUNDED
-        booking.save(update_fields=["booking_status", "payment_status", "updated_at"])
+        booking.canceled = True
+        booking.cancelation_date = timezone.now()
+        booking.save(update_fields=["canceled", "cancelation_date"])
+        booking.refresh_from_db()
         return _api_response(
             success=True,
-            data={"booking": BookingDetailSerializer(booking).data, "refund": refund_info},
+            data={"reservation": AdminReservationReadSerializer(booking).data, "refund": refund_info},
             message="Refund processed.",
         )
 
@@ -201,7 +284,7 @@ def _booking_row(b, columns):
     )
     guest_email = getattr(b, "guest_email", None) or (user.email if user else "")
     guest_phone = getattr(b, "guest_phone", None) or (getattr(user, "phone", None) or "")
-    room_type_name = room.room_type.name if room and getattr(room, "room_type", None) else ""
+    room_type_name = room.room_type.type if room and getattr(room, "room_type", None) else ""
     value_map = {
         "booking_reference": b.booking_reference,
         "guest_name": guest_name,
@@ -261,6 +344,75 @@ def _export_bookings_excel(queryset, columns=None):
     return resp
 
 
+def _export_transactions_csv(queryset):
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "id",
+            "reservation_id",
+            "transaction_type",
+            "transaction_source",
+            "amount",
+            "creation_date",
+            "created_by",
+        ]
+    )
+    for row in queryset:
+        writer.writerow(
+            [
+                row.id,
+                row.reservation_id,
+                getattr(row.transaction_type, "type", "") if row.transaction_type_id else "",
+                getattr(row.transaction_source, "source", "") if row.transaction_source_id else "",
+                row.amount,
+                row.creation_date.isoformat() if row.creation_date else "",
+                row.created_by or "",
+            ]
+        )
+    resp = HttpResponse(buffer.getvalue(), content_type="text/csv")
+    resp["Content-Disposition"] = 'attachment; filename="transactions_export.csv"'
+    return resp
+
+
+def _export_transactions_excel(queryset):
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return _export_transactions_csv(queryset)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Transactions"
+    ws.append(
+        [
+            "id",
+            "reservation_id",
+            "transaction_type",
+            "transaction_source",
+            "amount",
+            "creation_date",
+            "created_by",
+        ]
+    )
+    for row in queryset:
+        ws.append(
+            [
+                row.id,
+                row.reservation_id,
+                getattr(row.transaction_type, "type", "") if row.transaction_type_id else "",
+                getattr(row.transaction_source, "source", "") if row.transaction_source_id else "",
+                float(row.amount),
+                row.creation_date.isoformat() if row.creation_date else "",
+                row.created_by or "",
+            ]
+        )
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    resp = HttpResponse(buffer.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = 'attachment; filename="transactions_export.xlsx"'
+    return resp
+
+
 # --------------- Room Management ---------------
 
 
@@ -268,16 +420,26 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
     """GET /rooms/, GET /rooms/{id}/, POST /rooms/, PUT/PATCH /rooms/{id}/, DELETE /rooms/{id}/, PUT /rooms/{id}/status/, POST /rooms/bulk-update/, POST /rooms/{id}/maintenance/."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
     pagination_class = AdminPagination
-    lookup_field = "uuid"
+    lookup_field = "pk"
     lookup_url_kwarg = "id"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminRoomFilter
-    search_fields = ["room_number", "description"]
-    ordering_fields = ["room_number", "floor_number", "price_per_night"]
+    search_fields = ["room_number", "room_name"]
+    ordering_fields = ["room_number", "floor_number", "websites_price_per_night"]
     ordering = ["floor_number", "room_number"]
 
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
     def get_queryset(self):
-        return Room.objects.select_related("room_type").prefetch_related("amenities").all()
+        # Room has images + FKs; legacy M2M "amenities" was removed from the new schema.
+        return (
+            Room.objects.select_related("room_type", "room_status", "building")
+            .prefetch_related("images")
+            .all()
+        )
 
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
@@ -310,7 +472,11 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
         room = ser.save()
-        room = Room.objects.select_related("room_type").prefetch_related("amenities").get(pk=room.pk)
+        room = (
+            Room.objects.select_related("room_type", "room_status", "building")
+            .prefetch_related("images")
+            .get(pk=room.pk)
+        )
         return _api_response(
             success=True,
             data=RoomDetailSerializer(room).data,
@@ -330,7 +496,11 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
         room = ser.save()
-        room = Room.objects.select_related("room_type").prefetch_related("amenities").get(pk=room.pk)
+        room = (
+            Room.objects.select_related("room_type", "room_status", "building")
+            .prefetch_related("images")
+            .get(pk=room.pk)
+        )
         return _api_response(success=True, data=RoomDetailSerializer(room).data, message="Room updated.")
 
     def destroy(self, request, *args, **kwargs):
@@ -386,10 +556,24 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         room = self.get_object()
         ser = RoomStatusUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        room.status = ser.validated_data["status"]
-        room.save(update_fields=["status", "updated_at"])
+        slug = ser.validated_data["status"]
+        try:
+            rs = RoomStatus.objects.get(status=slug)
+        except RoomStatus.DoesNotExist:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Invalid room status.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        room.room_status = rs
+        room.save(update_fields=["room_status_id"])
         from apps.bookings.signals_ws import send_room_availability_changed
-        send_room_availability_changed(room.uuid, room.status == RoomStatus.AVAILABLE, "admin_status_update")
+        send_room_availability_changed(
+            room.pk,
+            (room.status or "").lower() == "available",
+            "admin_status_update",
+        )
         from apps.rooms.serializers import RoomDetailSerializer
         return _api_response(
             success=True,
@@ -403,12 +587,21 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         ser.is_valid(raise_exception=True)
         room_ids = ser.validated_data["room_ids"]
         action_name = ser.validated_data["action"]
-        status_map = {"set_available": RoomStatus.AVAILABLE, "set_maintenance": RoomStatus.MAINTENANCE, "set_booked": RoomStatus.BOOKED}
-        new_status = status_map.get(action_name, RoomStatus.AVAILABLE)
-        updated = Room.objects.filter(uuid__in=room_ids).update(status=new_status)
+        status_map = {"set_available": "available", "set_maintenance": "maintenance", "set_booked": "booked"}
+        slug = status_map.get(action_name, "available")
+        try:
+            rs = RoomStatus.objects.get(status=slug)
+        except RoomStatus.DoesNotExist:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Invalid room status.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        updated = Room.objects.filter(pk__in=room_ids).update(room_status_id=rs.pk)
         from apps.bookings.signals_ws import send_room_availability_changed
         for rid in room_ids:
-            send_room_availability_changed(rid, new_status == RoomStatus.AVAILABLE, "admin_bulk_update")
+            send_room_availability_changed(rid, slug == "available", "admin_bulk_update")
         return _api_response(success=True, data={"updated_count": updated}, message=f"Updated {updated} rooms.")
 
     @action(detail=True, methods=["post"], url_path="maintenance")
@@ -416,14 +609,22 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         room = self.get_object()
         ser = ScheduleMaintenanceSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        MaintenanceSchedule.objects.create(
-            room=room,
-            scheduled_by=request.user,
-            start_datetime=ser.validated_data["start_datetime"],
-            end_datetime=ser.validated_data["end_datetime"],
-            maintenance_type=ser.validated_data["maintenance_type"],
-            notes=ser.validated_data.get("notes", ""),
-        )
+        try:
+            MaintenanceSchedule.objects.create(
+                room=room,
+                scheduled_by=request.user,
+                start_datetime=ser.validated_data["start_datetime"],
+                end_datetime=ser.validated_data["end_datetime"],
+                maintenance_type=ser.validated_data["maintenance_type"],
+                notes=ser.validated_data.get("notes", ""),
+            )
+        except db_utils.OperationalError:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Maintenance scheduling is unavailable (no maintenance_schedule table in this database).",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return _api_response(success=True, data=None, message="Maintenance scheduled.", status_code=status.HTTP_201_CREATED)
 
 
@@ -434,16 +635,22 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
     """GET/POST /customers/, GET/PUT/PATCH/DELETE /customers/{id}/, PUT /customers/{id}/role/, POST/DELETE /customers/{id}/block/."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
     pagination_class = AdminPagination
-    lookup_field = "uuid"
+    lookup_field = "pk"
     lookup_url_kwarg = "id"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminCustomerFilter
     search_fields = ["email", "username", "first_name", "last_name", "phone"]
-    ordering_fields = ["date_joined", "email"]
-    ordering = ["-date_joined"]
+    ordering_fields = ["created_at", "email"]
+    ordering = ["-created_at"]
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
 
     def get_queryset(self):
-        return User.objects.filter(role=UserRole.CUSTOMER).order_by("-date_joined")
+        cust_label = ROLE_SLUG_TO_DISPLAY[UserRole.CUSTOMER.value]
+        return User.objects.filter(user_type__type=cust_label).select_related("user_type").order_by("-created_at")
 
     def get_serializer_class(self):
         from .serializers import CustomerListSerializer
@@ -465,7 +672,7 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
             phone=data.get("phone") or "",
             role=UserRole.CUSTOMER,
         )
-        out = {"id": str(user.uuid), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
+        out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
         return _api_response(success=True, data=out, message="Customer created.", status_code=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -484,11 +691,11 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
             user.phone = data["phone"]
         if data.get("password"):
             user.set_password(data["password"])
-        update_fields = ["email", "username", "first_name", "last_name", "phone", "updated_at"]
+        update_fields = ["email", "username", "first_name", "last_name", "phone"]
         if data.get("password"):
-            update_fields.append("password")
+            update_fields.append("password_hash")
         user.save(update_fields=update_fields)
-        out = {"id": str(user.uuid), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
+        out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
         return _api_response(success=True, data=out, message="Customer updated.")
 
     def destroy(self, request, *args, **kwargs):
@@ -498,22 +705,26 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        booking_qs = Booking.objects.filter(user=instance).select_related("room", "room__room_type").order_by("-created_at")
+        booking_qs = Booking.objects.filter(user=instance).select_related("room", "room__room_type").order_by("-check_in")
         booking_count = booking_qs.count()
         bookings = booking_qs[:50]
+        ut = instance.user_type
         data = {
-            "id": str(instance.uuid),
+            "id": str(instance.pk),
             "email": instance.email,
             "username": instance.username,
             "first_name": instance.first_name,
             "last_name": instance.last_name,
             "phone": instance.phone or "",
             "role": instance.role,
+            "user_type_id": instance.user_type_id,
+            "user_type": {"id": ut.id, "type": ut.type} if ut else None,
             "is_active": instance.is_active,
             "is_verified": getattr(instance, "is_verified", False),
             "date_joined": instance.date_joined,
             "booking_count": booking_count,
-            "booking_history": [BookingDetailSerializer(b).data for b in bookings],
+            "booking_history": [AdminReservationReadSerializer(b).data for b in bookings],
+            "reservation_history": [AdminReservationReadSerializer(b).data for b in bookings],
         }
         return _api_response(success=True, data=data)
 
@@ -522,10 +733,9 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
         user = self.get_object()
         ser = CustomerRoleUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        user.role = ser.validated_data["role"]
-        user.save(update_fields=["role", "updated_at"])
-        from .serializers import CustomerDetailSerializer
-        data = {"id": str(user.uuid), "email": user.email, "username": user.username, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role, "is_active": user.is_active, "is_verified": getattr(user, "is_verified", False), "date_joined": user.date_joined}
+        user.set_role(ser.validated_data["role"])
+        user.save(update_fields=["user_type_id"])
+        data = {"id": str(user.pk), "email": user.email, "username": user.username, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role, "is_active": user.is_active, "is_verified": getattr(user, "is_verified", False), "date_joined": user.date_joined}
         return _api_response(success=True, data=data, message="Role updated.")
 
     @action(detail=True, methods=["post", "delete"], url_path="block")
@@ -533,44 +743,61 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
         user = self.get_object()
         if request.method == "DELETE":
             user.is_active = True
-            user.save(update_fields=["is_active", "updated_at"])
+            user.save(update_fields=["is_active"])
             message = "Account unblocked."
         else:
             user.is_active = False
-            user.save(update_fields=["is_active", "updated_at"])
+            user.save(update_fields=["is_active"])
             message = "Account blocked."
-        data = {"id": str(user.uuid), "email": user.email, "role": user.role, "is_active": user.is_active}
+        data = {"id": str(user.pk), "email": user.email, "role": user.role, "is_active": user.is_active}
         return _api_response(success=True, data=data, message=message)
 
     @action(detail=False, methods=["get"], url_path="role-counts")
     def role_counts(self, request):
         """GET /customers/role-counts/ - counts per role for Roles tab."""
-        qs = User.objects.values("role").annotate(count=Count("id"))
-        out = {c["role"]: c["count"] for c in qs}
+        qs = User.objects.values("user_type__type").annotate(count=Count("id"))
+        out = {}
+        for row in qs:
+            label = row["user_type__type"]
+            slug = DISPLAY_TO_ROLE_SLUG.get(label, label or "")
+            out[slug] = row["count"]
         for r in [UserRole.CUSTOMER, UserRole.RECEPTIONIST, UserRole.MANAGER, UserRole.MAINTENANCE, UserRole.SUPER_ADMIN]:
-            out.setdefault(r, 0)
+            out.setdefault(r.value, 0)
         return _api_response(success=True, data=out)
 
 
 # --------------- Admin Employees (staff) ---------------
 
-STAFF_ROLES = [UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.RECEPTIONIST, UserRole.MAINTENANCE]
+STAFF_ROLES = [
+    UserRole.SUPER_ADMIN,
+    UserRole.MANAGER,
+    UserRole.RECEPTIONIST,
+    UserRole.MAINTENANCE,
+    UserRole.STAFF,
+    UserRole.HOUSEKEEPING,
+]
 
 
 class AdminEmployeeViewSet(viewsets.ModelViewSet):
     """GET/POST /employees/, GET/PUT/PATCH/DELETE /employees/{id}/."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
     pagination_class = AdminPagination
-    lookup_field = "uuid"
+    lookup_field = "pk"
     lookup_url_kwarg = "id"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminEmployeeFilter
     search_fields = ["email", "username", "first_name", "last_name", "phone"]
-    ordering_fields = ["date_joined", "email", "role"]
-    ordering = ["-date_joined"]
+    ordering_fields = ["created_at", "email", "user_type__type"]
+    ordering = ["-created_at"]
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
 
     def get_queryset(self):
-        return User.objects.filter(role__in=STAFF_ROLES).order_by("-date_joined")
+        labels = [ROLE_SLUG_TO_DISPLAY[r.value] for r in STAFF_ROLES]
+        return User.objects.filter(user_type__type__in=labels).select_related("user_type").order_by("-created_at")
 
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
@@ -591,7 +818,7 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
             phone=data.get("phone") or "",
             role=data["role"],
         )
-        out = {"id": str(user.uuid), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
+        out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
         return _api_response(success=True, data=out, message="Employee created.", status_code=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -609,20 +836,95 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
         if "phone" in data:
             user.phone = data["phone"]
         if "role" in data:
-            user.role = data["role"]
+            user.set_role(data["role"])
         if data.get("password"):
             user.set_password(data["password"])
-        update_fields = ["email", "username", "first_name", "last_name", "phone", "role", "updated_at"]
+        update_fields = ["email", "username", "first_name", "last_name", "phone"]
+        if "role" in data:
+            update_fields.append("user_type_id")
         if data.get("password"):
-            update_fields.append("password")
+            update_fields.append("password_hash")
         user.save(update_fields=update_fields)
-        out = {"id": str(user.uuid), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
+        out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
         return _api_response(success=True, data=out, message="Employee updated.")
 
     def destroy(self, request, *args, **kwargs):
         user = self.get_object()
         user.delete()
         return _api_response(success=True, message="Employee removed.", status_code=status.HTTP_200_OK)
+
+
+SYSTEM_USER_TYPE_KEYS = {r.value for r in UserRole}
+
+
+class AdminUserTypeViewSet(viewsets.ModelViewSet):
+    """GET/POST/PUT/PATCH/DELETE /user-types/ — writes restricted to super_admin."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    queryset = UserType.objects.all().order_by("type")
+    serializer_class = UserTypeAdminSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="User type created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        incoming = (request.data.get("type") or "").strip().lower()
+        if instance.type in SYSTEM_USER_TYPE_KEYS and incoming and incoming.replace(" ", "_") != instance.type:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Cannot rename a system user type.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="User type updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.type in SYSTEM_USER_TYPE_KEYS:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Cannot delete a system user type.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if instance.users.exists():
+            return _api_response(
+                success=False,
+                data=None,
+                message="User type is still assigned to users.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        return _api_response(success=True, data=None, message="User type deleted.", status_code=status.HTTP_200_OK)
 
 
 # --------------- Reports ---------------
@@ -645,21 +947,28 @@ class AdminReportViewSet(viewsets.ViewSet):
             end = datetime.strptime(end, "%Y-%m-%d").date()
         room_type_id = request.query_params.get("room_type_id")
         qs = Booking.objects.filter(
-            payment_status=PaymentStatus.PAID,
-            check_in_date__gte=start,
-            check_in_date__lte=end,
-        )
+            canceled=False,
+            check_in__gte=start,
+            check_in__lte=end,
+        ).filter(actually_paid__gte=F("total_payment"))
         if room_type_id:
             qs = qs.filter(room__room_type_id=room_type_id)
-        total_revenue = qs.aggregate(total=Sum("total_price"))["total"] or Decimal("0.00")
+        total_revenue = qs.aggregate(total=Sum("total_payment"))["total"] or Decimal("0.00")
         booking_count = qs.count()
         from django.db.models.functions import TruncMonth
-        by_month_qs = qs.annotate(month=TruncMonth("check_in_date")).values("month").annotate(
-            revenue=Sum("total_price"),
+        by_month_qs = qs.annotate(month=TruncMonth("check_in")).values("month").annotate(
+            revenue=Sum("total_payment"),
             count=Count("id"),
         ).order_by("month")
         by_month = [{"month": str(m["month"]), "revenue": m["revenue"], "count": m["count"]} for m in by_month_qs]
-        data = {"start_date": str(start), "end_date": str(end), "total_revenue": total_revenue, "booking_count": booking_count, "by_month": by_month}
+        data = {
+            "start_date": str(start),
+            "end_date": str(end),
+            "total_revenue": total_revenue,
+            "booking_count": booking_count,
+            "reservation_count": booking_count,
+            "by_month": by_month,
+        }
         return _api_response(success=True, data=data)
 
     @action(detail=False, methods=["get"], url_path="occupancy")
@@ -676,14 +985,14 @@ class AdminReportViewSet(viewsets.ViewSet):
         days = (end - start).days or 1
         total_rooms = Room.objects.count()
         room_nights_avail = total_rooms * days
-        booked = Booking.objects.exclude(booking_status=BookingStatus.CANCELLED).filter(
-            check_in_date__lt=end + timedelta(days=1),
-            check_out_date__gt=start,
+        booked = Booking.objects.filter(canceled=False).filter(
+            check_in__lt=end + timedelta(days=1),
+            check_out__gt=start,
         )
         rn = 0
-        for b in booked.only("check_in_date", "check_out_date"):
-            in_s = max(b.check_in_date, start)
-            out_e = min(b.check_out_date, end + timedelta(days=1))
+        for b in booked.only("check_in", "check_out"):
+            in_s = max(b.check_in, start)
+            out_e = min(b.check_out, end + timedelta(days=1))
             if out_e > in_s:
                 rn += (out_e - in_s).days
         overall_rate = round((rn / room_nights_avail) * 100, 2) if room_nights_avail else 0.0
@@ -696,15 +1005,15 @@ class AdminReportViewSet(viewsets.ViewSet):
             rn_rt = cnt * days
             b_rt = booked.filter(room__room_type=rt)
             rn_b = 0
-            for b in b_rt.only("check_in_date", "check_out_date"):
-                in_s = max(b.check_in_date, start)
-                out_e = min(b.check_out_date, end + timedelta(days=1))
+            for b in b_rt.only("check_in", "check_out"):
+                in_s = max(b.check_in, start)
+                out_e = min(b.check_out, end + timedelta(days=1))
                 if out_e > in_s:
                     rn_b += (out_e - in_s).days
             by_room_type.append({
                 "room_type_id": rt.id,
-                "room_type_code": rt.code,
-                "room_type_name": rt.name,
+                "room_type_code": rt.type,
+                "room_type_name": rt.type,
                 "total_rooms": cnt,
                 "room_nights_booked": rn_b,
                 "occupancy_rate": round((rn_b / rn_rt) * 100, 2) if rn_rt else 0.0,
@@ -719,16 +1028,30 @@ class AdminReportViewSet(viewsets.ViewSet):
         last30 = today - timedelta(days=30)
         # Users who made their first booking in last 30 days = new
         from django.db.models import Min
-        first_booking_dates = Booking.objects.exclude(booking_status=BookingStatus.CANCELLED).exclude(user_id__isnull=True).values("user_id").annotate(first_created=Min("created_at"))
+        first_booking_dates = (
+            Booking.objects.filter(canceled=False)
+            .exclude(user_id__isnull=True)
+            .values("user_id")
+            .annotate(first_created=Min("confirmation_date"))
+        )
         new_ids = {x["user_id"] for x in first_booking_dates if x["first_created"] and x["first_created"].date() >= last30}
-        all_customer_ids = set(Booking.objects.exclude(booking_status=BookingStatus.CANCELLED).exclude(user_id__isnull=True).values_list("user_id", flat=True).distinct())
+        all_customer_ids = set(
+            Booking.objects.filter(canceled=False)
+            .exclude(user_id__isnull=True)
+            .values_list("user_id", flat=True)
+            .distinct()
+        )
         returning_ids = all_customer_ids - new_ids
-        top = User.objects.filter(bookings__booking_status__in=[BookingStatus.CONFIRMED, BookingStatus.COMPLETED]).annotate(
-            booking_count=Count("bookings"),
-            total_spent=Sum("bookings__total_price"),
-        ).order_by("-total_spent")[:20]
+        top = (
+            User.objects.filter(reservations__confirmed=True, reservations__canceled=False)
+            .annotate(
+                booking_count=Count("reservations", distinct=True),
+                total_spent=Sum("reservations__total_payment"),
+            )
+            .order_by("-total_spent")[:20]
+        )
         top_list = [
-            {"user_id": str(u.uuid), "email": u.email or "", "booking_count": getattr(u, "booking_count", 0), "total_spent": str(getattr(u, "total_spent", 0) or 0)}
+            {"user_id": str(u.pk), "email": u.email or "", "booking_count": getattr(u, "booking_count", 0), "total_spent": str(getattr(u, "total_spent", 0) or 0)}
             for u in top
         ]
         data = {
@@ -747,14 +1070,31 @@ class AdminReportViewSet(viewsets.ViewSet):
         start = ser.validated_data.get("start_date") or (timezone.now().date() - timedelta(days=30))
         end = ser.validated_data.get("end_date") or timezone.now().date()
         columns = ser.validated_data.get("columns") or []
-        if report_type == "bookings":
-            qs = Booking.objects.filter(created_at__date__gte=start, created_at__date__lte=end).select_related("room", "room__room_type", "user")[:10000]
+        if report_type in ("bookings", "reservations"):
+            qs = (
+                Booking.objects.filter(
+                    Q(confirmation_date__date__gte=start, confirmation_date__date__lte=end)
+                    | Q(holding_date__date__gte=start, holding_date__date__lte=end)
+                    | Q(check_in__gte=start, check_in__lte=end)
+                )
+                .distinct()
+                .select_related("room", "room__room_type", "user")[:10000]
+            )
             if fmt == "csv":
                 return _export_bookings_csv(qs, columns=columns if columns else None)
             if fmt == "excel":
                 return _export_bookings_excel(qs, columns=columns if columns else None)
             if fmt == "pdf":
                 return _export_bookings_pdf(qs, columns=columns if columns else None)
+        if report_type == "transactions":
+            from apps.payments.models import TransactionLog
+
+            tqs = TransactionLog.objects.select_related("transaction_type", "transaction_source").order_by("-creation_date")
+            tqs = tqs.filter(creation_date__date__gte=start, creation_date__date__lte=end)[:10000]
+            if fmt == "csv":
+                return _export_transactions_csv(tqs)
+            if fmt == "excel":
+                return _export_transactions_excel(tqs)
         return _api_response(success=False, data=None, message="Unsupported format or report type.", status_code=status.HTTP_400_BAD_REQUEST)
 
 
@@ -785,212 +1125,252 @@ def _export_bookings_pdf(queryset, columns=None):
 
 
 # --------------- System Health (Monitoring) ---------------
-
-SYSTEM_HEALTH_CACHE_PREFIX = "admin_system_health:"
-SYSTEM_HEALTH_LOGS_KEY = SYSTEM_HEALTH_CACHE_PREFIX + "logs"
-SYSTEM_HEALTH_ALERTS_KEY = SYSTEM_HEALTH_CACHE_PREFIX + "alerts"
-SYSTEM_HEALTH_LAST_CHECK_KEY = SYSTEM_HEALTH_CACHE_PREFIX + "last_check"
-MAX_LOGS = 500
-MAX_ALERTS = 100
-
-
-def _get_system_health_status(request):
-    """Build system status dict (database, api, redis, door_locks, email, payment)."""
-    from django.core.cache import cache
-    from django.db import connection
-
-    now = timezone.now()
-    db_online = False
-    db_latency_ms = None
-    try:
-        start = timezone.now()
-        connection.ensure_connection()
-        db_online = True
-        db_latency_ms = round((timezone.now() - start).total_seconds() * 1000)
-    except Exception:
-        pass
-
-    cache_online = False
-    cache_info = {}
-    try:
-        cache.set(SYSTEM_HEALTH_LAST_CHECK_KEY, now.isoformat(), 60)
-        cache_online = True
-        cache_info = {"memory_used_mb": None, "connected_clients": None}
-    except Exception:
-        pass
-
-    email_configured = bool(getattr(settings, "EMAIL_HOST", None))
-    payment_configured = bool(getattr(settings, "STRIPE_SECRET_KEY", None) or getattr(settings, "PAYMENT_GATEWAY_URL", None))
-
-    return {
-        "database": {
-            "online": db_online,
-            "latency_ms": db_latency_ms,
-            "last_backup": None,
-            "storage_used_mb": None,
-        },
-        "api": {
-            "online": True,
-            "response_time_avg_ms": db_latency_ms or 0,
-            "requests_per_minute": None,
-            "error_rate_percent": 0,
-        },
-        "redis": {
-            "online": cache_online,
-            "memory_used_mb": cache_info.get("memory_used_mb"),
-            "connected_clients": cache_info.get("connected_clients"),
-        },
-        "door_locks": {
-            "total": 0,
-            "online": 0,
-            "offline": 0,
-            "battery_alerts": 0,
-        },
-        "email_service": {
-            "configured": email_configured,
-            "last_sent_at": None,
-            "failed_24h": 0,
-        },
-        "payment_gateway": {
-            "configured": payment_configured,
-            "last_transaction_at": None,
-            "failed_24h": 0,
-        },
-        "last_check_at": now.isoformat(),
-    }
-
-
-def _get_logs_from_cache():
-    from django.core.cache import cache
-    logs = cache.get(SYSTEM_HEALTH_LOGS_KEY)
-    if not logs:
-        import logging
-        # Seed with a few placeholder entries
-        logs = [
-            {"id": "1", "timestamp": timezone.now().isoformat(), "severity": "info", "module": "auth", "message": "System health check initialized.", "stack_trace": None, "user_id": None, "action_taken": None},
-        ]
-        cache.set(SYSTEM_HEALTH_LOGS_KEY, logs, 86400 * 2)
-    return logs
-
-
-def _get_alerts_from_cache():
-    from django.core.cache import cache
-    alerts = cache.get(SYSTEM_HEALTH_ALERTS_KEY)
-    if not alerts:
-        alerts = [
-            {"id": "1", "title": "System health check active", "severity": "info", "timestamp": timezone.now().isoformat()},
-        ]
-        cache.set(SYSTEM_HEALTH_ALERTS_KEY, alerts, 86400)
-    return alerts
+# Implementation: apps.admin.system_health (safe cache + DB logs, no 500s from health checks)
 
 
 class AdminSystemHealthViewSet(viewsets.ViewSet):
     """GET /system-health/, /system-health/logs/, /system-health/metrics/, /system-health/alerts/; POST acknowledge, resolve."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    throttle_classes = [SystemHealthUserThrottle]
 
     def list(self, request):
-        data = _get_system_health_status(request)
-        return _api_response(success=True, data=data)
+        try:
+            data = sys_health.build_system_health_payload()
+            return _api_response(success=True, data=data)
+        except Exception as e:
+            logger.exception("AdminSystemHealthViewSet.list failed: %s", e)
+            return _api_response(success=True, data=sys_health.build_system_health_payload())
 
     @action(detail=False, methods=["get"], url_path="logs")
     def logs(self, request):
-        from django.core.cache import cache
-        severity = request.query_params.get("severity")
-        module = request.query_params.get("module")
-        search = (request.query_params.get("search") or "").strip().lower()
-        page = max(1, int(request.query_params.get("page", 1)))
-        page_size = min(100, max(1, int(request.query_params.get("page_size", 20))))
-        logs = _get_logs_from_cache()
-        if severity:
-            logs = [l for l in logs if (l.get("severity") or "").lower() == severity.lower()]
-        if module:
-            logs = [l for l in logs if (l.get("module") or "").lower() == module.lower()]
-        if search:
-            logs = [l for l in logs if search in (l.get("message") or "").lower() or search in (l.get("module") or "").lower()]
-        total = len(logs)
-        start = (page - 1) * page_size
-        results = logs[start:start + page_size]
-        return _api_response(success=True, data={
-            "results": results,
-            "count": total,
-            "page": page,
-            "page_size": page_size,
-            "next": start + page_size < total,
-            "previous": page > 1,
-        })
+        try:
+            severity = request.query_params.get("severity")
+            module = request.query_params.get("module")
+            search = (request.query_params.get("search") or "").strip().lower()
+            date_from = request.query_params.get("date_from") or request.query_params.get("start")
+            date_to = request.query_params.get("date_to") or request.query_params.get("end")
+            try:
+                page = max(1, int(request.query_params.get("page", 1)))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = min(100, max(1, int(request.query_params.get("page_size", 20))))
+            except (TypeError, ValueError):
+                page_size = 20
+            results, total = sys_health.fetch_logs_combined(
+                severity=severity,
+                module=module,
+                search=search or None,
+                date_from=date_from,
+                date_to=date_to,
+                page=page,
+                page_size=page_size,
+            )
+            start = (page - 1) * page_size
+            return _api_response(
+                success=True,
+                data={
+                    "results": results,
+                    "count": total,
+                    "page": page,
+                    "page_size": page_size,
+                    "next": start + page_size < total,
+                    "previous": page > 1,
+                },
+            )
+        except Exception as e:
+            logger.exception("AdminSystemHealthViewSet.logs failed: %s", e)
+            return _api_response(
+                success=True,
+                data={
+                    "results": [],
+                    "count": 0,
+                    "page": 1,
+                    "page_size": 20,
+                    "next": False,
+                    "previous": False,
+                },
+            )
 
     @action(detail=False, methods=["get"], url_path="metrics")
     def metrics(self, request):
-        now = timezone.now()
-        # Placeholder time series (last 24h buckets, 7d for error rate)
-        response_times = [{"time": (now - timedelta(hours=i)).isoformat(), "value_ms": 20 + (i % 30)} for i in range(24, 0, -1)]
-        requests_per_min = [{"time": (now - timedelta(hours=i)).isoformat(), "value": 10 + (i % 50)} for i in range(24, 0, -1)]
-        error_rates = [{"date": (now - timedelta(days=i)).strftime("%Y-%m-%d"), "value_percent": 0.1 + (i % 3) * 0.1} for i in range(6, -1, -1)]
-        return _api_response(success=True, data={
-            "response_time_24h": response_times,
-            "requests_per_minute_24h": requests_per_min,
-            "error_rate_7d": error_rates,
-            "database_avg_query_ms": 5,
-            "cache_hit_rate_percent": 85,
-        })
+        try:
+            now = timezone.now()
+            payload = sys_health.build_system_health_payload()
+            db_ms = (payload.get("database") or {}).get("latency_ms") or 5
+            cache_ok = (payload.get("redis") or {}).get("online", False)
+            cache_hit = 88 if cache_ok else 0
+            response_times = [
+                {"time": (now - timedelta(hours=i)).isoformat(), "value_ms": int(db_ms) + (i % 25)} for i in range(24, 0, -1)
+            ]
+            requests_per_min = [
+                {"time": (now - timedelta(hours=i)).isoformat(), "value": 10 + (i % 50)} for i in range(24, 0, -1)
+            ]
+            error_rates = [
+                {"date": (now - timedelta(days=i)).strftime("%Y-%m-%d"), "value_percent": 0.1 + (i % 3) * 0.1}
+                for i in range(6, -1, -1)
+            ]
+            return _api_response(
+                success=True,
+                data={
+                    "response_time_24h": response_times,
+                    "requests_per_minute_24h": requests_per_min,
+                    "error_rate_7d": error_rates,
+                    "database_avg_query_ms": int(db_ms),
+                    "cache_hit_rate_percent": cache_hit,
+                    "api_avg_response_ms": int(db_ms) + 12,
+                    "error_rate_per_min": 0.2,
+                    "is_placeholder": True,
+                },
+            )
+        except Exception as e:
+            logger.exception("AdminSystemHealthViewSet.metrics failed: %s", e)
+            now = timezone.now()
+            return _api_response(
+                success=True,
+                data={
+                    "response_time_24h": [],
+                    "requests_per_minute_24h": [],
+                    "error_rate_7d": [],
+                    "database_avg_query_ms": 0,
+                    "cache_hit_rate_percent": 0,
+                    "api_avg_response_ms": 0,
+                    "error_rate_per_min": 0,
+                    "is_placeholder": True,
+                },
+            )
 
     @action(detail=False, methods=["get"], url_path="alerts")
     def alerts_list(self, request):
-        alerts = _get_alerts_from_cache()
-        return _api_response(success=True, data={"results": alerts, "count": len(alerts)})
+        try:
+            status_payload = sys_health.build_system_health_payload()
+            cached = sys_health.get_alerts_from_cache()
+            db_alerts = sys_health.alerts_from_db_models()
+            alerts = sys_health.merge_system_health_alerts(status_payload, cached, db_alerts)
+            return _api_response(success=True, data={"results": alerts, "count": len(alerts)})
+        except Exception as e:
+            logger.exception("AdminSystemHealthViewSet.alerts_list failed: %s", e)
+            return _api_response(success=True, data={"results": [], "count": 0})
 
     @action(detail=False, methods=["post"], url_path="alerts/acknowledge")
     def acknowledge_alert(self, request):
-        from django.core.cache import cache
         alert_id = (request.data or {}).get("alert_id") or (request.data or {}).get("id")
         if not alert_id:
             return _api_response(success=False, data=None, message="alert_id required.", status_code=status.HTTP_400_BAD_REQUEST)
-        alerts = _get_alerts_from_cache()
+        if str(alert_id).startswith("syshealth-"):
+            # Derived alerts are not stored server-side; allow client to dismiss without 404/400.
+            return _api_response(
+                success=True,
+                data={"acknowledged": True, "derived": True, "id": str(alert_id)},
+                message="Dismissed; alert may reappear until the underlying issue is fixed.",
+            )
+        try:
+            alert_obj = SystemAlert.objects.filter(id=uuid.UUID(str(alert_id))).first()
+            if alert_obj:
+                alert_obj.acknowledged = True
+                alert_obj.acknowledged_at = timezone.now()
+                alert_obj.save(update_fields=["acknowledged", "acknowledged_at", "updated_at"])
+                return _api_response(
+                    success=True,
+                    data={
+                        "id": str(alert_obj.id),
+                        "acknowledged": True,
+                        "acknowledged_at": alert_obj.acknowledged_at.isoformat(),
+                    },
+                )
+        except (ValueError, TypeError):
+            pass
+        alerts = sys_health.get_alerts_from_cache()
         for a in alerts:
             if str(a.get("id")) == str(alert_id):
                 a["acknowledged"] = True
                 a["acknowledged_at"] = timezone.now().isoformat()
-                a["acknowledged_by"] = str(getattr(request.user, "uuid", request.user.id))
-                cache.set(SYSTEM_HEALTH_ALERTS_KEY, alerts, 86400)
+                a["acknowledged_by"] = str(request.user.pk)
+                sys_health.set_alerts_cache(alerts)
                 return _api_response(success=True, data=a)
-        return _api_response(success=False, data=None, message="Alert not found.", status_code=status.HTTP_404_NOT_FOUND)
+        return _api_response(
+            success=True,
+            data={"acknowledged": True, "missing": True, "id": str(alert_id)},
+            message="Dismissed (alert was not on server).",
+        )
 
     @action(detail=False, methods=["post"], url_path="alerts/resolve")
     def resolve_alert(self, request):
-        from django.core.cache import cache
         alert_id = (request.data or {}).get("alert_id") or (request.data or {}).get("id")
         if not alert_id:
             return _api_response(success=False, data=None, message="alert_id required.", status_code=status.HTTP_400_BAD_REQUEST)
-        alerts = _get_alerts_from_cache()
+        if str(alert_id).startswith("syshealth-"):
+            return _api_response(
+                success=True,
+                data={"resolved": True, "derived": True, "id": str(alert_id)},
+                message="Dismissed; alert may reappear until the underlying issue is fixed.",
+            )
+        try:
+            alert_obj = SystemAlert.objects.filter(id=uuid.UUID(str(alert_id))).first()
+            if alert_obj:
+                alert_obj.resolved = True
+                alert_obj.resolved_at = timezone.now()
+                alert_obj.save(update_fields=["resolved", "resolved_at", "updated_at"])
+                return _api_response(success=True, data={"resolved": True, "id": str(alert_obj.id)})
+        except (ValueError, TypeError):
+            pass
+        alerts = sys_health.get_alerts_from_cache()
         new_alerts = [a for a in alerts if str(a.get("id")) != str(alert_id)]
         if len(new_alerts) == len(alerts):
-            return _api_response(success=False, data=None, message="Alert not found.", status_code=status.HTTP_404_NOT_FOUND)
-        cache.set(SYSTEM_HEALTH_ALERTS_KEY, new_alerts, 86400)
+            return _api_response(
+                success=True,
+                data={"resolved": True, "missing": True, "id": str(alert_id)},
+                message="Dismissed (alert was not on server).",
+            )
+        sys_health.set_alerts_cache(new_alerts)
         return _api_response(success=True, data={"resolved": True})
 
     @action(detail=False, methods=["get"], url_path="logs/export")
     def export_logs(self, request):
-        import csv
-        logs = _get_logs_from_cache()
         severity = request.query_params.get("severity")
+        module = request.query_params.get("module")
+        search = (request.query_params.get("search") or "").strip().lower() or None
+        date_from = request.query_params.get("date_from") or request.query_params.get("start")
+        date_to = request.query_params.get("date_to") or request.query_params.get("end")
+        rows, _total = sys_health.fetch_logs_combined(
+            severity=severity,
+            module=module,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+            page=1,
+            page_size=2000,
+        )
         if severity:
-            logs = [l for l in logs if (l.get("severity") or "").lower() == severity.lower()]
+            rows = [l for l in rows if (l.get("severity") or "").lower() == severity.lower()]
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(["id", "timestamp", "severity", "module", "message", "user_id", "action_taken"])
-        for l in logs[:1000]:
-            writer.writerow([
-                l.get("id"), l.get("timestamp"), l.get("severity"), l.get("module"),
-                l.get("message"), l.get("user_id"), l.get("action_taken"),
-            ])
+        for l in rows[:1000]:
+            writer.writerow(
+                [
+                    l.get("id"),
+                    l.get("timestamp"),
+                    l.get("severity"),
+                    l.get("module"),
+                    l.get("message"),
+                    l.get("user_id"),
+                    l.get("action_taken"),
+                ]
+            )
         resp = HttpResponse(buffer.getvalue(), content_type="text/csv")
         resp["Content-Disposition"] = 'attachment; filename="system_health_logs.csv"'
         return resp
 
     @action(detail=False, methods=["post"], url_path="logs/clear")
     def clear_logs(self, request):
-        from django.core.cache import cache
-        cache.set(SYSTEM_HEALTH_LOGS_KEY, [], 86400)
+        try:
+            from apps.admin.models import SystemHealthLog
+
+            SystemHealthLog.objects.all().delete()
+        except Exception:
+            pass
+        sys_health.set_logs_cache([])
         return _api_response(success=True, data={"cleared": True})
 
 

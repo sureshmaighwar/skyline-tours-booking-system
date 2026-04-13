@@ -1,0 +1,469 @@
+================================================================================
+STAYLINE ROOM BOOKING — COMPLETE DATABASE REFERENCE
+================================================================================
+Scope: PostgreSQL `public` schema. Unquoted SQL identifiers fold to lowercase
+      (e.g. User_Types → user_types).
+
+Sources of truth:
+  • Core business DDL: database/new_schema.sql
+  • Django auth columns on users: database/bridge_users_for_django_auth.sql (run once)
+  • Extra app tables: created by `python manage.py migrate` (Django models)
+
+This document groups tables by role, lists columns, and explains how the app
+uses each table in normal operation.
+
+================================================================================
+PART A — CORE DOMAIN (from new_schema.sql)
+================================================================================
+
+These fourteen tables are the main “hotel booking” data model. Django maps them
+via apps.accounts, apps.rooms, apps.bookings, apps.payments with `db_table`
+pointing at these names.
+
+--------------------------------------------------------------------------------
+A1. user_types
+--------------------------------------------------------------------------------
+Purpose: Lookup for staff / guest roles (display labels, not API slugs).
+
+Columns (PostgreSQL):
+  id              bigint, PK, identity
+  type            varchar(50), UNIQUE — e.g. "Super Admin", "Customer"
+
+How it is used:
+  • Every user row points at user_types via users.user_type_id.
+  • The REST API maps these labels to slugs (super_admin, customer, …) in Python.
+  • Admin/staff filters query user_type__type with the display string.
+
+--------------------------------------------------------------------------------
+A2. users
+--------------------------------------------------------------------------------
+Purpose: People who can log in or appear as guests on reservations.
+
+Columns from new_schema.sql:
+  id                  bigint, PK, identity
+  firstname           varchar(100) NOT NULL
+  middlename          varchar(100) NULL
+  lastname            varchar(100) NOT NULL
+  email               varchar(255) NOT NULL UNIQUE
+  nationality         varchar(100) NULL
+  preferred_language  varchar(10) DEFAULT 'en' — check: en, ar, ur, fr, de
+  mobile              varchar(20) NULL — E.164-style checks in DB
+  creationdate        timestamptz NOT NULL DEFAULT now()
+  user_type_id        bigint NULL → user_types(id)
+
+Added by bridge_users_for_django_auth.sql (required for password login):
+  password_hash       varchar(128) NOT NULL DEFAULT ''
+  username            varchar(150) UNIQUE — usually same as email
+  is_active           boolean NOT NULL DEFAULT true
+  is_verified         boolean NOT NULL DEFAULT false
+
+How it is used:
+  • AUTH_USER_MODEL: JWT login, registration, staff/customer APIs.
+  • reservations.user_id links the booking to an account when not anonymous.
+  • Guest checkout may create a Customer user with minimal fields.
+  • processed_by on transactions_log can reference users(id) when used.
+
+--------------------------------------------------------------------------------
+A3. room_status
+--------------------------------------------------------------------------------
+Purpose: Controlled vocabulary for room lifecycle (available, maintenance, …).
+
+Columns:
+  id       bigint, PK, identity
+  status   varchar(50) UNIQUE — check: available, booked, maintenance,
+           out_of_order, inactive
+
+How it is used:
+  • rooms.room_status_id → FK here. Django Room.room_status.
+  • Availability APIs filter by status; admin can change room_status for ops.
+
+--------------------------------------------------------------------------------
+A4. room_type
+--------------------------------------------------------------------------------
+Purpose: Room category for marketing and pricing (Single, Suite, …).
+
+Columns:
+  id     bigint, PK, identity
+  type   varchar(100) UNIQUE — check: Single, Double, Twin, Suite, Apartment,
+         Deluxe, Premium
+
+How it is used:
+  • rooms.room_type_id → FK. Filters and serializers expose room type to clients.
+
+--------------------------------------------------------------------------------
+A5. buildings
+--------------------------------------------------------------------------------
+Purpose: Physical buildings / wings for grouping rooms.
+
+Columns:
+  id               bigint, PK, identity
+  building_name    varchar(255) NOT NULL
+  building_number  varchar(20) NOT NULL
+  area             bigint NOT NULL — e.g. m² of building footprint
+  address          varchar(500) NOT NULL
+
+How it is used:
+  • rooms.building_id optional FK. Useful for maps, reports, multi-site hotels.
+
+--------------------------------------------------------------------------------
+A6. rooms
+--------------------------------------------------------------------------------
+Purpose: Sellable inventory — each row is one bookable room.
+
+Columns:
+  id                         bigint, PK, identity
+  room_name                  varchar(255) NULL
+  room_number                varchar(20) NOT NULL UNIQUE
+  building_id                bigint NULL → buildings(id)
+  floor_number               integer NOT NULL
+  capacity                   integer NOT NULL
+  max_beds                   integer NULL
+  area_m2                    numeric(5,1) NOT NULL
+  bathrooms                  integer NULL
+  room_type_id               bigint NULL → room_type(id)
+  room_status_id             bigint NOT NULL → room_status(id)
+  websites_price_per_night   numeric(10,2) NOT NULL — base site price
+  is_available               boolean NOT NULL DEFAULT true
+  activation_date            timestamptz NULL
+  deactivation_date          timestamptz NULL
+  created_at                 timestamptz NOT NULL DEFAULT now()
+  updated_at                 timestamptz NOT NULL DEFAULT now() — maintained by trigger
+
+How it is used:
+  • Public room list, detail, availability checks, admin CRUD.
+  • Booking flow picks room_id + dates; overlaps checked against reservations.
+  • room_platforms holds per-OTA prices; this column is “direct website” price.
+
+--------------------------------------------------------------------------------
+A7. room_images
+--------------------------------------------------------------------------------
+Purpose: Gallery URLs per room, ordered, with one primary image.
+
+Columns:
+  id           bigint, PK, identity
+  room_id      bigint NOT NULL → rooms(id) ON DELETE CASCADE
+  image_url    varchar(500) NOT NULL
+  image_order  integer NOT NULL DEFAULT 0
+  is_primary   boolean NOT NULL DEFAULT false
+
+How it is used:
+  • Room detail / listing UIs; optional future expansion in serializers.
+
+--------------------------------------------------------------------------------
+A8. platforms
+--------------------------------------------------------------------------------
+Purpose: Sales channels (website, Booking.com, walk-in, …).
+
+Columns:
+  id                 bigint, PK, identity
+  name               varchar(100) NOT NULL UNIQUE
+  description        text NULL
+  joining_date       date NULL
+  deactivation_date  date NULL
+  commission_rate    numeric(5,4) NOT NULL DEFAULT 0 — 0..1
+  usd_exchange_rate  numeric(10,4) NOT NULL DEFAULT 1
+  is_active          boolean NOT NULL DEFAULT true
+  created_at         timestamptz NOT NULL DEFAULT now()
+  updated_at         timestamptz NOT NULL DEFAULT now() — trigger
+
+How it is used:
+  • reservations.platform_id records where the booking came from.
+  • room_platforms stores price per platform; commission used in reporting views.
+
+--------------------------------------------------------------------------------
+A9. room_platforms
+--------------------------------------------------------------------------------
+Purpose: Junction — price and amenity flags for one room on one platform.
+
+Columns:
+  id                     bigint, PK, identity
+  room_id                bigint NOT NULL → rooms(id)
+  platform_id            bigint NOT NULL → platforms(id)
+  platform_price_usd     numeric(10,2) NOT NULL
+  usd_exchange_rate      numeric(10,4) NOT NULL DEFAULT 1
+  local_currency_price   numeric(10,2) GENERATED STORED (price * rate)
+  description            text NULL
+  platform_room_url      varchar(500) NULL
+  wifi, air_conditioning, heating, parking, tv, mini_bar, safe,
+  balcony, hair_dryer, kitchen — boolean NOT NULL DEFAULT false
+  is_active              boolean NOT NULL DEFAULT true
+  last_synced_at         timestamptz NULL
+
+Unique: (room_id, platform_id)
+
+How it is used:
+  • Channel manager style data; compare rates across OTAs; optional sync jobs.
+
+--------------------------------------------------------------------------------
+A10. cancelation_reasons
+--------------------------------------------------------------------------------
+Purpose: Standard reasons when a reservation is cancelled (policy / analytics).
+
+Columns:
+  id                    bigint, PK, identity
+  reason                varchar(255) NOT NULL
+  category              varchar(50) NULL — customer, hotel, force_majeure, other
+  is_refundable         boolean NOT NULL DEFAULT true
+  default_refund_rate   numeric(3,2) DEFAULT 1.00 — 0..1
+
+How it is used:
+  • reservations.cancelation_reason_id optional FK.
+  • Staff cancellation UI can pick a reason; note text stays in cancelation_note.
+
+--------------------------------------------------------------------------------
+A11. reservations
+--------------------------------------------------------------------------------
+Purpose: The booking itself — guest, room, dates, money, confirmation, cancel, hold.
+
+Columns:
+  id                      bigint, PK, identity
+  user_id                 bigint NULL → users(id)
+  room_id                 bigint NOT NULL → rooms(id)
+  platform_id             bigint NULL → platforms(id)
+  creation_date           timestamptz NOT NULL DEFAULT now()
+  check_in                date NOT NULL
+  check_out               date NOT NULL
+  notes                   text NULL — free text; app may append guest JSON suffix
+  total_payment           numeric(10,2) NOT NULL — quoted total
+  actually_paid           numeric(10,2) NOT NULL DEFAULT 0 — maintained from ledger
+  confirmed               boolean NOT NULL DEFAULT false
+  confirmation_date       timestamptz NULL
+  confirmed_by            varchar(100) NULL
+  cancelation_reason_id   bigint NULL → cancelation_reasons(id)
+  canceled                boolean NOT NULL DEFAULT false
+  cancelation_date        timestamptz NULL
+  canceled_by             varchar(100) NULL
+  cancelation_note        text NULL
+  cancelation_policy_rate numeric(3,2) DEFAULT 1.00
+  hold                    boolean NOT NULL DEFAULT false — soft hold on this row
+  holding_date            timestamptz NULL
+  held_by                 varchar(100) NULL
+  created_at              timestamptz NOT NULL DEFAULT now()
+  updated_at              timestamptz NOT NULL DEFAULT now() — trigger
+
+How it is used:
+  • Entire bookings API: create, list, cancel, confirm, payment status properties.
+  • actually_paid is updated by DB trigger when transactions_log changes.
+  • hold=true: provisional reservation; different from booking_holds table (see Part B).
+
+--------------------------------------------------------------------------------
+A12. transaction_types
+--------------------------------------------------------------------------------
+Purpose: Classify ledger lines (Payment, Refund, …).
+
+Columns:
+  id    bigint, PK, identity
+  type  varchar(100) UNIQUE — Payment, Refund, Adjustment, Deposit,
+        Cancellation Fee, Service Fee
+
+How it is used:
+  • Required FK on every transactions_log row.
+
+--------------------------------------------------------------------------------
+A13. transaction_sources
+--------------------------------------------------------------------------------
+Purpose: Where money was initiated (Website, Cash, Stripe, …).
+
+Columns:
+  id      bigint, PK, identity
+  source  varchar(100) UNIQUE
+
+How it is used:
+  • Optional FK on transactions_log; reporting by channel.
+
+--------------------------------------------------------------------------------
+A14. transactions_log
+--------------------------------------------------------------------------------
+Purpose: Financial ledger — every charge/refund line tied to a reservation.
+
+Columns:
+  id                    bigint, PK, identity
+  reservation_id        bigint NOT NULL → reservations(id) ON DELETE CASCADE
+  transaction_type_id   bigint NOT NULL → transaction_types(id)
+  transaction_source_id bigint NULL → transaction_sources(id)
+  amount                numeric(10,2) NOT NULL — non-zero; negative = refund
+  payment_method        varchar(50) NULL
+  payment_reference     varchar(100) NULL
+  transaction_status    varchar(20) NOT NULL DEFAULT 'completed'
+                        — pending, completed, failed, refunded, cancelled
+  gateway_response      jsonb NULL — raw PSP payload
+  processed_by          bigint NULL → users(id)
+  processed_at          timestamptz NULL
+  notes                 text NULL
+  creation_date         timestamptz NOT NULL DEFAULT now()
+  created_by            varchar(100) NULL
+  updated_at            timestamptz NOT NULL DEFAULT now() — trigger
+  updated_by            varchar(100) NULL
+
+How it is used:
+  • Source of truth for “what was posted” financially.
+  • Trigger recalculates reservations.actually_paid (excludes failed/cancelled/pending
+    per function in new_schema.sql).
+  • Different from gateway_payments (Part B): ledger vs checkout session.
+
+================================================================================
+PART B — DATABASE OBJECTS (triggers, views)
+================================================================================
+
+Triggers:
+  • update_updated_at_column — BEFORE UPDATE on rooms, platforms, reservations,
+    transactions_log: sets updated_at = now().
+  • update_actually_paid_on_transaction — AFTER INSERT/UPDATE/DELETE on
+    transactions_log: recomputes reservations.actually_paid for that reservation.
+
+Views (read-only reporting):
+  • vw_active_rooms — rooms that are available and not past deactivation.
+  • vw_reservations_payment_status — reservation + platform name + outstanding
+    amount + Paid/Partial/Pending label.
+
+The Django ORM normally uses base tables; views are for SQL/reporting tools.
+
+================================================================================
+PART C — DJANGO-MANAGED APP TABLES (migrate creates these)
+================================================================================
+
+These are not in new_schema.sql; they exist to support the Python stack and APIs.
+
+--------------------------------------------------------------------------------
+C1. gateway_payments (model: payments.Payment)
+--------------------------------------------------------------------------------
+Purpose: One row per payment *checkout attempt* (UUID, gateway redirect, status).
+
+Typical columns (see migrations):
+  id, uuid, booking_id → reservations, amount, payment_method, transaction_id,
+  status, gateway_response (JSON), created_at, updated_at
+
+How it is used:
+  • payment_service / PaymentSerializer / admin refund lookup by successful payment.
+  • When payment completes, your app may also insert transactions_log rows for the
+    ledger (ideal) so actually_paid stays in sync.
+
+--------------------------------------------------------------------------------
+C2. booking_holds (model: bookings.BookingHold)
+--------------------------------------------------------------------------------
+Purpose: Short-lived lock: “user U is considering room R until expires_at.”
+
+Columns:
+  id, room_id, user_id, expires_at, is_active, created_at
+
+How it is used:
+  • Reservation create + availability: exclude rooms with another user’s active hold.
+  • Different from reservations.hold (flag on an existing booking row).
+
+--------------------------------------------------------------------------------
+C3. bookings_review (model: bookings.Review)
+--------------------------------------------------------------------------------
+Purpose: Guest review tied 1:1 to a completed reservation.
+
+Columns:
+  id, booking_id (OneToOne reservation), rating, comment, verified, created_at
+
+How it is used:
+  • Public room reviews endpoint after stay.
+
+--------------------------------------------------------------------------------
+C4. accounts_emailverificationtoken
+--------------------------------------------------------------------------------
+Purpose: Email verification token per user (registration flow).
+
+--------------------------------------------------------------------------------
+C5. accounts_passwordresettoken
+--------------------------------------------------------------------------------
+Purpose: One-time password reset tokens.
+
+--------------------------------------------------------------------------------
+C6. django_migrations
+--------------------------------------------------------------------------------
+Purpose: Django’s record of which migration files have been applied.
+
+--------------------------------------------------------------------------------
+C7. Django / third-party (created when you migrate; names are standard)
+--------------------------------------------------------------------------------
+Examples (exact set depends on INSTALLED_APPS):
+  • django_content_type, auth_permission, auth_group, auth_group_permissions,
+    auth_user_groups, auth_user_user_permissions — note: custom user still uses
+    public.users; auth tables exist for Django admin permissions wiring.
+  • django_session — session backend.
+  • django_site — sites framework (SITE_ID).
+  • django_admin_log — admin action log.
+  • account_* / socialaccount_* — django-allauth (Google/Facebook, etc.).
+  • django_celery_beat_*, django_celery_results_* — scheduled tasks.
+  • token_blacklist_* — JWT refresh blacklist (if enabled).
+
+See each app’s migrations under .venv or django/contrib for full column lists.
+
+================================================================================
+PART D — TABLES DEFINED IN CODE BUT NOT IN new_schema (managed=False)
+================================================================================
+
+No migrate CREATE; ORM points at tables that may not exist on a minimal DB:
+
+  door_lock, access_log, door_locks_cardlockinboundevent  (apps.door_locks)
+  maintenance_schedule                                   (apps.maintenance)
+  contact_submission, contact_faq                        (apps.contact)
+  admin_system_health_log, admin_system_alert          (apps.admin dashboard)
+  amenity, room_amenity                                  (apps.rooms — legacy; empty)
+
+If you need these features, add matching DDL or enable managed=True + migrations.
+
+================================================================================
+PART E — END-TO-END DATA FLOWS (how tables work together)
+================================================================================
+
+E1. Registration / login
+  user_types → users (+ bridge columns) → JWT; optional email_verification token.
+
+E2. Browse and book
+  room_status + room_type + rooms (+ optional room_images, buildings)
+  → create reservation (user_id, room_id, platform_id, dates, total_payment)
+  → optional booking_holds cleared on success.
+
+E3. Pay
+  Option A: gateway_payments row for PSP flow.
+  Option B/C: insert transactions_log rows (correct type/source/status) so
+  trigger updates reservations.actually_paid.
+
+E4. Cancel
+  Set reservation canceled flags; optionally link cancelation_reason_id;
+  refunds as negative amounts in transactions_log if you use the ledger.
+
+E5. Reporting
+  vw_reservations_payment_status or raw SQL joins reservations + transactions_log.
+
+================================================================================
+PART F — QUICK TABLE INDEX (alphabetical)
+================================================================================
+
+accounts_emailverificationtoken   Django email verify
+accounts_passwordresettoken       Django password reset
+admin_system_alert                Dashboard (optional table)
+admin_system_health_log           Dashboard (optional table)
+amenity                           Legacy / unmanaged
+auth_*                            Django permission plumbing
+booking_holds                     Short room locks
+bookings_review                   Post-stay reviews
+buildings                         Building master
+cancelation_reasons               Cancel reason lookup
+contact_faq                       Contact app (optional)
+contact_submission                Contact app (optional)
+django_*                          Framework
+door_lock, access_log, …          Locks app (optional)
+gateway_payments                  PSP checkout sessions
+maintenance_schedule              Maintenance app (optional)
+platforms                         OTA / channel master
+reservations                      Bookings
+room_images                       Room photos
+room_platforms                    Room × platform price & flags
+room_status                       Status lookup
+room_type                         Type lookup
+room_amenity                      Legacy / unmanaged
+rooms                             Physical rooms
+transaction_sources               Ledger source lookup
+transaction_types                 Ledger type lookup
+transactions_log                  Ledger lines
+user_types                        Role lookup
+users                             Accounts / guests
+
+================================================================================
+End of DATABASE_REFERENCE.txt — keep in sync when new_schema.sql or models change.
+================================================================================

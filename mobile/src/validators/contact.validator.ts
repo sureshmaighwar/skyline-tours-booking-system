@@ -21,7 +21,8 @@ export function validateContactForm(data: unknown): { success: true; data: Conta
   const errors: Partial<Record<keyof ContactFormInput, string>> = {};
   const fieldErrors = result.error.flatten().fieldErrors as Record<string, string[] | undefined>;
   (Object.keys(fieldErrors) as (keyof ContactFormInput)[]).forEach((key) => {
-    if (fieldErrors[key]?.[0]) errors[key] = fieldErrors[key][0];
+    const first = fieldErrors[key]?.[0];
+    if (first) errors[key] = first;
   });
   return { success: false, errors };
 }

@@ -1,12 +1,13 @@
 """
-Custom permissions for bookings app.
+Custom permissions for reservations app — delegates to apps.core.permissions RBAC.
 """
 from rest_framework import permissions
-from apps.accounts.models import UserRole
+
+from apps.core.permissions import IsRoleAdminOrManager
 
 
-class IsBookingOwner(permissions.BasePermission):
-    """Only the booking owner can access (for cancel, payment, confirm, invoice)."""
+class IsReservationOwner(permissions.BasePermission):
+    """Only the reservation owner can access the object."""
 
     def has_object_permission(self, request, view, obj):
         if not request.user or not request.user.is_authenticated:
@@ -14,13 +15,9 @@ class IsBookingOwner(permissions.BasePermission):
         return getattr(obj, "user_id", None) == request.user.pk
 
 
-class IsAdminOrManager(permissions.BasePermission):
-    """Allow staff or role super_admin / manager (for admin update booking)."""
+# Backward compatibility
+IsBookingOwner = IsReservationOwner
 
-    def has_permission(self, request, view):
-        if not request.user or not request.user.is_authenticated:
-            return False
-        if request.user.is_staff:
-            return True
-        role = getattr(request.user, "role", None)
-        return role in (UserRole.SUPER_ADMIN, UserRole.MANAGER)
+
+class IsAdminOrManager(IsRoleAdminOrManager):
+    """Allow ``super_admin`` or ``manager`` (narrow staff — not all is_staff)."""

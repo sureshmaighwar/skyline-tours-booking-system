@@ -3,6 +3,7 @@
  * Shows thumbnails and allows remove. Optional paste URL fallback.
  */
 import React, { useState, useCallback } from "react";
+
 import {
   View,
   Text,
@@ -13,8 +14,11 @@ import {
   ActivityIndicator,
   TextInput,
 } from "react-native";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { uploadRoomImages, IMAGE_ACCEPT } from "@/services/admin.service";
+
 import { colors } from "./theme";
 
 export interface RoomImageUploadProps {
@@ -101,38 +105,48 @@ export function RoomImageUpload({
   }, [disabled, canAdd, uploading, handleFiles]);
 
   const isWeb = Platform.OS === "web";
+  const DragView: any = View;
+  const webDragProps: any = isWeb
+    ? {
+        onDragOver: (e: any) => {
+          e.preventDefault();
+          setDrag(true);
+        },
+        onDragLeave: () => setDrag(false),
+        onDrop: (e: any) => {
+          if (e?.dataTransfer?.files) {
+            e.preventDefault();
+            setDrag(false);
+            handleFiles(e.dataTransfer.files);
+          }
+        },
+      }
+    : {};
 
   return (
     <View style={styles.wrap}>
       <Text style={styles.label}>Room pictures</Text>
       {isWeb && canAdd && !disabled && (
-        <Pressable
-          onPress={triggerInput}
-          onDragOver={(e) => { if (isWeb) { e.preventDefault(); setDrag(true); } }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e: any) => {
-            if (isWeb && e?.dataTransfer?.files) {
-              e.preventDefault();
-              setDrag(false);
-              handleFiles(e.dataTransfer.files);
-            }
-          }}
-          style={[
-            styles.dropZone,
-            drag && styles.dropZoneDrag,
-            uploading && styles.dropZoneDisabled,
-          ]}
-        >
-          {uploading ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <>
-              <MaterialCommunityIcons name="cloud-upload-outline" size={32} color={colors.primary} />
-              <Text style={styles.dropText}>Drag & drop images here or click to browse</Text>
-              <Text style={styles.dropHint}>JPEG, PNG, GIF, WebP, SVG — max 5MB each</Text>
-            </>
-          )}
-        </Pressable>
+        <DragView {...webDragProps}>
+          <Pressable
+            onPress={triggerInput}
+            style={[
+              styles.dropZone,
+              drag && styles.dropZoneDrag,
+              uploading && styles.dropZoneDisabled,
+            ]}
+          >
+            {uploading ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <>
+                <MaterialCommunityIcons name="cloud-upload-outline" size={32} color={colors.primary} />
+                <Text style={styles.dropText}>Drag & drop images here or click to browse</Text>
+                <Text style={styles.dropHint}>JPEG, PNG, GIF, WebP, SVG — max 5MB each</Text>
+              </>
+            )}
+          </Pressable>
+        </DragView>
       )}
       {!isWeb && canAdd && !disabled && (
         <Pressable onPress={triggerInput} style={styles.dropZone}>

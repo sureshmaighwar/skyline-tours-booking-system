@@ -1,22 +1,20 @@
 /**
- * App navigator: protects only authenticated routes; home, rooms, and auth are public.
+ * App navigator: protects authenticated routes; home, rooms, and auth are public.
  * Waits briefly for store rehydration so we don't redirect before persisted token is loaded.
  *
- * Public routes (no login required): (tabs) home, (tabs) rooms, (tabs) contact, (tabs) about,
- * (tabs) profile/bookings (show "sign in" prompts), (auth), (rooms), (booking) for browsing.
- *
- * Protected routes (redirect to login if not authenticated): (account), (admin).
+ * Protected route groups (unauthenticated → login): (account), (admin), (staff).
  */
 import React, { useEffect, useState } from "react";
+
 import { useRouter, useSegments } from "expo-router";
-import { useAuthStore } from "@/store/authStore";
+
+import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
 import type { AuthState } from "@/shared";
+import { useAuthStore } from "@/store/authStore";
+
 import { linkingPrefixes } from "./LinkingConfig";
 
-const REHYDRATE_DELAY_MS = 150;
-
-/** Route groups that require authentication. Only these redirect to login when not authenticated. */
-const PROTECTED_GROUPS = ["(account)", "(admin)"];
+const PROTECTED_GROUPS = ["(account)", "(admin)", "(staff)"];
 
 function isProtectedSegment(segment: string | undefined): boolean {
   return segment != null && PROTECTED_GROUPS.includes(segment);
@@ -29,12 +27,33 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [isAuthChecked, setIsAuthChecked] = useState(false);
 
+  /** Wait for zustand persist rehydration so isAuthenticated/token are restored from storage. */
   useEffect(() => {
-    const t = setTimeout(() => {
-      setIsAuthChecked(true);
-      setIsReady(true);
-    }, REHYDRATE_DELAY_MS);
-    return () => clearTimeout(t);
+    let cancelled = false;
+    const finish = () => {
+      if (!cancelled) {
+        setIsAuthChecked(true);
+        setIsReady(true);
+      }
+    };
+    const p = useAuthStore.persist;
+    if (!p || typeof p.hasHydrated !== "function") {
+      finish();
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (p.hasHydrated()) {
+      finish();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const unsub = p.onFinishHydration(finish);
+    return () => {
+      cancelled = true;
+      if (typeof unsub === "function") unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -44,13 +63,14 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
     const inAuthGroup = rootSegment === "(auth)";
     const inTabsGroup = rootSegment === "(tabs)";
     const inProtectedGroup = isProtectedSegment(rootSegment);
+    const user = useAuthStore.getState().user;
 
     if (!isAuthenticated && inProtectedGroup) {
       router.replace("/(auth)/login");
       return;
     }
     if (isAuthenticated && inAuthGroup) {
-      router.replace("/(tabs)");
+      router.replace((getAuthenticatedHomeRoute(user) as `${string}`) as any);
       return;
     }
     if (
@@ -59,9 +79,11 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
       !inAuthGroup &&
       rootSegment !== "(rooms)" &&
       rootSegment !== "(booking)" &&
+      rootSegment !== "(admin)" &&
+      rootSegment !== "(staff)" &&
       !isProtectedSegment(rootSegment)
     ) {
-      router.replace("/(tabs)");
+      router.replace((getAuthenticatedHomeRoute(user) as `${string}`) as any);
     }
   }, [isAuthenticated, segments, isReady, isAuthChecked, router]);
 

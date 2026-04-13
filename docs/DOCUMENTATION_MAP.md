@@ -8,8 +8,10 @@ Single reference for **where each piece of documentation lives**. All paths are 
 
 | File | Purpose |
 |------|---------|
-| **README.md** | Project overview, version, stack, quick start (backend + mobile), tech summary, env, links to docs |
-| **.env.example** | Template for `.env` (Django, Postgres, Redis, CORS, optional USE_LOCAL_CACHE, etc.) |
+| **README.md** | Project overview, version, stack, quick start (backend + mobile), OAuth/CORS/demo seed, tech summary, env, links to docs |
+| **.env.example** | Template for `.env` (Django, Postgres, Redis, Celery, CORS/CSRF for Expo web, OAuth, email, optional locks/payments) |
+| **docs/CHANGELOG_2026-03.md** | March 2026 release highlights, upgrade steps, links to migration and Redis docs |
+| **docs/COMMIT_MANIFEST_2026-03-30.md** | Area-by-area explanation of backend, mobile, and docs (companion to Git history) |
 
 ---
 
@@ -38,6 +40,8 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/DOCKER_HUB_TEST.md** | Hub images ko test/verify: web container, health, migrate, logs |
 | **docs/ANALYSIS_AND_VALIDATION_GUIDE.md** | Full project analysis (backend, mobile, Docker, env) + step-by-step local validation guide |
 | **docs/COMPLETE_PROJECT_GUIDE.md** | **Single comprehensive guide** — backend apps, APIs, auth, security, DB, mobile, design, shared, env (module-by-module) |
+| **docs/REDIS_SETUP_WINDOWS.md** | Redis on Windows: Docker, WSL, Memurai; ties to `REDIS_URL` and `docs/INSTALLATION_GUIDE.md` |
+| **backend/docs/MIGRATION_GUIDE.md** | Database migration strategy and schema alignment notes |
 | **docs/ADMIN_GUIDE.md** | Admin dashboard: stats, bookings, rooms, customers, employees, reports, system health, settings |
 
 ---
@@ -46,7 +50,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 
 | File | Purpose |
 |------|---------|
-| **backend/README.md** | Django apps list, commands (migrate, runserver, celery, create_staff_user), env, URL layout |
+| **backend/README.md** | Django apps list, commands (migrate, runserver, celery, `seed_room_platform_demo`, create_staff_user), OAuth env keys, URL layout |
 | **backend/apps/README.md** | Overview of all apps with links to each app’s README |
 | **backend/apps/accounts/README.md** | User model, auth API, serializers, backends, utils |
 | **backend/apps/rooms/README.md** | RoomType, Amenity, Room, availability, filters, API |
@@ -68,8 +72,9 @@ Single reference for **where each piece of documentation lives**. All paths are 
 
 | File | Purpose |
 |------|---------|
-| **mobile/README.md** | React Native + Expo setup, EAS build, simulator/emulator, path aliases, troubleshooting |
+| **mobile/README.md** | React Native + Expo setup, EAS build, simulator/emulator, path aliases, CORS/API URL notes, troubleshooting |
 | **mobile/QUICK_START.md** | 5-minute mobile setup |
+| **mobile/TROUBLESHOOTING.md** | Expo / web / monorepo issues and fixes |
 
 ---
 
@@ -92,6 +97,8 @@ If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its c
 | Need | Document |
 |------|----------|
 | **Full project guide (APIs, auth, DB, mobile, design)** | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) |
+| **What changed (area-by-area, Mar 2026)** | [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) · [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) |
+| **Push this repo to GitHub** | [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) (includes March 2026 release commands) |
 | Run the project | [README.md](../README.md) (Quick start) or [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) |
 | Full analysis + validate locally | [ANALYSIS_AND_VALIDATION_GUIDE.md](ANALYSIS_AND_VALIDATION_GUIDE.md) |
 | API endpoints | [API_REFERENCE.md](API_REFERENCE.md) · [backend/docs/API_TESTING_THUNDER_CLIENT.md](../backend/docs/API_TESTING_THUNDER_CLIENT.md) |

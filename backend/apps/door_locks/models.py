@@ -1,93 +1,68 @@
 """
-Door locks app models - DoorLock (AES-256 encrypted card/code), AccessLog.
+Door locks app models — public.door_lock, public.access_log (FinalDB.sql).
 """
-import uuid
-from django.db import models
 from django.conf import settings
-from django.core.validators import MinValueValidator, MaxValueValidator
-
-from .encryption import encrypt, decrypt
+from django.db import models
 
 
 class LockStatus(models.TextChoices):
+    """Values for public.door_lock.status (VARCHAR(20), default 'active')."""
+
     ACTIVE = "active", "Active"
     INACTIVE = "inactive", "Inactive"
     ERROR = "error", "Error"
 
 
+class AccessMethod(models.TextChoices):
+    """Conventional strings for public.access_log.access_method."""
+
+    REMOTE = "remote", "Remote"
+    CARD = "card", "Card"
+    CODE = "code", "Code"
+
+
 class DoorLock(models.Model):
-    """
-    Door lock with UUID for API, room OneToOne, lock_serial_number,
-    encrypted card_id and access_code, status, battery_level, firmware.
-    """
-    id = models.BigAutoField(primary_key=True)
-    uuid = models.UUIDField(unique=True, default=uuid.uuid4, editable=False, db_index=True)
+    """public.door_lock — one lock per room (room_id UNIQUE)."""
+
+    id = models.AutoField(primary_key=True)
     room = models.OneToOneField(
         "rooms.Room",
         on_delete=models.CASCADE,
         related_name="door_lock",
-        null=True,
-        blank=True,
+        db_column="room_id",
     )
-    lock_serial_number = models.CharField(max_length=64, unique=True, db_index=True)
-    card_id_encrypted = models.TextField(blank=True)  # AES-256 encrypted
-    access_code_encrypted = models.TextField(blank=True)  # AES-256 encrypted
+    lock_serial_number = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    card_id = models.CharField(max_length=255, blank=True)
+    access_code = models.CharField(max_length=50, blank=True)
     last_accessed = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
-        choices=LockStatus.choices,
         default=LockStatus.ACTIVE,
+        choices=LockStatus.choices,
     )
-    battery_level = models.IntegerField(
-        default=100,
-        validators=[MinValueValidator(0), MaxValueValidator(100)],
-        null=True,
-        blank=True,
-    )
-    firmware_version = models.CharField(max_length=32, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    # Legacy
-    device_id = models.CharField(max_length=255, blank=True, db_index=True)
-    is_locked = models.BooleanField(default=True)
-    last_sync = models.DateTimeField(null=True, blank=True)
+    battery_level = models.IntegerField(null=True, blank=True)
+    firmware_version = models.CharField(max_length=50, blank=True)
 
     class Meta:
-        db_table = "door_locks_doorlock"
+        managed = False
+        db_table = "door_lock"
+        indexes = [
+            models.Index(fields=["room_id"], name="idx_door_lock_room"),
+        ]
 
     def __str__(self):
-        return f"Lock {self.lock_serial_number}"
-
-    @property
-    def card_id(self):
-        return decrypt(self.card_id_encrypted) if self.card_id_encrypted else ""
-
-    @card_id.setter
-    def card_id(self, value):
-        self.card_id_encrypted = encrypt(value) if value else ""
-
-    @property
-    def access_code(self):
-        return decrypt(self.access_code_encrypted) if self.access_code_encrypted else ""
-
-    @access_code.setter
-    def access_code(self, value):
-        self.access_code_encrypted = encrypt(value) if value else ""
-
-
-class AccessMethod(models.TextChoices):
-    CARD = "card", "Card"
-    CODE = "code", "Code"
-    REMOTE = "remote", "Remote"
-    MANUAL = "manual", "Manual"
+        return f"Lock {self.lock_serial_number or self.pk}"
 
 
 class AccessLog(models.Model):
-    """Audit trail for lock access."""
+    """public.access_log"""
+
+    id = models.AutoField(primary_key=True)
     lock = models.ForeignKey(
         DoorLock,
         on_delete=models.CASCADE,
         related_name="access_logs",
+        db_column="lock_id",
     )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -95,16 +70,47 @@ class AccessLog(models.Model):
         null=True,
         blank=True,
         related_name="lock_access_logs",
+        db_column="user_id",
     )
-    access_method = models.CharField(max_length=20, choices=AccessMethod.choices)
     access_time = models.DateTimeField(auto_now_add=True)
-    success = models.BooleanField(default=False)
+    access_method = models.CharField(max_length=50, blank=True)
+    success = models.BooleanField(null=True, blank=True)
     error_message = models.TextField(blank=True)
-    ip_address = models.GenericIPAddressField(null=True, blank=True)
 
     class Meta:
-        db_table = "door_locks_accesslog"
+        managed = False
+        db_table = "access_log"
         ordering = ["-access_time"]
+        indexes = [
+            models.Index(fields=["lock_id"], name="idx_access_log_lock"),
+            models.Index(fields=["user_id"], name="idx_access_log_user"),
+        ]
 
     def __str__(self):
-        return f"{self.lock_id} {self.access_method} {'OK' if self.success else 'FAIL'}"
+        return f"Access {self.lock_id} @ {self.access_time}"
+
+
+class CardLockInboundEvent(models.Model):
+    """
+    One row per event POSTed by the CardLock MDB sync agent (website_sync).
+    Not part of FinalDB core schema; kept for ingestion pipeline.
+    """
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    hotel_id = models.CharField(max_length=64, db_index=True)
+    device_id = models.CharField(max_length=128, db_index=True)
+    source = models.CharField(max_length=64, blank=True)
+    source_table = models.CharField(max_length=64, db_index=True)
+    source_key = models.CharField(max_length=255)
+    event_type = models.CharField(max_length=64, db_index=True)
+    event_time = models.DateTimeField(null=True, blank=True)
+    data = models.JSONField(default=dict)
+    remote_ip = models.CharField(max_length=45, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "door_locks_cardlockinboundevent"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.source_table} {self.event_type} @ {self.created_at}"

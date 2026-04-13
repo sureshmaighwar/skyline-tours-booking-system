@@ -3,6 +3,7 @@
  * Used by DatePicker on web and native. Stayline branding, accessible.
  */
 import React, { useMemo, useState } from "react";
+
 import {
   View,
   Text,
@@ -12,6 +13,8 @@ import {
   I18nManager,
   Platform,
 } from "react-native";
+
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   format,
   addMonths,
@@ -27,7 +30,7 @@ import {
   getDay,
 } from "date-fns";
 import { useTranslation } from "react-i18next";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+
 import { colors, spacing, typography, radius } from "./theme";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -185,7 +188,7 @@ export function DatePickerModal({
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel={format(d, "PPP")}
-                  accessibilityState={{ selected, disabled }}
+                  accessibilityState={{ selected, disabled: !!disabled }}
                 >
                   <Text
                     style={[

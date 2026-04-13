@@ -39,10 +39,12 @@ cp .env.example .env
 
 Edit `.env` and set:
 
-- `EXPO_PUBLIC_API_URL` – Backend API base URL (e.g. `http://localhost:8000/api`)
-- `EXPO_PUBLIC_WS_URL` – WebSocket URL (e.g. `ws://localhost:8000/ws`)
+- `EXPO_PUBLIC_API_URL` – Backend API base URL (e.g. `http://localhost:8000/api`). For a physical device, use your PC’s LAN IP (e.g. `http://192.168.1.10:8000/api`).
+- `EXPO_PUBLIC_WS_URL` – WebSocket URL (e.g. `ws://localhost:8000/ws` or `ws://192.168.x.x:8000/ws` on device)
 - `EXPO_PUBLIC_APP_SCHEME` – Deep link scheme (default `skyline`)
 - Optionally: `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_FIREBASE_API_KEY`
+
+**CORS:** The backend must list your web app origin in `CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS`. `localhost` and `127.0.0.1` differ; include the port you use (e.g. **8081** for Expo web).
 
 ### 3. Start backend
 
@@ -137,6 +139,8 @@ Configured in `tsconfig.json`, `babel.config.js`, and `metro.config.js`.
 ---
 
 ## Troubleshooting
+
+See **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** for a longer checklist (Expo web, API errors, RTL, etc.).
 
 ### "Cannot find module '@shared/...'"
 

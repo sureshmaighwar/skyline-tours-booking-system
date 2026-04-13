@@ -1,16 +1,8 @@
 """
-Maintenance app models - MaintenanceSchedule.
+Maintenance app models — public.maintenance_schedule (FinalDB.sql).
 """
-import uuid
 from django.db import models
 from django.conf import settings
-
-
-class MaintenanceType(models.TextChoices):
-    CLEANING = "cleaning", "Cleaning"
-    REPAIR = "repair", "Repair"
-    INSPECTION = "inspection", "Inspection"
-    DEEP_CLEAN = "deep_clean", "Deep Clean"
 
 
 class MaintenanceStatus(models.TextChoices):
@@ -20,38 +12,44 @@ class MaintenanceStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class MaintenanceType(models.TextChoices):
+    ROUTINE = "routine", "Routine"
+    REPAIR = "repair", "Repair"
+    DEEP_CLEAN = "deep_clean", "Deep Clean"
+    INSPECTION = "inspection", "Inspection"
+
+
 class MaintenanceSchedule(models.Model):
-    id = models.BigAutoField(primary_key=True)
-    uuid = models.UUIDField(unique=True, default=uuid.uuid4, editable=False, db_index=True)
+    """public.maintenance_schedule — scheduled_by_id → users(id)."""
+
+    id = models.AutoField(primary_key=True)
     room = models.ForeignKey(
         "rooms.Room",
         on_delete=models.CASCADE,
         related_name="maintenance_schedules",
+        db_column="room_id",
     )
     scheduled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
-        related_name="scheduled_maintenance",
         null=True,
+        blank=True,
+        related_name="scheduled_maintenance",
+        db_column="scheduled_by_id",
     )
     start_datetime = models.DateTimeField()
     end_datetime = models.DateTimeField()
-    maintenance_type = models.CharField(
-        max_length=20,
-        choices=MaintenanceType.choices,
-    )
-    status = models.CharField(
-        max_length=20,
-        choices=MaintenanceStatus.choices,
-        default=MaintenanceStatus.SCHEDULED,
-    )
+    maintenance_type = models.CharField(max_length=50, blank=True)
+    status = models.CharField(max_length=20, default="scheduled")
     notes = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "maintenance_maintenanceschedule"
+        managed = False
+        db_table = "maintenance_schedule"
         ordering = ["start_datetime"]
+        indexes = [
+            models.Index(fields=["room_id"], name="idx_maintenance_schedule_room"),
+        ]
 
     def __str__(self):
-        return f"{self.room.room_number} - {self.get_maintenance_type_display()} ({self.status})"
+        return f"{self.room_id} {self.start_datetime} ({self.status})"
