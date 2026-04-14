@@ -1,8 +1,10 @@
 """
 Admin dashboard serializers - stats, trends, reports, settings.
 """
-from rest_framework import serializers
+import json
 from decimal import Decimal
+
+from rest_framework import serializers
 
 
 class DashboardStatsSerializer(serializers.Serializer):
@@ -318,6 +320,76 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
     reservation_status = serializers.SerializerMethodField()
     payment_status = serializers.SerializerMethodField()
     user = serializers.SerializerMethodField()
+    ota_extranet_url = serializers.SerializerMethodField()
+    ota_property_name = serializers.SerializerMethodField()
+    ota_room_label = serializers.SerializerMethodField()
+    # From guest-notes meta (Booking.com ingest)
+    ota_meal_plan = serializers.SerializerMethodField()
+    ota_price_currency = serializers.SerializerMethodField()
+    ota_commission_formatted = serializers.SerializerMethodField()
+    ota_synced_at = serializers.SerializerMethodField()
+    ota_charges = serializers.SerializerMethodField()
+    ota_adults = serializers.SerializerMethodField()
+    ota_children = serializers.SerializerMethodField()
+    ota_book_date = serializers.SerializerMethodField()
+    ota_length_of_stay = serializers.SerializerMethodField()
+    ota_guest_country = serializers.SerializerMethodField()
+    ota_total_price_formatted = serializers.SerializerMethodField()
+    ota_booking_number_meta = serializers.SerializerMethodField()
+
+    def _ota_notes_meta(self, obj):
+        return obj._guest_meta()
+
+    def get_ota_extranet_url(self, obj):
+        return getattr(obj, "ota_extranet_url", None)
+
+    def get_ota_property_name(self, obj):
+        return getattr(obj, "ota_property_name", None)
+
+    def get_ota_room_label(self, obj):
+        return getattr(obj, "ota_room_label", None)
+
+    def get_ota_meal_plan(self, obj):
+        return self._ota_notes_meta(obj).get("ota_meal_plan") or None
+
+    def get_ota_price_currency(self, obj):
+        return self._ota_notes_meta(obj).get("ota_currency") or None
+
+    def get_ota_commission_formatted(self, obj):
+        return self._ota_notes_meta(obj).get("ota_commission_formatted") or None
+
+    def get_ota_synced_at(self, obj):
+        return self._ota_notes_meta(obj).get("ota_synced_at") or None
+
+    def get_ota_charges(self, obj):
+        raw = self._ota_notes_meta(obj).get("ota_charges_json")
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+
+    def get_ota_adults(self, obj):
+        return self._ota_notes_meta(obj).get("ota_adults") or None
+
+    def get_ota_children(self, obj):
+        return self._ota_notes_meta(obj).get("ota_children") or None
+
+    def get_ota_book_date(self, obj):
+        return self._ota_notes_meta(obj).get("ota_book_date") or None
+
+    def get_ota_length_of_stay(self, obj):
+        return self._ota_notes_meta(obj).get("ota_length_of_stay") or None
+
+    def get_ota_guest_country(self, obj):
+        return self._ota_notes_meta(obj).get("ota_guest_country") or None
+
+    def get_ota_total_price_formatted(self, obj):
+        return self._ota_notes_meta(obj).get("ota_total_price_formatted") or None
+
+    def get_ota_booking_number_meta(self, obj):
+        return self._ota_notes_meta(obj).get("ota_booking_number") or None
 
     def get_booking_status(self, obj):
         v = obj.booking_status
@@ -394,6 +466,23 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
             "reservation_status",
             "payment_status",
             "user",
+            "ota_source",
+            "ota_reservation_id",
+            "ota_extranet_url",
+            "ota_property_name",
+            "ota_room_label",
+            "ota_meal_plan",
+            "ota_price_currency",
+            "ota_commission_formatted",
+            "ota_synced_at",
+            "ota_charges",
+            "ota_adults",
+            "ota_children",
+            "ota_book_date",
+            "ota_length_of_stay",
+            "ota_guest_country",
+            "ota_total_price_formatted",
+            "ota_booking_number_meta",
         ]
         read_only_fields = fields
 

@@ -6,6 +6,41 @@ Use this guide to push the **Skyline Tours Room Booking** project to GitHub with
 
 ---
 
+## Fast path — push the full tree (recommended, Apr 2026+)
+
+All git commands run from **`skyline_booking/`** (the folder that contains `backend/`, `mobile/`, `docs/`).
+
+1. Open **Command Prompt** (recommended if your path contains an apostrophe in `Project's` — some tools break on that character):
+
+   ```cmd
+   cd /d "E:\Project's\Sky-Line-Tours\Room-Booking\skyline_booking"
+   ```
+
+2. Review what will ship: [COMMIT_MANIFEST_2026-04-14.md](COMMIT_MANIFEST_2026-04-14.md) (file list + Option A / Option B commits).
+
+3. **One-step push** — double-click **`push_to_github.bat`** in `skyline_booking/` (same folder as `backend/`). It runs `git add -A`, then `git commit -F docs\COMMIT_BODY_OTA_2026.txt`, then `git push origin main`.
+
+4. **Manual equivalent:**
+
+   ```cmd
+   git add -A
+   git status
+   git commit -F docs\COMMIT_BODY_OTA_2026.txt
+   git push origin main
+   ```
+
+The long-form commit message lives in [COMMIT_BODY_OTA_2026.txt](COMMIT_BODY_OTA_2026.txt) so you get a **detailed, per-area explanation** in a single merge-style commit.
+
+**If `cd` fails** (rare tools misparsing `Project's`), use the repo’s [git_helper.py](../git_helper.py) so the path is never typed into a broken shell:
+
+```cmd
+python path\to\skyline_booking\git_helper.py add -A
+python path\to\skyline_booking\git_helper.py commit -F docs\COMMIT_BODY_OTA_2026.txt
+python path\to\skyline_booking\git_helper.py push origin main
+```
+
+---
+
 ## Branch strategy
 
 | Branch | Purpose |
@@ -259,3 +294,27 @@ git add backend/ mobile/ shared/ docker-compose.yml scripts/
 git commit -m "feat: backend OAuth and schema alignment; Expo mobile and shared updates"
 git push origin main
 ```
+
+---
+
+## April 2026 — OTA Booking.com + CardLock auto-sync (single release commit)
+
+From **`skyline_booking/`**:
+
+1. Review [COMMIT_MANIFEST_2026-04-14.md](COMMIT_MANIFEST_2026-04-14.md) (per-file explanations and Option B split commits).
+2. Ensure Celery Beat WAL files are not tracked (see manifest “Before you commit”).
+3. **One command** (uses the prepared message body):
+
+   ```cmd
+   push_to_github.bat
+   ```
+
+   Or manually:
+
+   ```cmd
+   git add -A
+   git commit -F docs\COMMIT_BODY_OTA_2026.txt
+   git push origin main
+   ```
+
+**Remote:** `https://github.com/sureshbarach2001/skyline-tours-booking-system.git`

@@ -15,6 +15,8 @@ class AdminBookingFilter(rf.FilterSet):
     booking_status = rf.CharFilter(method="filter_status_alias")
     reservation_status = rf.CharFilter(method="filter_reservation_status")
     payment_status = rf.CharFilter(method="filter_payment_status")
+    ota_source = rf.CharFilter(method="filter_ota_source")
+    has_ota = rf.BooleanFilter(method="filter_has_ota")
     room_id = rf.NumberFilter(field_name="room_id")
     check_in_from = rf.DateFilter(field_name="check_in", lookup_expr="gte")
     check_in_to = rf.DateFilter(field_name="check_in", lookup_expr="lte")
@@ -65,6 +67,21 @@ class AdminBookingFilter(rf.FilterSet):
             return qs.filter(canceled=True)
         return qs
 
+    def filter_ota_source(self, qs, name, value):
+        if not value:
+            return qs
+        v = value.strip().lower()
+        if v in ("all", "any"):
+            return qs
+        if v == "direct":
+            return qs.filter(Q(ota_source__isnull=True) | Q(ota_source=""))
+        return qs.filter(ota_source__iexact=v)
+
+    def filter_has_ota(self, qs, name, value):
+        if value is not True:
+            return qs
+        return qs.exclude(Q(ota_source__isnull=True) | Q(ota_source=""))
+
     def filter_search(self, qs, name, value):
         if not value:
             return qs
@@ -80,6 +97,9 @@ class AdminBookingFilter(rf.FilterSet):
             | Q(user__username__icontains=v)
             | Q(user__first_name__icontains=v)
             | Q(user__last_name__icontains=v)
+            | Q(ota_source__icontains=v)
+            | Q(ota_reservation_id__icontains=v)
+            | Q(notes__icontains=v)
             | Q(room__room_number__icontains=v)
             | Q(room__room_name__icontains=v)
         )

@@ -3,12 +3,55 @@ from django.conf import settings
 from django.db import migrations, models
 
 
-class Migration(migrations.Migration):
-    initial = False
+def _bootstrap_sqlite(apps, schema_editor):
+    """Create physical user tables on SQLite before state-only User model (tests). No-op on PostgreSQL."""
+    conn = schema_editor.connection
+    if conn.vendor != "sqlite":
+        return
+    with conn.cursor() as cursor:
+        cursor.execute(
+            'SELECT 1 FROM sqlite_master WHERE type="table" AND name="users"'
+        )
+        if cursor.fetchone():
+            return
+    schema_editor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS "user_types" (
+            "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+            "type" varchar(50) NOT NULL UNIQUE
+        );
+        """
+    )
+    schema_editor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS "users" (
+            "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+            "username" varchar(150) NOT NULL UNIQUE,
+            "email" varchar(255) NOT NULL UNIQUE,
+            "password_hash" varchar(128) NOT NULL DEFAULT '',
+            "firstname" varchar(100) NOT NULL DEFAULT '',
+            "middlename" varchar(100) NULL,
+            "lastname" varchar(100) NOT NULL DEFAULT '',
+            "nationality" varchar(100) NULL,
+            "preferred_language" varchar(10) NOT NULL DEFAULT 'en',
+            "mobile" varchar(20) NULL,
+            "creationdate" datetime NOT NULL,
+            "is_active" integer NOT NULL DEFAULT 1,
+            "is_verified" integer NOT NULL DEFAULT 0,
+            "user_type_id" bigint NULL REFERENCES "user_types" ("id") DEFERRABLE INITIALLY DEFERRED
+        );
+        """
+    )
 
-    dependencies = [
-        ("accounts", "0000_sqlite_bootstrap"),
-    ]
+
+def _noop_reverse(apps, schema_editor):
+    pass
+
+
+class Migration(migrations.Migration):
+    initial = True
+
+    dependencies = []
     # swappable_dependency() in third-party apps targets ("accounts", "__first__") only — User exists in
     # state after this migration, not after 0000. Without run_before, social_django / allauth / simplejwt
     # 0001_initial can apply first and fail with "Related model 'accounts.user' cannot be resolved".
@@ -20,6 +63,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(_bootstrap_sqlite, _noop_reverse),
         migrations.SeparateDatabaseAndState(
             state_operations=[
                 migrations.CreateModel(

@@ -68,9 +68,11 @@ htmlcov/
 .pytest_cache/
 *.cover
 
-# Celery Beat (local schedule DB)
+# Celery Beat (local schedule DB; includes SQLite WAL sidecar files)
 celerybeat-schedule
 celerybeat-schedule.*
+celerybeat-schedule-shm
+celerybeat-schedule-wal
 
 # Misc
 *.bak

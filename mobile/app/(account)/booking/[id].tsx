@@ -88,6 +88,7 @@ export default function BookingDetailScreen() {
     queryKey: ["reservation", id],
     queryFn: () => reservationsService.getById(id!),
     enabled: !!id,
+    retry: 1,
   });
 
   const cancelMutation = useMutation({
@@ -191,6 +192,27 @@ export default function BookingDetailScreen() {
             </Text>
             <Text className="text-sm text-gray-500">Status: {lifecycle}</Text>
           </View>
+          {reservation.ota_source ? (
+            <View className="mt-4 pt-4 border-t border-gray-200">
+              <Text className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                {t("ota.booked_via")}
+              </Text>
+              <Text className="text-sm text-gray-800">
+                {reservation.ota_source === "booking.com" ? "Booking.com" : reservation.ota_source}
+                {reservation.ota_reservation_id
+                  ? ` · ${t("ota.ref")}: ${reservation.ota_reservation_id}`
+                  : ""}
+              </Text>
+              {reservation.ota_room_label ? (
+                <Text className="text-xs text-gray-600 mt-1" numberOfLines={3}>
+                  {reservation.ota_room_label}
+                </Text>
+              ) : null}
+              {reservation.ota_property_name ? (
+                <Text className="text-xs text-gray-500 mt-1">{reservation.ota_property_name}</Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <View className={`${rowClass} flex-wrap gap-2`}>

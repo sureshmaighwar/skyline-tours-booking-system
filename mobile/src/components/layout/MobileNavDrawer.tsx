@@ -15,7 +15,7 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter, usePathname } from "expo-router";
+import { useRouter, usePathname, useSegments } from "expo-router";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -27,6 +27,8 @@ import { useTranslation } from "@/hooks/useTranslation";
 import type { AuthState } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
 
+import { MAIN_NAV_ITEMS, isNavItemActive } from "./navConfig";
+
 const DRAWER_WIDTH = 280;
 const ANIM_DURATION = 250;
 
@@ -35,25 +37,13 @@ export interface MobileNavDrawerProps {
   onClose: () => void;
 }
 
-const NAV_ITEMS: { path: string; labelKey: string; icon: string }[] = [
-  { path: "/(tabs)", labelKey: "nav.home", icon: "home-outline" },
-  { path: "/(tabs)/rooms", labelKey: "nav.rooms", icon: "bed-outline" },
-  { path: "/(tabs)/about", labelKey: "nav.about", icon: "information-outline" },
-  { path: "/(tabs)/contact", labelKey: "nav.contact", icon: "email-outline" },
-  { path: "/(tabs)/bookings", labelKey: "nav.bookings", icon: "calendar-check-outline" },
-  { path: "/(tabs)/profile", labelKey: "nav.profile", icon: "account-outline" },
-];
-
-function isPathActive(pathname: string, itemPath: string): boolean {
-  if (itemPath === "/(tabs)") return pathname === "/(tabs)" || pathname === "/";
-  return pathname.startsWith(itemPath);
-}
-
 export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const pathname = usePathname();
+  const segments = useSegments() as string[];
   const token = useAuthStore((s: AuthState) => s.token);
+  const navItems = MAIN_NAV_ITEMS.filter((item) => !item.authOnly || token);
   const isRTL = I18nManager.isRTL;
   const [showModal, setShowModal] = useState(visible);
   const translateX = useSharedValue(isRTL ? -DRAWER_WIDTH : DRAWER_WIDTH);
@@ -130,8 +120,8 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
             </Pressable>
           </View>
           <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-            {NAV_ITEMS.map((item) => {
-              const active = isPathActive(pathname || "", item.path);
+            {navItems.map((item) => {
+              const active = isNavItemActive(pathname || "", item.path, segments);
               return (
                 <Pressable
                   key={item.path}

@@ -19,7 +19,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 
-import { SearchBar, Button, Input } from "@/components/ui";
+import { SearchBar, Button, Input, Badge } from "@/components/ui";
 import { FadeInViewDelayed } from "@/components/ui/Animated";
 import { colors } from "@/components/ui/theme";
 import {
@@ -36,6 +36,7 @@ import { formatCurrency } from "@/utils/currency";
 import { getErrorMessage } from "@/utils/errorHandler";
 
 const STATUS_FILTERS = ["all", "confirmed", "canceled", "hold", "pending", "completed"] as const;
+const SOURCE_FILTERS = ["all", "ota", "booking.com", "direct"] as const;
 
 export default function AdminReservationsScreen() {
   const { t } = useTranslation();
@@ -49,6 +50,7 @@ export default function AdminReservationsScreen() {
   const [checkInTo, setCheckInTo] = useState("");
   const [checkOutFrom, setCheckOutFrom] = useState("");
   const [checkOutTo, setCheckOutTo] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<(typeof SOURCE_FILTERS)[number]>("all");
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -56,6 +58,7 @@ export default function AdminReservationsScreen() {
     page,
     page_size: pageSize,
     search: search.trim() || undefined,
+    ota_source: sourceFilter !== "all" ? sourceFilter : undefined,
     reservation_status: statusFilter && statusFilter !== "all" ? statusFilter : undefined,
     check_in_from: checkInFrom.trim() || undefined,
     check_in_to: checkInTo.trim() || undefined,
@@ -63,9 +66,10 @@ export default function AdminReservationsScreen() {
     check_out_to: checkOutTo.trim() || undefined,
   };
 
-  const { data, isLoading, isRefetching, refetch } = useQuery({
+  const { data, isLoading, isRefetching, refetch, isError, error: listError } = useQuery({
     queryKey: ["admin", "reservations", listParams],
     queryFn: () => getAdminReservations(listParams),
+    retry: 1,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin", "reservations"] });
@@ -95,6 +99,9 @@ export default function AdminReservationsScreen() {
         const qp: Record<string, string> = {};
         const s = search.trim();
         if (s) qp.search = s;
+        if (sourceFilter === "ota") qp.has_ota = "true";
+        if (sourceFilter === "direct") qp.ota_source = "direct";
+        if (sourceFilter === "booking.com") qp.ota_source = "booking.com";
         if (statusFilter && statusFilter !== "all") qp.reservation_status = statusFilter;
         if (checkInFrom.trim()) qp.check_in_from = checkInFrom.trim();
         if (checkInTo.trim()) qp.check_in_to = checkInTo.trim();
@@ -145,6 +152,39 @@ export default function AdminReservationsScreen() {
                 ]}
               >
                 {s === "all" ? t("reservations.filter_all") : t(`reservations.status_${s}`, { defaultValue: s })}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={[adminStyles.filterRow, { flexDirection: rowDir, flexWrap: "wrap", marginTop: -6 }]}>
+        {SOURCE_FILTERS.map((s) => {
+          const active = sourceFilter === s;
+          return (
+            <Pressable
+              key={s}
+              onPress={() => {
+                setSourceFilter(s);
+                setPage(1);
+              }}
+              style={[
+                adminStyles.filterChip,
+                active ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
+              ]}
+            >
+              <Text
+                style={[
+                  adminStyles.filterChipText,
+                  active ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
+                ]}
+              >
+                {s === "all"
+                  ? t("common.all", { defaultValue: "All sources" })
+                  : s === "ota"
+                    ? t("reservations.source_all_ota")
+                    : s === "booking.com"
+                      ? "Booking.com"
+                      : s}
               </Text>
             </Pressable>
           );
@@ -234,6 +274,12 @@ export default function AdminReservationsScreen() {
           {t("admin.total_count")}: {data.count}
         </Text>
       )}
+      {isError ? (
+        <View style={[adminStyles.card, { marginBottom: 12, borderColor: colors.warning, borderWidth: 1 }]}>
+          <Text style={adminStyles.statLabel}>{getErrorMessage(listError)}</Text>
+          <Button title={t("common.retry")} variant="outline" size="sm" onPress={() => refetch()} style={{ marginTop: 8 }} />
+        </View>
+      ) : null}
       {isLoading ? (
         <View style={styles.loadingWrap}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -256,11 +302,32 @@ export default function AdminReservationsScreen() {
               <FadeInViewDelayed delayMs={Math.min(index * 40, 200)}>
                 <View style={[adminStyles.card, { flexDirection: rowDir }]}>
                   <Pressable style={{ flex: 1 }} onPress={() => openDetail(item.id)}>
-                    <Text style={[adminStyles.filterChipText, { color: colors.gray900 }]}>{refLabel(item)}</Text>
+                    <View style={{ flexDirection: rowDir, alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <Text style={[adminStyles.filterChipText, { color: colors.gray900 }]}>{refLabel(item)}</Text>
+                      {item.ota_source ? (
+                        <Badge variant="info" size="sm">
+                          <Text style={{ fontWeight: "700" }}>
+                            {item.ota_source === "booking.com" ? "Booking.com" : item.ota_source}
+                            {item.ota_reservation_id ? ` · ${item.ota_reservation_id}` : ""}
+                          </Text>
+                        </Badge>
+                      ) : (
+                        <Badge variant="success" size="sm">
+                          <Text style={{ fontWeight: "700" }}>{t("admin.reservation_detail.badge_direct")}</Text>
+                        </Badge>
+                      )}
+                    </View>
                     <Text style={adminStyles.statLabel}>
                       {item.room?.room_number ?? item.room_id} · {item.check_in_date ?? item.check_in} –{" "}
                       {item.check_out_date ?? item.check_out}
                     </Text>
+                    {(item.guest_first_name || item.guest_last_name || item.guest_email) ? (
+                      <Text style={adminStyles.statLabel}>
+                        {(item.guest_first_name || item.guest_last_name)
+                          ? `${item.guest_first_name ?? ""} ${item.guest_last_name ?? ""}`.trim()
+                          : item.guest_email}
+                      </Text>
+                    ) : null}
                     <Text style={[adminStyles.filterChipText, { color: colors.primary, marginTop: 4 }]}>
                       {formatCurrency(item.total_price ?? item.total_payment)}
                     </Text>

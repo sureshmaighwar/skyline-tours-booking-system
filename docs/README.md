@@ -10,8 +10,15 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 |----------|-------------|
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | **Start here** — where to find each doc (single reference) |
 | [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) | March 2026 updates: OAuth, CORS, migrations, demo seed |
+| [COMMIT_MANIFEST_2026-04-14.md](COMMIT_MANIFEST_2026-04-14.md) | April 2026: GitHub push checklist, **file-by-file commit body** (`COMMIT_BODY_OTA_2026.txt`), Option B multi-commit |
 | [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) | Area-by-area map of what changed (backend, mobile, docs) |
+| [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) | Branch strategy, meaningful commits, remote URL, `push_to_github.bat` |
 | [REDIS_SETUP_WINDOWS.md](REDIS_SETUP_WINDOWS.md) | Redis on Windows for Celery/Channels/cache |
+| [BOOKING_COM_AUTO_SYNC.md](BOOKING_COM_AUTO_SYNC.md) | Booking.com Celery/file ingest and HTTP API |
+| [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md) | Extranet scraper (`booking.com_scraping`) → database & UI mapping |
+| [DOOR_LOCK_AUTO_SYNC.md](DOOR_LOCK_AUTO_SYNC.md) | CardLock HTTP ingest, optional MDB poll, Celery heartbeat |
+| [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md) | Copy-paste auto-sync setup: Booking.com JSON + CardLock (Celery or Task Scheduler) |
+| [AUTO_SYNC_MONITORING.md](AUTO_SYNC_MONITORING.md) | Logs, Celery task results, DB checks, troubleshooting |
 | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) | **Full project guide** — APIs, auth, security, DB, mobile, design, shared (module-by-module) |
 | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | Module-by-module analysis: backend config & apps, mobile, shared |
 | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) | Complete project file tree and URL mount points |
@@ -24,7 +31,6 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [MOBILE_MIGRATION_GUIDE.md](MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
 | [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) | Shared vs platform-specific code; imports; testing |
 | [editor/README.md](editor/README.md) | Editor/Cursor-related exports (optional) |
-| [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) | Push to GitHub: branches, commits, script |
 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | Deployment: Docker, Nginx, SSL, scripts, CI/CD |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Backup and restore procedures |
 | [MONITORING.md](MONITORING.md) | Health, metrics, Sentry, logging |

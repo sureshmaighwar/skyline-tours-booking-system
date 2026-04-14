@@ -16,7 +16,7 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter, usePathname } from "expo-router";
+import { useRouter, usePathname, useSegments } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -27,26 +27,14 @@ import { useAuthStore } from "@/store/authStore";
 import { currencyCode } from "@/utils/currency";
 
 import { MobileNavDrawer } from "./MobileNavDrawer";
+import { MAIN_NAV_ITEMS, isNavItemActive } from "./navConfig";
 
 const HEADER_HEIGHT_DESKTOP = 80;
 const HEADER_HEIGHT_MOBILE = 60;
 const TOUCH_MIN = 44;
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
-const NAV_LINKS: { path: string; labelKey: string }[] = [
-  { path: "/(tabs)", labelKey: "nav.home" },
-  { path: "/(tabs)/rooms", labelKey: "nav.rooms" },
-  { path: "/(tabs)/bookings", labelKey: "nav.bookings" },
-  { path: "/(tabs)/profile", labelKey: "nav.profile" },
-  { path: "/(tabs)/about", labelKey: "nav.about" },
-  { path: "/(tabs)/contact", labelKey: "nav.contact" },
-];
 const BRAND_LOGO = require("../../../assets/images/logo.png");
-
-function isPathActive(pathname: string, path: string): boolean {
-  if (path === "/(tabs)") return pathname === "/(tabs)" || pathname === "/";
-  return pathname?.startsWith(path);
-}
 
 export interface HeaderProps {
   title?: string;
@@ -57,6 +45,7 @@ export interface HeaderProps {
 export function Header({ title, showBack = false }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const segments = useSegments() as string[];
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { t } = useTranslation();
@@ -68,6 +57,8 @@ export function Header({ title, showBack = false }: HeaderProps) {
   const isDesktop = width >= 768;
   const headerHeight = isDesktop ? HEADER_HEIGHT_DESKTOP : HEADER_HEIGHT_MOBILE;
   const paddingTop = Platform.OS === "ios" ? insets.top : 12;
+
+  const navLinks = MAIN_NAV_ITEMS.filter((item) => !item.authOnly || token);
 
   const handleBack = useCallback(() => {
     try {
@@ -169,8 +160,8 @@ export function Header({ title, showBack = false }: HeaderProps) {
               </Pressable>
             ) : (
               <View style={[styles.navLinks, isRTL && styles.navLinksRTL]}>
-                {NAV_LINKS.map((item) => {
-                  const active = isPathActive(pathname || "", item.path);
+                {navLinks.map((item) => {
+                  const active = isNavItemActive(pathname || "", item.path, segments);
                   return (
                     <Pressable
                       key={item.path}

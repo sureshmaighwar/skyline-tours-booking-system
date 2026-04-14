@@ -11,7 +11,12 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **README.md** | Project overview, version, stack, quick start (backend + mobile), OAuth/CORS/demo seed, tech summary, env, links to docs |
 | **.env.example** | Template for `.env` (Django, Postgres, Redis, Celery, CORS/CSRF for Expo web, OAuth, email, optional locks/payments) |
 | **docs/CHANGELOG_2026-03.md** | March 2026 release highlights, upgrade steps, links to migration and Redis docs |
+| **docs/COMMIT_MANIFEST_2026-04-14.md** | GitHub push: per-area commit body, `git commit -F docs/COMMIT_BODY_OTA_2026.txt`, `push_to_github.bat`, path-with-apostrophe note |
 | **docs/COMMIT_MANIFEST_2026-03-30.md** | Area-by-area explanation of backend, mobile, and docs (companion to Git history) |
+| **docs/BOOKING_COM_SCRAPER_INTEGRATION.md** | How `booking.com_scraping` works and how to map guest/reservation data into Stayline DB and UI |
+| **docs/AUTO_SYNC_QUICKSTART.md** | Copy-paste auto-sync: env, scripts, Celery or Windows Task Scheduler, Docker overlay |
+| **docs/AUTO_SYNC_MONITORING.md** | Celery logs, task results, system health, DB checks, troubleshooting |
+| **scripts/README.md** | Auto-sync helper scripts under `skyline_booking/scripts/` |
 
 ---
 
@@ -19,7 +24,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 
 | File | Purpose |
 |------|---------|
-| **docs/README.md** | Index of all documentation (this folder, backend, mobile, shared) |
+| **docs/README.md** | Index of all documentation (this folder, backend, mobile, shared); includes auto-sync quick start & monitoring |
 | **docs/DOCUMENTATION_MAP.md** | This file — where to find each doc |
 | **docs/PROJECT_OVERVIEW.md** | Module-by-module analysis: backend config & apps, mobile, shared, data flow |
 | **docs/FILE_STRUCTURE.md** | Full file tree and URL mount points |

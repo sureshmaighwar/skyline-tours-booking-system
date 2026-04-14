@@ -90,6 +90,9 @@ class ReservationSerializer(serializers.ModelSerializer):
     guest_last_name = serializers.SerializerMethodField()
     newsletter_subscribed = serializers.SerializerMethodField()
     is_guest_booking = serializers.SerializerMethodField()
+    ota_extranet_url = serializers.SerializerMethodField()
+    ota_property_name = serializers.SerializerMethodField()
+    ota_room_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
@@ -103,6 +106,11 @@ class ReservationSerializer(serializers.ModelSerializer):
             "room_name",
             "platform",
             "platform_name",
+            "ota_source",
+            "ota_reservation_id",
+            "ota_extranet_url",
+            "ota_property_name",
+            "ota_room_label",
             "creation_date",
             "check_in",
             "check_out",
@@ -164,6 +172,15 @@ class ReservationSerializer(serializers.ModelSerializer):
 
     def get_is_guest_booking(self, obj):
         return obj.is_guest_booking
+
+    def get_ota_extranet_url(self, obj):
+        return obj.ota_extranet_url
+
+    def get_ota_property_name(self, obj):
+        return obj.ota_property_name
+
+    def get_ota_room_label(self, obj):
+        return obj.ota_room_label
 
     def validate(self, attrs):
         check_in = attrs.get("check_in") or getattr(self.instance, "check_in", None)

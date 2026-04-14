@@ -34,6 +34,8 @@ requests>=2.31,<3
 # Door locks: encryption, MQTT
 cryptography>=42.0,<43
 paho-mqtt>=2.0,<3
+# CardLock: optional direct MDB polling on Windows (Microsoft Access Database Engine + ODBC)
+pyodbc>=5.0,<6
 # Admin reports export
 openpyxl>=3.1,<4
 reportlab>=4.0,<5

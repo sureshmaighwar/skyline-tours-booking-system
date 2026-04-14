@@ -1,0 +1,34 @@
+# Optional overlay: mount Booking.com scraper JSON into the stack and point Django at it.
+#
+# From this directory (skyline_booking):
+#   docker compose -f docker-compose.yml -f docker-compose.sync.yml up -d
+#
+# Prerequisites:
+#   - Host path ../booking.com_scraping/output/bookings_state.json exists (or will appear when the scraper runs).
+#   - In .env you can omit BOOKING_COM_STATE_JSON_PATH when using this file; the overlay sets it for web/celery/beat.
+#
+# CardLock (.mdb) + pyodbc inside Linux containers is usually impractical (no Access ODBC). Prefer
+# website_sync on Windows posting to /api/integrations/cardlock/events/ with CARDLOCK_INGEST_SECRET.
+# If you truly need MDB from the host, uncomment the cardlock_db volume on celery and set CARDLOCK_DATABASE_PATH.
+
+services:
+  web:
+    environment:
+      BOOKING_COM_STATE_JSON_PATH: /scraper_output/bookings_state.json
+    volumes:
+      - ../booking.com_scraping/output:/scraper_output:ro
+
+  celery:
+    environment:
+      BOOKING_COM_STATE_JSON_PATH: /scraper_output/bookings_state.json
+    volumes:
+      - ../booking.com_scraping/output:/scraper_output:ro
+      # - /host/path/to/CardLock:/cardlock_db:ro
+    # environment:
+    #   CARDLOCK_DATABASE_PATH: /cardlock_db/CardLock.mdb
+
+  celery-beat:
+    environment:
+      BOOKING_COM_STATE_JSON_PATH: /scraper_output/bookings_state.json
+    volumes:
+      - ../booking.com_scraping/output:/scraper_output:ro

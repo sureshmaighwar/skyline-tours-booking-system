@@ -47,6 +47,12 @@ export function ReservationCard({
   const status = reservationLifecycleStatus(reservation);
   const paymentStatus = reservationPaymentUiStatus(reservation);
   const refLabel = reservationReferenceFromId(reservation.id);
+  const otaLabel =
+    reservation.ota_source === "booking.com"
+      ? "Booking.com"
+      : reservation.ota_source
+        ? reservation.ota_source
+        : null;
 
   const statusVariant =
     status === "cancelled"
@@ -119,6 +125,15 @@ const styles = StyleSheet.create({
   },
   headerRTL: {
     flexDirection: "row-reverse",
+  },
+  otaBadge: {
+    alignSelf: "flex-start",
+    marginBottom: spacing[2],
+  },
+  otaRoomLabel: {
+    fontSize: 12,
+    color: colors.gray600,
+    marginBottom: spacing[2],
   },
   ref: {
     ...typography.sm,

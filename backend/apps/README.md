@@ -6,8 +6,8 @@ All Django applications live under `backend/apps/`. Each app has its own **READM
 |-----|---------|------------|
 | [accounts](accounts/README.md) | Auth & users (register, login, JWT, verify-email, password-reset) | `/api/auth/` |
 | [rooms](rooms/README.md) | Room types, amenities, room catalog, availability | `/api/rooms/` |
-| [bookings](bookings/README.md) | Reservations, holds, reviews; Celery emails | `/api/bookings/` |
-| [door_locks](door_locks/README.md) | Smart lock control, cards, access logs | `/api/locks/`, `/api/door-locks/` |
+| [bookings](bookings/README.md) | Reservations, holds, reviews; Celery emails; **Booking.com OTA** ingest (file + HTTP) | `/api/bookings/` |
+| [door_locks](door_locks/README.md) | Smart lock control, cards, access logs; **CardLock** HTTP/MDB ingest | `/api/locks/`, `/api/door-locks/` |
 | [payments](payments/README.md) | Payments, gateway, refunds, webhook; Celery timeout & reminders | `/api/payments/` |
 | [maintenance](maintenance/README.md) | Room maintenance schedules | `/api/maintenance/` |
 

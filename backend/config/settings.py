@@ -41,6 +41,12 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
 # website_sync / CardLock MDB agent: Bearer token or X-Cardlock-Ingest-Key must match this value.
 CARDLOCK_INGEST_SECRET = os.environ.get("CARDLOCK_INGEST_SECRET", "").strip()
+# Optional: Django reads CardLock.mdb directly (Windows + Microsoft Access ODBC driver + pyodbc).
+CARDLOCK_DATABASE_PATH = os.environ.get("CARDLOCK_DATABASE_PATH", "").strip()
+CARDLOCK_DATABASE_PASSWORD = os.environ.get("CARDLOCK_DATABASE_PASSWORD", "pradlock")
+CARDLOCK_ODBC_DRIVER = os.environ.get(
+    "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
+).strip()
 
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
@@ -235,6 +241,33 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+# Optional: ingest Booking.com scraper JSON on an interval (shared path with scraper output).
+_BOOKING_COM_STATE_JSON_PATH = os.environ.get("BOOKING_COM_STATE_JSON_PATH", "").strip()
+# Default 300s (5 min): scraper often writes less frequently; override via .env.
+_BOOKING_COM_INGEST_INTERVAL = float(os.environ.get("BOOKING_COM_INGEST_INTERVAL_SECONDS", "300"))
+if _BOOKING_COM_STATE_JSON_PATH:
+    CELERY_BEAT_SCHEDULE["ingest-booking-com-json"] = {
+        "task": "apps.bookings.tasks.ingest_booking_com_from_file",
+        "schedule": _BOOKING_COM_INGEST_INTERVAL,
+    }
+
+# CardLock: Stayline ingests via HTTP POST from website_sync (no MDB reader in Django).
+# Optional beat task logs ingest health (counts / last event) for monitoring. Set to 0 to disable.
+_CARDLOCK_BEAT_INTERVAL = float(os.environ.get("CARDLOCK_INGEST_BEAT_INTERVAL_SECONDS", "120"))
+if _CARDLOCK_BEAT_INTERVAL > 0:
+    CELERY_BEAT_SCHEDULE["sync-door-lock-ingest-heartbeat"] = {
+        "task": "apps.door_locks.tasks.sync_door_lock_data",
+        "schedule": _CARDLOCK_BEAT_INTERVAL,
+    }
+
+# Booking.com OTA ingest (API + management command)
+BOOKING_COM_INGEST_SECRET = os.environ.get("BOOKING_COM_INGEST_SECRET", "").strip()
+BOOKING_COM_FALLBACK_ROOM_NUMBER = os.environ.get("BOOKING_COM_FALLBACK_ROOM_NUMBER", "").strip()
+BOOKING_COM_RECONCILE_ON_INGEST = os.environ.get(
+    "BOOKING_COM_RECONCILE_ON_INGEST", "1"
+).strip() in ("1", "true", "yes")
+BOOKING_COM_STATE_JSON_PATH = _BOOKING_COM_STATE_JSON_PATH
+
 # Django Channels - Redis as channel layer (use in-memory when USE_LOCAL_CACHE=1)
 if _USE_LOCAL_CACHE:
     CHANNEL_LAYERS = {
@@ -359,7 +392,7 @@ BOOKING_TAX_RATE = float(os.environ.get("BOOKING_TAX_RATE", "0.10"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Test database: SQLite in-memory when running tests (avoids empty Postgres without public.users).
-# accounts.0001 uses SeparateDatabaseAndState with empty DB ops for User — only 0000_sqlite_bootstrap
+# accounts.0001 uses SeparateDatabaseAndState with empty DB ops for User on Postgres; RunPython bootstraps SQLite tests
 # creates physical ``users`` on SQLite. Postgres test DBs must therefore use SQLite, or use external DDL.
 # Covers: RUNNING_TESTS=1, pytest, ``manage.py test``, and wrappers (e.g. ``coverage run manage.py test``).
 if _running_tests():

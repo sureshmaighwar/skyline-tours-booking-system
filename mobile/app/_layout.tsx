@@ -86,6 +86,8 @@ LogBox.ignoreLogs([
   "Failed to decode downloaded font",
   "OTS parsing error",
   "invalid sfntVersion",
+  "Image: style.resizeMode is deprecated",
+  "Image: style.tintColor is deprecated",
 ]);
 
 // Force Error Boundary correctly in Expo web layout

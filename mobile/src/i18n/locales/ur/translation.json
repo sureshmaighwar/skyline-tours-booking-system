@@ -144,6 +144,7 @@
     "home": "ہوم",
     "rooms": "رومز",
     "bookings": "بکنگز",
+    "my_bookings": "میری بکنگز",
     "profile": "پروفائل",
     "contact": "رابطہ",
     "explore": "ایکسپلور"
@@ -316,7 +317,10 @@
     "no_card_stored": "ہم آپ کے کارڈ کی تفصیلات محفوظ نہیں کرتے۔",
     "processing": "ادائیگی پر کارروائی ہو رہی ہے...",
     "insufficient_funds": "ناکافی فنڈز",
-    "card_declined": "کارڈ مسترد"
+    "card_declined": "کارڈ مسترد",
+    "status_paid": "ادا شدہ",
+    "status_pending": "زیر التواء",
+    "status_refunded": "واپس"
   },
   "contact": {
     "support": "سپورٹ سے رابطہ کریں",
@@ -400,6 +404,22 @@
     "user_count": "صارفین کی تعداد",
     "total_count": "کل",
     "booking_detail": "ریزرویشن کی تفصیل",
+    "reservation_detail": {
+      "title": "ریزرویشن",
+      "ota_title": "OTA ریزرویشن",
+      "error_load": "ریزرویشن لوڈ نہیں ہو سکی۔",
+      "direct_booking": "براہ راست / ویب سائٹ",
+      "stay_overview": "قیام کا خلاصہ",
+      "nights": "راتیں",
+      "nights_count": "{{count}} رات(یں)",
+      "length_of_stay": "قیام کی مدت",
+      "financial": "ادائیگی کا خلاصہ",
+      "guest_id_doc": "مہمان کی شناخت / دستاویز",
+      "show_technical": "اندرونی فیلڈز دکھائیں",
+      "hide_technical": "اندرونی فیلڈز چھپائیں",
+      "refresh_data": "ابھی تازہ کریں",
+      "badge_direct": "براہ راست"
+    },
     "add_customer": "کسٹمر شامل کریں",
     "add_employee": "ملازم شامل کریں",
     "employees": "ملازمین",
@@ -453,8 +473,10 @@
   },
   "reservations": {
     "filter_all": "سب",
+    "source_all_ota": "تمام OTA",
     "status_confirmed": "تصدیق شدہ",
     "status_canceled": "منسوخ",
+    "status_cancelled": "منسوخ",
     "status_hold": "ہولڈ",
     "status_pending": "زیر التواء",
     "status_completed": "مکمل",
@@ -502,6 +524,18 @@
     "field_payment_status": "payment_status",
     "field_room_number": "room_number",
     "field_room_name": "room_name"
+  },
+  "ota": {
+    "section_title": "Booking.com / OTA",
+    "source": "ماخذ",
+    "external_id": "بیرونی ریزرویشن ID",
+    "property_name": "پراپرٹی (پلیٹ فارم)",
+    "room_on_platform": "پلیٹ فارم پر کمرہ",
+    "open_extranet": "Booking extranet میں کھولیں",
+    "cannot_open_link": "لنک نہیں کھول سکے۔",
+    "no_extranet_url": "اس ریزرویشن کے لیے extranet URL نہیں۔",
+    "booked_via": "بکنگ ذریعہ",
+    "ref": "حوالہ"
   },
   "user_types": {
     "label": "صارف کی قسم",

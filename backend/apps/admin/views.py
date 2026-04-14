@@ -135,7 +135,13 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_url_kwarg = "id"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminBookingFilter
-    search_fields = ["user__email", "room__room_number", "room__room_name"]
+    search_fields = [
+        "user__email",
+        "room__room_number",
+        "room__room_name",
+        "ota_source",
+        "ota_reservation_id",
+    ]
     ordering_fields = [
         "id",
         "check_in",

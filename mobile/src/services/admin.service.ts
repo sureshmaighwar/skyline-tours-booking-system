@@ -159,6 +159,37 @@ export interface AdminReservation {
   reservation_status?: string;
   payment_status?: string;
   user?: AdminReservationUser | null;
+  /** Booking.com extranet import */
+  ota_source?: string | null;
+  ota_reservation_id?: string | null;
+  ota_extranet_url?: string | null;
+  ota_property_name?: string | null;
+  ota_room_label?: string | null;
+  /** Guest-notes meta from Booking.com ingest */
+  ota_meal_plan?: string | null;
+  ota_price_currency?: string | null;
+  ota_commission_formatted?: string | null;
+  ota_synced_at?: string | null;
+  ota_charges?: Array<{
+    name?: string;
+    amount_flat?: number | null;
+    currency?: string;
+    excluded?: boolean;
+    conditional?: boolean;
+  }> | null;
+  ota_adults?: string | null;
+  ota_children?: string | null;
+  ota_book_date?: string | null;
+  ota_length_of_stay?: string | null;
+  ota_guest_country?: string | null;
+  ota_total_price_formatted?: string | null;
+  ota_booking_number_meta?: string | null;
+  guest_email?: string | null;
+  guest_phone?: string | null;
+  guest_first_name?: string | null;
+  guest_last_name?: string | null;
+  guest_id_number?: string | null;
+  is_guest_booking?: boolean;
 }
 
 export interface AdminReservationsParams {
@@ -169,6 +200,9 @@ export interface AdminReservationsParams {
   /** Legacy alias; sent as `reservation_status` when `reservation_status` omitted. */
   booking_status?: string;
   payment_status?: string;
+  ota_source?: string;
+  /** When true, only reservations with a non-empty OTA source */
+  has_ota?: boolean;
   room_id?: string | number;
   check_in_from?: string;
   check_in_to?: string;
@@ -192,6 +226,8 @@ function reservationListParams(params: AdminReservationsParams): Record<string, 
   const st = params.reservation_status ?? params.booking_status;
   if (st) q.reservation_status = st;
   if (params.payment_status) q.payment_status = params.payment_status;
+  if (params.ota_source) q.ota_source = params.ota_source;
+  if (params.has_ota === true) q.has_ota = "true";
   if (params.room_id != null) q.room_id = params.room_id;
   if (params.check_in_from) q.check_in_from = params.check_in_from;
   if (params.check_in_to) q.check_in_to = params.check_in_to;
