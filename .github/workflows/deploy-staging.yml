@@ -1,19 +1,28 @@
-# Deploy to staging on merge to develop.
-# STAGING_APP_DIR must be the server directory that contains docker-compose.yml (usually the skyline_booking checkout).
-#
-# Skipped unless repository variable ENABLE_STAGING_DEPLOY=true (Settings → Variables → Actions).
+# Staging deploy runs after "Backend tests" succeeds on develop.
+# Manual: Actions → Deploy Staging → Run workflow.
+# Opt out: repository variable ENABLE_STAGING_DEPLOY=false
+# Secrets: STAGING_HOST, STAGING_USER, STAGING_SSH_KEY, STAGING_APP_DIR, STAGING_HEALTH_URL
 name: Deploy Staging
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Backend tests"]
+    types: [completed]
     branches: [develop]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy:
-    if: ${{ vars.ENABLE_STAGING_DEPLOY == 'true' }}
+    if: >-
+      vars.ENABLE_STAGING_DEPLOY != 'false' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'develop' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

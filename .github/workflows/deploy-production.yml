@@ -1,20 +1,28 @@
-# Deploy to production on merge to main.
-# PROD_APP_DIR must be the server directory that contains docker-compose.yml (usually the skyline_booking checkout).
-#
-# Skipped unless repository variable ENABLE_PRODUCTION_DEPLOY=true (Settings → Variables → Actions).
-# Prevents failing runs when PROD_HOST / SSH secrets are not configured yet.
+# Production deploy runs only after "Backend tests" succeeds on main (no race with pytest).
+# Manual: Actions → Deploy Production → Run workflow.
+# Opt out: repository variable ENABLE_PRODUCTION_DEPLOY=false
+# Secrets: PROD_HOST, PROD_USER, PROD_SSH_KEY, PROD_APP_DIR, PROD_HEALTH_URL
 name: Deploy Production
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Backend tests"]
+    types: [completed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy:
-    if: ${{ vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+    if: >-
+      vars.ENABLE_PRODUCTION_DEPLOY != 'false' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     environment: production
     steps:

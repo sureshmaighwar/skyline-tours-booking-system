@@ -4,8 +4,9 @@
 # Run migrations with RUNNING_TESTS=0 so config.settings uses PostgreSQL (not SQLite).
 # Pytest uses settings_test + RUNNING_TESTS=1 for LocMem cache / eager Celery.
 #
-# Docker Hub auto-push (main only): set repo variable ENABLE_DOCKER_HUB_PUSH=true and
-# secrets DOCKERHUB_USERNAME + DOCKERHUB_TOKEN (Settings → Secrets and variables → Actions).
+# Docker Hub: after tests pass on push to main / develop / backend. Tags: :branch, :sha-…,
+# and :latest only from main. Opt out: repo variable ENABLE_DOCKER_HUB_PUSH=false
+# Secrets: DOCKERHUB_USERNAME + DOCKERHUB_TOKEN (Settings → Secrets → Actions).
 name: Backend tests
 
 on:
@@ -94,12 +95,13 @@ jobs:
           RUNNING_TESTS: "1"
         run: pytest -v --tb=short -x
 
-  # Optional: set repository variable ENABLE_DOCKER_HUB_PUSH=true (Settings → Variables → Actions).
   docker-hub:
     needs: test
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.ENABLE_DOCKER_HUB_PUSH == 'true'
+      success() &&
+      github.event_name == 'push' &&
+      contains(fromJSON('["refs/heads/main","refs/heads/develop","refs/heads/backend"]'), github.ref) &&
+      vars.ENABLE_DOCKER_HUB_PUSH != 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,15 +121,42 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # Branch tag + immutable sha; :latest only when the tested branch is main (avoids overwriting latest from develop/backend).
+      - name: Compute image tags
+        id: tag
+        env:
+          DH: ${{ secrets.DOCKERHUB_USERNAME }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          BACKEND_IMAGE: skyline-backend
+          DB_IMAGE: skyline-db
+          FRONTEND_IMAGE: skyline-frontend
+        run: |
+          set -e
+          for kind in BACKEND DB FRONTEND; do
+            case "$kind" in
+              BACKEND) IMG="$BACKEND_IMAGE" ;;
+              DB) IMG="$DB_IMAGE" ;;
+              FRONTEND) IMG="$FRONTEND_IMAGE" ;;
+            esac
+            VAR="${kind}_TAGS"
+            {
+              echo "${VAR}<<EOF"
+              echo "${DH}/${IMG}:${REF_NAME}"
+              echo "${DH}/${IMG}:sha-${SHA}"
+              if [ "${GITHUB_REF}" = "refs/heads/main" ]; then echo "${DH}/${IMG}:latest"; fi
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          done
+
       - name: Build and push backend
         uses: docker/build-push-action@v5
         with:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BACKEND_IMAGE }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BACKEND_IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ steps.tag.outputs.BACKEND_TAGS }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -137,9 +166,7 @@ jobs:
           context: ./docker/db
           file: ./docker/db/Dockerfile
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DB_IMAGE }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DB_IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ steps.tag.outputs.DB_TAGS }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -149,8 +176,6 @@ jobs:
           context: .
           file: ./docker/frontend/Dockerfile
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.FRONTEND_IMAGE }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.FRONTEND_IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ steps.tag.outputs.FRONTEND_TAGS }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

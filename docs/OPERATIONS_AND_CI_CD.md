@@ -132,7 +132,7 @@ Workflows live in **`skyline_booking/.github/workflows/`** (if `skyline_booking`
 - **Services:** PostgreSQL 15, Redis 7.
 - **Steps:** Checkout → Python 3.11 → `pip install -r requirements.txt` → **migrate** with **`config.settings`** and **`RUNNING_TESTS=0`** (so Django uses **Postgres**, not SQLite) → **pytest** with **`config.settings_test`** and **`RUNNING_TESTS=1`**.
 
-**Second job — `docker-hub` (push to `main` only):** After tests pass, builds and pushes `skyline-backend`, `skyline-db`, and `skyline-frontend` to Docker Hub. Enable by setting repository variable **`ENABLE_DOCKER_HUB_PUSH`** to **`true`** (**Settings → Secrets and variables → Actions → Variables** tab). Also add secrets **`DOCKERHUB_USERNAME`** and **`DOCKERHUB_TOKEN`**. Until the variable is set, this job is skipped so `main` stays green without Docker credentials. You can always push images manually via **`docker-hub-publish.yml`** (workflow_dispatch).
+**Second job — `docker-hub`:** Runs after tests pass on **push** (not PR) to **`main`**, **`develop`**, or **`backend`**. Builds and pushes `skyline-backend`, `skyline-db`, and `skyline-frontend` with tags **`:branch-name`**, **`:sha-<commit>`**, and **`:latest`** only when the branch is **`main`**. Requires secrets **`DOCKERHUB_USERNAME`** and **`DOCKERHUB_TOKEN`**. To **disable** automated Hub pushes (e.g. fork without credentials), set repository variable **`ENABLE_DOCKER_HUB_PUSH`** to **`false`**. You can still push manually via **`docker-hub-publish.yml`** (workflow_dispatch).
 
 **Common failures:**
 
@@ -153,12 +153,9 @@ This inserts the missing `django_migrations` row for `0004_1` when `0005` is alr
 
 ### 7.2 `deploy-staging.yml` / `deploy-production.yml`
 
-- **Trigger:** Push to `develop` (staging) or `main` (production).
+- **Trigger:** Runs after the **Backend tests** workflow **completes successfully** on **`develop`** (staging) or **`main`** (production), so deploy never races ahead of pytest. You can also run either workflow manually (**Actions → workflow → Run workflow**).
 - **Mechanism:** SSH to server, `git pull`, `docker compose ... build`, `up -d`, `migrate`, `collectstatic`.
-- **Enable flag:** The deploy job runs only if the repository **Variable** is set to `true`:
-  - **`ENABLE_STAGING_DEPLOY`** — staging (`develop` pushes).
-  - **`ENABLE_PRODUCTION_DEPLOY`** — production (`main` pushes).  
-  If these are unset, the workflow is **skipped** (avoids failures when `PROD_HOST` / `STAGING_HOST` secrets are missing). Configure secrets first, then set the variable under **Settings → Secrets and variables → Actions → Variables**.
+- **Opt-out:** Set **`ENABLE_STAGING_DEPLOY=false`** or **`ENABLE_PRODUCTION_DEPLOY=false`** if you do not want automatic deploys (e.g. until SSH secrets exist). If unset, deploy is **allowed** when the workflow runs; missing secrets cause the SSH step to fail until you configure them or opt out.
 
 **Required secrets:**
 
