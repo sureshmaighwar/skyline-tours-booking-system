@@ -8,10 +8,19 @@ The API uses Redis for caching (`django-redis`), Celery broker/result, and Djang
 2. **Turn Redis on in config**: do **not** set `USE_LOCAL_CACHE=1`. Comment it out or remove that line. With `USE_LOCAL_CACHE=1`, Django uses in-memory cache and in-memory Channels — Redis is ignored.
 3. **URLs for “Django on PC, Redis in Docker”** (default in `.env.example`):
 
-   - `REDIS_URL=redis://localhost:6379/0` — cache  
-   - `CELERY_BROKER_URL=redis://localhost:6379/1` — Celery broker  
-   - `CELERY_RESULT_BACKEND=redis://localhost:6379/2` — Celery results  
+   - Prefer **`127.0.0.1`**, not `localhost`, on Windows with Docker Desktop.  
+   - `REDIS_URL=redis://127.0.0.1:6379/0` — cache  
+   - `CELERY_BROKER_URL=redis://127.0.0.1:6379/1` — Celery broker  
+   - `CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/2` — Celery results  
    - Channels uses **DB 3** automatically (`CHANNELS_REDIS_URL` is optional; settings derive `redis://…/3` from `REDIS_URL`).
+
+   **`redis-cli ping` inside the container proves Redis works in Docker only.** It does **not** prove your PC can talk to the published port. Always test from the host (see below).
+
+### Error `(10054, 'An existing connection was forcibly closed by the remote host')`
+
+Typical when **Celery** or **Django** on Windows connects to `redis://localhost:6379/...`: `localhost` resolves to **IPv6** (`::1`) first, while Docker publishes Redis on **IPv4**. The TCP session can connect then reset while reading.
+
+**Fix:** Use `redis://127.0.0.1:6379/...` in `.env`, or rely on `config.settings` (it rewrites `localhost` → `127.0.0.1` on Windows unless `REDIS_USE_IPV4_LOOPBACK=0`). Restart Django, Celery worker, and Celery beat after changing URLs.
 
 4. Restart the Django process after changing `.env`.
 
@@ -81,7 +90,21 @@ From the folder that has `docker-compose.yml` (e.g. `skyline_booking/`):
 docker compose exec redis redis-cli ping
 ```
 
-Expected: `PONG`.
+Expected: `PONG` (this checks Redis in the container, **not** the Windows→Docker port that Celery uses).
+
+**Check the same path as Django/Celery (host → published port):**
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 6379 | Select-Object TcpTestSucceeded
+```
+
+From `skyline_booking/backend` with the project venv:
+
+```powershell
+.venv\Scripts\python -c "import redis; print(redis.Redis(host='127.0.0.1', port=6379, socket_connect_timeout=2).ping())"
+```
+
+Expected: `True`. If this fails but `docker compose exec redis redis-cli ping` works, the port is not published to the host or a firewall is blocking.
 
 If you used a standalone container (e.g. `skyline-redis`):
 

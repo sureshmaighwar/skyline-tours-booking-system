@@ -1,0 +1,197 @@
+# Operations, Infrastructure, and CI/CD
+
+**Language:** English  
+**Scope:** Database, Redis, Celery, Docker, Docker Hub, GitHub Actions, deployment assumptions, and troubleshooting.
+
+This document complements [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md), [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [DATABASE_SETUP.md](DATABASE_SETUP.md), and [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md).
+
+---
+
+## 1. Repository layout and GitHub
+
+### 1.1 Where Git lives
+
+The **application Git repository** is intended to use **`skyline_booking/`** as the repository root (see root [README.md](../../README.md)). In that layout:
+
+- `.github/workflows/` lives under **`skyline_booking/.github/workflows/`**
+- Backend code is **`skyline_booking/backend/`**
+- `docker compose` files are **`skyline_booking/docker-compose*.yml`**
+
+If you instead host a **monorepo** whose root is `Room-Booking/` (parent of `skyline_booking/`), GitHub Actions will **not** see workflows inside `skyline_booking/` unless that folder is the default branch root. Options:
+
+1. **Recommended:** Make `skyline_booking` the GitHub repository root (current design), or  
+2. Copy **`.github/workflows`** to the monorepo root and change every `working-directory` to **`skyline_booking/backend`** and every deploy `cd` to **`skyline_booking`**.
+
+### 1.2 Branches (reference)
+
+| Branch    | Typical use |
+|-----------|-------------|
+| `main`    | Production releases |
+| `develop` | Staging (if used) |
+| `backend` | Backend-focused work; **backend tests** trigger here |
+
+---
+
+## 2. Stack overview
+
+| Component | Role |
+|-----------|------|
+| **PostgreSQL** | Primary database for Django ORM |
+| **Redis** | Cache, Channels layer (if used), **Celery broker** (DB `1`), **Celery result backend** (DB `2`), default cache/session URL often `redis://.../0` |
+| **Django (Gunicorn)** | REST API, admin, static/media via Nginx in Compose |
+| **Celery worker** | Async tasks (emails, payments hooks, sync jobs, etc.) |
+| **Celery beat** | Periodic tasks (`django-celery-beat` database scheduler) |
+| **Nginx** | Reverse proxy, TLS (when configured), static files |
+| **Mobile (Expo)** | Not containerized in default Compose; built with EAS |
+
+Environment variables are documented in **`skyline_booking/.env.example`**.
+
+---
+
+## 3. Database (PostgreSQL)
+
+- **Local / Compose:** `POSTGRES_*` in `.env`; host `db` inside Docker network, `localhost` from host with published port if configured.
+- **Migrations:** `python manage.py migrate` (or `docker compose exec web python manage.py migrate`).
+- **Schema docs:** [backend/docs/DataBase-Schema.md](../backend/docs/DataBase-Schema.md), [DATABASE_SETUP.md](DATABASE_SETUP.md).
+
+---
+
+## 4. Redis
+
+- **Docker Compose:** service `redis`, image `redis:7-alpine`, AOF enabled in base `docker-compose.yml`.
+- **URLs:**  
+  - `REDIS_URL` — general cache / Django cache (often `/0`)  
+  - `CELERY_BROKER_URL` — typically `redis://redis:6379/1`  
+  - `CELERY_RESULT_BACKEND` — typically `redis://redis:6379/2`
+- **Windows without Linux containers:** [REDIS_SETUP_WINDOWS.md](REDIS_SETUP_WINDOWS.md), [backend/docs/REDIS_SETUP_GUIDE.md](../backend/docs/REDIS_SETUP_GUIDE.md).
+
+---
+
+## 5. Celery
+
+- **Worker:** `celery -A config worker -l info` (see `docker-compose.yml` service `celery`).
+- **Beat:** `celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler` (service `celery-beat`).
+- **Requirement:** Redis reachable with broker/result URLs above; Django DB migrated (includes `django_celery_beat` tables if installed).
+
+---
+
+## 6. Docker images
+
+### 6.1 Images in this project
+
+| Image | Dockerfile | Purpose |
+|-------|------------|---------|
+| **Backend** | `backend/Dockerfile` | Python 3.11-slim, Gunicorn, health check `GET /api/health/` |
+| **PostgreSQL (custom)** | `docker/db/Dockerfile` | `postgres:15-alpine` + optional `init.sql`; Hub tag e.g. `sainsuresh/skyline-db:latest` |
+| **redis / nginx** | Upstream only | `redis:7-alpine`, `nginx:alpine` in Compose |
+
+### 6.2 Build and push to Docker Hub (manual)
+
+Full step-by-step: [DOCKER_HUB_BUILD_PUSH.md](DOCKER_HUB_BUILD_PUSH.md).
+
+**Summary:**
+
+```bash
+cd skyline_booking
+docker login
+docker build -t YOUR_USER/skyline-backend:latest ./backend
+docker build -t YOUR_USER/skyline-db:latest ./docker/db
+docker push YOUR_USER/skyline-backend:latest
+docker push YOUR_USER/skyline-db:latest
+```
+
+Replace **`YOUR_USER`** with your Docker Hub namespace. Update **`docker-compose.hub.yml`** if you change image names.
+
+**Windows:** `build-and-push-dockerhub.cmd` (edit account name inside if needed).
+
+### 6.3 Run from Hub
+
+```bash
+cd skyline_booking
+docker compose -f docker-compose.hub.yml pull
+docker compose -f docker-compose.hub.yml up -d
+docker compose -f docker-compose.hub.yml exec web python manage.py migrate --noinput
+docker compose -f docker-compose.hub.yml exec web python manage.py collectstatic --noinput
+```
+
+### 6.4 Automated Hub push
+
+Optional GitHub workflow **`docker-hub-publish.yml`** (workflow_dispatch): build and push using repository secrets — see section 8.
+
+**Note:** Pushing to Docker Hub requires **your** `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (or password) in GitHub **Secrets**. This repository cannot push on your behalf without those secrets.
+
+---
+
+## 7. GitHub Actions workflows
+
+Workflows live in **`skyline_booking/.github/workflows/`** (if `skyline_booking` is repo root).
+
+### 7.1 `backend-test.yml`
+
+- **Triggers:** Push / PR to `backend` branch (and PRs to `main` per file).
+- **Services:** PostgreSQL 15, Redis 7.
+- **Steps:** Checkout → Python 3.11 → `pip install -r requirements.txt` → **migrate** with **`config.settings`** → **pytest** with **`config.settings_test`** (required so pytest-django does not pick the wrong settings).
+
+**Common failures:**
+
+| Symptom | Check |
+|---------|--------|
+| Migration errors | `POSTGRES_*` env in workflow matches service |
+| Pytest DB errors | `DJANGO_SETTINGS_MODULE` for pytest must be `config.settings_test` |
+| Missing deps | `requirements.txt` complete; Python version 3.11 |
+
+### 7.2 `deploy-staging.yml` / `deploy-production.yml`
+
+- **Trigger:** Push to `develop` (staging) or `main` (production).
+- **Mechanism:** SSH to server, `git pull`, `docker compose ... build`, `up -d`, `migrate`, `collectstatic`.
+
+**Required secrets:**
+
+| Secret | Purpose |
+|--------|---------|
+| `STAGING_HOST` / `PROD_HOST` | SSH host |
+| `STAGING_USER` / `PROD_USER` | SSH user |
+| `STAGING_SSH_KEY` / `PROD_SSH_KEY` | Private key |
+| `STAGING_APP_DIR` / `PROD_APP_DIR` | Directory on server that contains **`docker-compose.yml`** (usually the **`skyline_booking`** checkout root) |
+| `STAGING_HEALTH_URL` / `PROD_HEALTH_URL` | Base URL for `curl .../api/health/` |
+
+**Important:** `STAGING_APP_DIR` must be the folder where you run `docker compose -f docker-compose.yml -f docker-compose.prod.yml`, not the parent monorepo unless compose files live there.
+
+**Common failures:**
+
+| Symptom | Check |
+|---------|--------|
+| `docker compose: command not found` | Install Docker Compose v2 plugin |
+| Git pull fails | Deploy key or branch access on server |
+| Health check fails | Firewall, Nginx, `ALLOWED_HOSTS`, TLS mismatch |
+
+### 7.3 `docker-hub-publish.yml` (optional)
+
+- **Trigger:** Manual **Run workflow** in GitHub Actions UI.
+- **Secrets:** `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
+- Builds and pushes `skyline-backend` and `skyline-db` with tags `latest` and `git SHA` short.
+
+---
+
+## 8. Security notes for CI/CD
+
+- Rotate **SSH keys** and **Docker Hub tokens** periodically.
+- Use **environment** protection rules for `production` in GitHub.
+- Never commit `.env`; use **secrets** and server-side env files.
+
+---
+
+## 9. Related documentation
+
+| Topic | Document |
+|--------|----------|
+| Doc index | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) |
+| Full install | [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) |
+| Docker deploy | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md) |
+| Redis (Windows) | [REDIS_SETUP_WINDOWS.md](REDIS_SETUP_WINDOWS.md) |
+| Backend commands | [backend/README.md](../backend/README.md) |
+| API | [API_REFERENCE.md](API_REFERENCE.md) |
+
+---
+
+*Last updated: April 2026 — aligns backend CI Django settings, Docker Hub workflow, and English ops documentation.*

@@ -15,6 +15,7 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) | Branch strategy, meaningful commits, remote URL, `push_to_github.bat` |
 | [REDIS_SETUP_WINDOWS.md](REDIS_SETUP_WINDOWS.md) | Redis on Windows for Celery/Channels/cache |
 | [BOOKING_COM_AUTO_SYNC.md](BOOKING_COM_AUTO_SYNC.md) | Booking.com Celery/file ingest and HTTP API |
+| [BOOKING_COM_XLS_IMPORT.md](BOOKING_COM_XLS_IMPORT.md) | Import historical `.xls` / `.xlsx` Booking.com exports into `reservations` |
 | [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md) | Extranet scraper (`booking.com_scraping`) → database & UI mapping |
 | [DOOR_LOCK_AUTO_SYNC.md](DOOR_LOCK_AUTO_SYNC.md) | CardLock HTTP ingest, optional MDB poll, Celery heartbeat |
 | [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md) | Copy-paste auto-sync setup: Booking.com JSON + CardLock (Celery or Task Scheduler) |
@@ -34,7 +35,9 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | Deployment: Docker, Nginx, SSL, scripts, CI/CD |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Backup and restore procedures |
 | [MONITORING.md](MONITORING.md) | Health, metrics, Sentry, logging |
-| [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md) | Docker Hub (sainsuresh): build, push, deploy with one command |
+| [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md) | Docker Hub: build, push, deploy with compose hub file |
+| [DOCKER_HUB_BUILD_PUSH.md](DOCKER_HUB_BUILD_PUSH.md) | Build & push images (English) |
+| [OPERATIONS_AND_CI_CD.md](OPERATIONS_AND_CI_CD.md) | **Operations & CI/CD** — DB, Redis, Celery, Docker, GitHub workflows, secrets |
 
 ---
 

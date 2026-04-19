@@ -38,10 +38,11 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
 | **docs/GIT_PUSH_GUIDE.md** | Push to GitHub: branch strategy (main, backend, frontend, shared, docs), meaningful commits, script |
 | **docs/DEPLOYMENT_GUIDE.md** | Step-by-step deployment (Docker, Nginx, SSL, scripts, CI/CD) |
+| **docs/OPERATIONS_AND_CI_CD.md** | **Infrastructure & CI/CD** — PostgreSQL, Redis, Celery, Docker Hub, GitHub Actions, deploy secrets, troubleshooting (English) |
 | **docs/BACKUP_RESTORE.md** | Database and media backup/restore, S3, retention |
 | **docs/MONITORING.md** | Health, metrics, Sentry, logging, alerts |
 | **docs/DOCKER_HUB_DEPLOY.md** | Build and push images (sainsuresh/*) to Docker Hub; deploy with one command |
-| **docs/DOCKER_HUB_BUILD_PUSH.md** | Apna backend/db image build karke Docker Hub par push (step-by-step + script) |
+| **docs/DOCKER_HUB_BUILD_PUSH.md** | Build and push backend + DB images to Docker Hub (English, step-by-step + script) |
 | **docs/DOCKER_HUB_TEST.md** | Hub images ko test/verify: web container, health, migrate, logs |
 | **docs/ANALYSIS_AND_VALIDATION_GUIDE.md** | Full project analysis (backend, mobile, Docker, env) + step-by-step local validation guide |
 | **docs/COMPLETE_PROJECT_GUIDE.md** | **Single comprehensive guide** — backend apps, APIs, auth, security, DB, mobile, design, shared, env (module-by-module) |
@@ -102,6 +103,7 @@ If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its c
 | Need | Document |
 |------|----------|
 | **Full project guide (APIs, auth, DB, mobile, design)** | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) |
+| **Docker, Redis, Celery, GitHub Actions** | [OPERATIONS_AND_CI_CD.md](OPERATIONS_AND_CI_CD.md) |
 | **What changed (area-by-area, Mar 2026)** | [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) · [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) |
 | **Push this repo to GitHub** | [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) (includes March 2026 release commands) |
 | Run the project | [README.md](../README.md) (Quick start) or [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) |

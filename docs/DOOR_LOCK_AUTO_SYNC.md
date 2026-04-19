@@ -3,9 +3,9 @@
 Stayline can receive CardLock data in **two** ways:
 
 1. **HTTP ingest (recommended with `website_sync`)** — `website_sync/agent.py` reads the MDB and POSTs to `/api/integrations/cardlock/events/`. Configure `CARDLOCK_INGEST_SECRET` on both sides.
-2. **Direct MDB poll (optional)** — Django reads `[RoomInfo]` with **pyodbc** when `CARDLOCK_DATABASE_PATH` is set (same columns as `website_sync/agent.py`). Updates `DoorLock` by matching `RoomNo` → `rooms.Room.room_number`.
+2. **Direct MDB poll (optional, recommended on the PC that has `CardLock.mdb`)** — Django reads **`[RoomInfo]`** and **`[CardInfo]`** with **pyodbc** when `CARDLOCK_DATABASE_PATH` is set (same columns as `website_sync/agent.py`). It upserts `DoorLock` by matching `RoomNo` → `rooms.Room.room_number`, sets **room state** from RoomInfo (`room_status_mdb`), and fills **card holder / card status / masked card id** from the latest relevant CardInfo row per room. Run migration **`door_locks.0003_door_lock_mdb_metadata`** so those columns exist.
 
-You can use **either** or **both** (avoid duplicate work on the same machine unless you have a reason).
+You can use **either** HTTP ingest or **direct MDB poll**, or **both** on different machines (avoid duplicate polling of the same `.mdb` from two processes unless intentional).
 
 ## Database tables (`door_lock`, `access_log`)
 
@@ -26,6 +26,19 @@ Migration **`0002_create_lock_tables_if_missing`** creates `door_lock`, `access_
 - **Microsoft Access Database Engine** / ODBC driver: `Microsoft Access Driver (*.mdb, *.accdb)`.
 - `pip install pyodbc` (listed in backend `requirements.txt`).
 - **`rooms.Room`** rows with `room_number` matching CardLock **`RoomNo`** (case-insensitive).
+
+## Align Stayline rooms with CardLock `RoomNo`
+
+If `sync_cardlock_mdb` / the door-lock loop logs **“no Stayline room for RoomNo=…”**, those numbers exist in CardLock but not in `public.rooms`. Create them in bulk from the same MDB:
+
+```bash
+cd skyline_booking/backend
+python manage.py seed_rooms_from_cardlock_mdb --dry-run
+python manage.py seed_rooms_from_cardlock_mdb
+python manage.py sync_cardlock_mdb
+```
+
+`seed_rooms_from_cardlock_mdb` reads `[RoomInfo]` (same path as `CARDLOCK_DATABASE_PATH`, or pass `--mdb "E:/path/CardLock.mdb"`). It creates **only missing** rooms: `room_number` ← `RoomNo`, `floor_number` ← `FlrNo`, `websites_price_per_night` ← `Price`, with safe defaults for capacity and area. **CardLock `sType`** (e.g. `Standard`) is **mapped** to Stayline’s allowed `room_type.type` values only: `Single`, `Double`, `Twin`, `Suite`, `Apartment`, `Deluxe`, `Premium` (PostgreSQL `room_type_type_check`); the original label is appended to `room_name` when it differs. Existing Stayline rooms are left unchanged. Then run **`sync_cardlock_mdb`** again so every matching room gets a `door_lock` row.
 
 ## Environment (`skyline_booking/.env`)
 
