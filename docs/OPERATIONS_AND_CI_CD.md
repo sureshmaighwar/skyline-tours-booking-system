@@ -128,17 +128,28 @@ Workflows live in **`skyline_booking/.github/workflows/`** (if `skyline_booking`
 
 ### 7.1 `backend-test.yml`
 
-- **Triggers:** Push / PR to `backend` branch (and PRs to `main` per file).
+- **Triggers:** Push / PR to `backend`, `main`, or `develop`.
 - **Services:** PostgreSQL 15, Redis 7.
-- **Steps:** Checkout → Python 3.11 → `pip install -r requirements.txt` → **migrate** with **`config.settings`** → **pytest** with **`config.settings_test`** (required so pytest-django does not pick the wrong settings).
+- **Steps:** Checkout → Python 3.11 → `pip install -r requirements.txt` → **migrate** with **`config.settings`** and **`RUNNING_TESTS=0`** (so Django uses **Postgres**, not SQLite) → **pytest** with **`config.settings_test`** and **`RUNNING_TESTS=1`**.
+
+**Second job — `docker-hub` (push to `main` only):** After tests pass, builds and pushes `skyline-backend`, `skyline-db`, and `skyline-frontend` to Docker Hub. Enable by setting repository variable **`ENABLE_DOCKER_HUB_PUSH`** to **`true`** (**Settings → Secrets and variables → Actions → Variables** tab). Also add secrets **`DOCKERHUB_USERNAME`** and **`DOCKERHUB_TOKEN`**. Until the variable is set, this job is skipped so `main` stays green without Docker credentials. You can always push images manually via **`docker-hub-publish.yml`** (workflow_dispatch).
 
 **Common failures:**
 
 | Symptom | Check |
 |---------|--------|
-| Migration errors | `POSTGRES_*` env in workflow matches service |
+| Migration errors / `no such table: reservations` | CI must migrate with **`RUNNING_TESTS=0`**; `bookings.0004_1_create_booking_core_tables_if_missing` creates core tables on empty DBs |
 | Pytest DB errors | `DJANGO_SETTINGS_MODULE` for pytest must be `config.settings_test` |
 | Missing deps | `requirements.txt` complete; Python version 3.11 |
+
+**Existing database already had `0005_ota_booking_com` applied before `0004_1` existed:** Django will raise `InconsistentMigrationHistory` (you cannot `--fake` before this is fixed). From `skyline_booking/backend` run:
+
+```bash
+python manage.py repair_bookings_0004_1
+python manage.py migrate
+```
+
+This inserts the missing `django_migrations` row for `0004_1` when `0005` is already applied. Safe if `0004_1` is already recorded (no-op).
 
 ### 7.2 `deploy-staging.yml` / `deploy-production.yml`
 
@@ -169,7 +180,7 @@ Workflows live in **`skyline_booking/.github/workflows/`** (if `skyline_booking`
 
 - **Trigger:** Manual **Run workflow** in GitHub Actions UI.
 - **Secrets:** `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
-- Builds and pushes `skyline-backend` and `skyline-db` with tags `latest` and `git SHA` short.
+- Builds and pushes `skyline-backend`, `skyline-db`, and `skyline-frontend` with tags `latest` and `sha-<git SHA>` (same images as the `docker-hub` job in `backend-test.yml` on `main`).
 
 ---
 
