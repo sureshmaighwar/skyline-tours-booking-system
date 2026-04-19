@@ -5,7 +5,8 @@ Create physical PostgreSQL tables for door locks.
 were ``managed = False`` (FinalDB / legacy). Many dev DBs never ran FinalDB.sql, so
 ``door_lock`` / ``access_log`` were missing and CardLock sync failed.
 
-This migration is idempotent (IF NOT EXISTS).
+This migration is idempotent (IF NOT EXISTS). SQL uses ``public.`` schema and PG
+types — must run only on PostgreSQL (pytest uses SQLite in settings_test).
 """
 from django.db import migrations
 
@@ -62,6 +63,19 @@ CREATE INDEX IF NOT EXISTS door_locks_cli_event_type
 """
 
 
+def _apply_pg_sql(apps, schema_editor):
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    for fragment in SQL.split(";"):
+        stmt = fragment.strip()
+        if stmt:
+            schema_editor.execute(stmt)
+
+
+def _noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -71,8 +85,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunSQL(
-            sql=SQL,
-            reverse_sql=migrations.RunSQL.noop,
-        ),
+        migrations.RunPython(_apply_pg_sql, _noop_reverse),
     ]
