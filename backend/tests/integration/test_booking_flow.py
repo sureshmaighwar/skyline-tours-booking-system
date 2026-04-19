@@ -43,7 +43,7 @@ class TestBookingFlow:
 
         from apps.rooms.factories import RoomFactory
 
-        room = RoomFactory(status="available")
+        room = RoomFactory()
         check_in = timezone.now().date() + timedelta(days=10)
         check_out = check_in + timedelta(days=2)
         with patch("apps.emails.tasks.send_booking_confirmation") as m:

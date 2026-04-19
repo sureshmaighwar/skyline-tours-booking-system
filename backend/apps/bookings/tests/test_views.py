@@ -24,7 +24,7 @@ class TestReservationList:
         assert "data" in data or "results" in data or isinstance(data, list)
 
     def test_create_reservation(self, authenticated_client):
-        room = RoomFactory(status="available")
+        room = RoomFactory()
         check_in = timezone.now().date() + timedelta(days=5)
         check_out = check_in + timedelta(days=2)
         with patch("apps.emails.tasks.send_booking_confirmation") as m1:
