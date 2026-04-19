@@ -33,6 +33,7 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) | Shared vs platform-specific code; imports; testing |
 | [editor/README.md](editor/README.md) | Editor/Cursor-related exports (optional) |
 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | Deployment: Docker, Nginx, SSL, scripts, CI/CD |
+| [BACKEND_AND_FRONTEND_LIVE_DEPLOY.md](BACKEND_AND_FRONTEND_LIVE_DEPLOY.md) | **Live deploy:** backend + Expo web — env, files, Hub vs Git, commands, DNS/HTTPS |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Backup and restore procedures |
 | [MONITORING.md](MONITORING.md) | Health, metrics, Sentry, logging |
 | [DOCKER_HUB_DEPLOY.md](DOCKER_HUB_DEPLOY.md) | Docker Hub: build, push, deploy with compose hub file |

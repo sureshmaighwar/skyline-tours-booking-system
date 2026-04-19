@@ -38,6 +38,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
 | **docs/GIT_PUSH_GUIDE.md** | Push to GitHub: branch strategy (main, backend, frontend, shared, docs), meaningful commits, script |
 | **docs/DEPLOYMENT_GUIDE.md** | Step-by-step deployment (Docker, Nginx, SSL, scripts, CI/CD) |
+| **docs/BACKEND_AND_FRONTEND_LIVE_DEPLOY.md** | **Backend + Expo web live deploy** — env vars, which files matter, Hub vs Git deploy, build-args, commands, DNS/HTTPS, CI gaps |
 | **docs/OPERATIONS_AND_CI_CD.md** | **Infrastructure & CI/CD** — PostgreSQL, Redis, Celery, Docker Hub, GitHub Actions, deploy secrets, troubleshooting (English) |
 | **docs/BACKUP_RESTORE.md** | Database and media backup/restore, S3, retention |
 | **docs/MONITORING.md** | Health, metrics, Sentry, logging, alerts |
