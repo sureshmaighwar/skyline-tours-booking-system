@@ -4,8 +4,10 @@
   "main": "index.js",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "node scripts/run-expo-android.cjs",
+    "ios": "node scripts/expo-platform-ios.cjs",
+    "ios:clear": "node scripts/expo-platform-ios.cjs --clear",
+    "iso:clear": "npm run ios:clear",
     "web": "node scripts/start-web.js",
     "web:clear": "node scripts/start-web.js --clear",
     "tailwind:web": "node scripts/build-web-tailwind.js",
