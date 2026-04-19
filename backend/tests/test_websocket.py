@@ -5,8 +5,9 @@ Requires: pytest, pytest-asyncio, pytest-django, channels (Communicator).
 """
 import pytest
 from channels.db import database_sync_to_async
-from channels.testing import WebsocketCommunicator
 from channels.layers import get_channel_layer
+from channels.testing import WebsocketCommunicator
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -15,8 +16,23 @@ from apps.rooms.factories import RoomFactory
 
 User = get_user_model()
 
-# AllowedHostsOriginValidator rejects connections with no Origin; browsers always send it.
-_WS_HEADERS = [(b"origin", b"http://127.0.0.1")]
+
+def _ws_headers():
+    """
+    AllowedHostsOriginValidator matches Origin host to ALLOWED_HOSTS.
+    CI sets ALLOWED_HOSTS=localhost,testserver (no 127.0.0.1); a fixed Origin of
+    http://127.0.0.1 was rejected there → WebsocketDenier closes with 1000, not 4401.
+    """
+    for raw in settings.ALLOWED_HOSTS:
+        h = raw.strip()
+        if not h or h == "*":
+            continue
+        hostname = h.lstrip(".")
+        return [(b"origin", f"http://{hostname}".encode("ascii"))]
+    return [(b"origin", b"http://localhost")]
+
+
+_WS_HEADERS = _ws_headers()
 
 
 @database_sync_to_async
