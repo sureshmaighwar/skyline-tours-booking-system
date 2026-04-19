@@ -1,5 +1,7 @@
 # Deploy to staging on merge to develop.
 # STAGING_APP_DIR must be the server directory that contains docker-compose.yml (usually the skyline_booking checkout).
+#
+# Skipped unless repository variable ENABLE_STAGING_DEPLOY=true (Settings → Variables → Actions).
 name: Deploy Staging
 
 on:
@@ -11,6 +13,7 @@ permissions:
 
 jobs:
   deploy:
+    if: ${{ vars.ENABLE_STAGING_DEPLOY == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

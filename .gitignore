@@ -25,6 +25,9 @@ build/
 !.env.staging
 !.env.production.example
 
+# Local draft commit messages (do not commit)
+.git-commit-msg-*.txt
+
 # IDE / OS
 .DS_Store
 Thumbs.db

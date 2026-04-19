@@ -1,5 +1,8 @@
 # Deploy to production on merge to main.
 # PROD_APP_DIR must be the server directory that contains docker-compose.yml (usually the skyline_booking checkout).
+#
+# Skipped unless repository variable ENABLE_PRODUCTION_DEPLOY=true (Settings → Variables → Actions).
+# Prevents failing runs when PROD_HOST / SSH secrets are not configured yet.
 name: Deploy Production
 
 on:
@@ -11,6 +14,7 @@ permissions:
 
 jobs:
   deploy:
+    if: ${{ vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
     runs-on: ubuntu-latest
     environment: production
     steps:

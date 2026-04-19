@@ -155,6 +155,10 @@ This inserts the missing `django_migrations` row for `0004_1` when `0005` is alr
 
 - **Trigger:** Push to `develop` (staging) or `main` (production).
 - **Mechanism:** SSH to server, `git pull`, `docker compose ... build`, `up -d`, `migrate`, `collectstatic`.
+- **Enable flag:** The deploy job runs only if the repository **Variable** is set to `true`:
+  - **`ENABLE_STAGING_DEPLOY`** — staging (`develop` pushes).
+  - **`ENABLE_PRODUCTION_DEPLOY`** — production (`main` pushes).  
+  If these are unset, the workflow is **skipped** (avoids failures when `PROD_HOST` / `STAGING_HOST` secrets are missing). Configure secrets first, then set the variable under **Settings → Secrets and variables → Actions → Variables**.
 
 **Required secrets:**
 
