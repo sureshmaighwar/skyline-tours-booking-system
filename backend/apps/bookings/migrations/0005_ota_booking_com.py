@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("bookings", "0004_schema_db_column_alignment"),
+        ("bookings", "0004_1_create_booking_core_tables_if_missing"),
         ("rooms", "0002_schema_db_column_alignment"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
