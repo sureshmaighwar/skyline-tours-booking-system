@@ -17,6 +17,35 @@ ROOT_DIR = BASE_DIR.parent
 load_dotenv(ROOT_DIR / ".env")
 
 
+def _normalize_redis_localhost_on_windows() -> None:
+    """
+    Docker Desktop on Windows publishes Redis on IPv4; `localhost` may resolve to ::1 first.
+    Celery/kombu and some clients then see "connection forcibly closed" (10054) mid-read.
+    Rewrite redis://localhost → redis://127.0.0.1 for standard env keys. Disable with
+    REDIS_USE_IPV4_LOOPBACK=0 if you rely on IPv6 loopback.
+    """
+    if sys.platform != "win32":
+        return
+    if os.environ.get("REDIS_USE_IPV4_LOOPBACK", "1").lower() in ("0", "false", "no"):
+        return
+    for key in (
+        "REDIS_URL",
+        "CHANNELS_REDIS_URL",
+        "CELERY_BROKER_URL",
+        "CELERY_RESULT_BACKEND",
+    ):
+        raw = (os.environ.get(key) or "").strip()
+        if not raw:
+            continue
+        if raw.startswith("redis://localhost:"):
+            os.environ[key] = "redis://127.0.0.1:" + raw[len("redis://localhost:") :]
+        elif raw.startswith("rediss://localhost:"):
+            os.environ[key] = "rediss://127.0.0.1:" + raw[len("rediss://localhost:") :]
+
+
+_normalize_redis_localhost_on_windows()
+
+
 def _running_tests() -> bool:
     """True during ``manage.py test``, pytest, or when RUNNING_TESTS=1 (used for DB + cache)."""
     if os.environ.get("RUNNING_TESTS") == "1":
@@ -178,6 +207,8 @@ else:
             "LOCATION": os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                # If Redis is down or misconfigured, do not block requests for minutes; treat cache as a miss.
+                "IGNORE_EXCEPTIONS": True,
                 "CONNECTION_POOL_KWARGS": {
                     # Shorter defaults when Redis is not running (dev) avoid multi-second stalls per cache op
                     "socket_connect_timeout": int(os.environ.get("REDIS_SOCKET_CONNECT_TIMEOUT", "1")),
@@ -201,6 +232,9 @@ CELERY_RESULT_EXTENDED = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = int(os.environ.get("CELERY_TASK_TIME_LIMIT", "300"))
 CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get("CELERY_TASK_SOFT_TIME_LIMIT", "240"))
+# Celery 5.3+: retry broker connection on startup (helps transient Docker/Redis restarts).
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_RETRY = True
 
 CELERY_BEAT_SCHEDULE = {
     "release-expired-holds": {
@@ -387,6 +421,17 @@ PAYMENT_WEBHOOK_API_KEY = os.environ.get("PAYMENT_WEBHOOK_API_KEY", "")  # Optio
 PAYMENT_PENDING_TIMEOUT_MINUTES = int(os.environ.get("PAYMENT_PENDING_TIMEOUT_MINUTES", "30"))
 # Booking tax rate (e.g. 0.10 = 10%) applied to room total
 BOOKING_TAX_RATE = float(os.environ.get("BOOKING_TAX_RATE", "0.10"))
+
+# Bulk phone cleanup: ISO regions to try when ``User.nationality`` is empty (Egypt/GCC first).
+_phone_guess_raw = os.environ.get(
+    "PHONE_NORMALIZE_GUESS_REGIONS",
+    "EG,SA,AE,QA,KW,BH,OM,JO,LB,IQ,US,GB,IN,PK,FR,DE,ES,IT,RU,TR",
+)
+PHONE_NORMALIZE_GUESS_REGIONS = tuple(
+    x.strip().upper()
+    for x in _phone_guess_raw.split(",")
+    if len(x.strip()) == 2 and x.strip().isalpha()
+)
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

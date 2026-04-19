@@ -31,7 +31,7 @@ class RegisterViewTests(APITestCase):
             "password_confirm": _strong_password(),
             "first_name": "Jane",
             "last_name": "Doe",
-            "phone": "+1234567890",
+            "phone": "+16502530000",
             "role": UserRole.CUSTOMER,
         }
         response = self.client.post(self.url, data, format="json")
@@ -192,13 +192,13 @@ class MeViewTests(APITestCase):
         self.client.force_authenticate(user=self.user)
         response = self.client.put(
             self.url,
-            {"firstname": "Updated", "mobile": "+1234567890"},
+            {"firstname": "Updated", "mobile": "+16502530001"},
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, "Updated")
-        self.assertEqual(self.user.phone, "+1234567890")
+        self.assertEqual(self.user.phone, "+16502530001")
 
 
 class ChangePasswordViewTests(APITestCase):

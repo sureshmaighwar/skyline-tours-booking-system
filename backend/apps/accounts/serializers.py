@@ -11,12 +11,12 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import AuthProvider, UserRole, role_slug_from_db_type
+from .phone_normalizer import region_from_nationality, validate_phone_number
 from .validators import validate_password_strength
 
 User = get_user_model()
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-_MOBILE_RE = re.compile(r"^\+?[0-9]{10,15}$")
 _ALLOWED_LANGUAGES = frozenset({"en", "ar", "ur", "fr", "de"})
 
 
@@ -215,15 +215,14 @@ class RegisterSerializer(serializers.ModelSerializer):
                 {"password_confirm": "Passwords do not match."}
             )
         mobile = (attrs.get("phone") or "").strip()
-        if mobile and not _MOBILE_RE.match(mobile):
-            raise serializers.ValidationError(
-                {
-                    "mobile": (
-                        "Invalid mobile number format. Use E.164-style "
-                        "(e.g. +201004911165)."
-                    )
-                }
-            )
+        if mobile:
+            reg = region_from_nationality((attrs.get("nationality") or "").strip())
+            ok, norm, err = validate_phone_number(mobile, reg)
+            if not ok:
+                raise serializers.ValidationError(
+                    {"mobile": (err or "Invalid mobile number. Use E.164 (e.g. +201004911165).")}
+                )
+            attrs["phone"] = norm or ""
         attrs.pop("auth_provider", None)
         attrs.setdefault("role", UserRole.CUSTOMER)
         return attrs
@@ -347,11 +346,22 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def validate_mobile(self, value):
         v = (value or "").strip()
-        if v and not _MOBILE_RE.match(v):
+        if not v:
+            return v
+        inst = getattr(self, "instance", None)
+        nat = None
+        init = getattr(self, "initial_data", None)
+        if isinstance(init, dict) and init.get("nationality") is not None:
+            nat = str(init.get("nationality") or "").strip()
+        if not nat and inst:
+            nat = getattr(inst, "nationality", None)
+        reg = region_from_nationality(nat)
+        ok, norm, err = validate_phone_number(v, reg)
+        if not ok:
             raise serializers.ValidationError(
-                "Invalid mobile number format. Use E.164-style (e.g. +201004911165)."
+                err or "Invalid mobile number. Use E.164 (e.g. +201004911165)."
             )
-        return v
+        return norm or v
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):

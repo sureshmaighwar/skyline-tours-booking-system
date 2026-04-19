@@ -33,6 +33,8 @@ From **`backend/`** with virtual environment activated:
 | `celery -A config worker -l info` | Start Celery worker (Windows: solo pool is set automatically in `config/celery.py`) |
 | `celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler` | Celery Beat (scheduled tasks) |
 | `python manage.py sync_booking_com` | Manual Booking.com JSON ingest (`BOOKING_COM_STATE_JSON_PATH` or `--path`) |
+| `python manage.py import_booking_com_xls --analyze path.xls` | Inspect column mapping for a Booking.com `.xls`/`.xlsx` export |
+| `python manage.py import_booking_com_xls path.xls` | Import historical reservations from spreadsheet (see [BOOKING_COM_XLS_IMPORT.md](../docs/BOOKING_COM_XLS_IMPORT.md)) |
 | `python manage.py sync_cardlock_mdb` | Manual CardLock MDB poll when `CARDLOCK_DATABASE_PATH` is set |
 
 ---

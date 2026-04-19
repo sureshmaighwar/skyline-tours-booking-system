@@ -2,7 +2,7 @@
 import pytest
 from rest_framework import status
 
-from apps.rooms.factories import RoomFactory, RoomTypeFactory, AmenityFactory
+from apps.rooms.factories import RoomFactory, RoomTypeFactory
 
 
 @pytest.mark.django_db
@@ -37,6 +37,10 @@ class TestRoomTypes:
 @pytest.mark.django_db
 class TestAmenities:
     def test_list_amenities(self, api_client):
-        AmenityFactory(name="WiFi")
         resp = api_client.get("/api/rooms/amenities/")
         assert resp.status_code == status.HTTP_200_OK
+        body = resp.json()
+        data = body.get("data", body)
+        assert isinstance(data, list)
+        assert len(data) >= 10
+        assert any(row.get("code") == "wifi" for row in data)

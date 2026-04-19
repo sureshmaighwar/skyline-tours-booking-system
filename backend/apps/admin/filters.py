@@ -121,10 +121,13 @@ class AdminCustomerFilter(rf.FilterSet):
     role = rf.CharFilter(field_name="user_type__type")
     user_type_id = rf.NumberFilter(field_name="user_type_id")
     is_verified = rf.BooleanFilter(field_name="is_verified")
+    # Join date uses users.created_at (same as User.date_joined property).
+    joined_from = rf.DateFilter(field_name="created_at", lookup_expr="date__gte")
+    joined_to = rf.DateFilter(field_name="created_at", lookup_expr="date__lte")
 
     class Meta:
         model = User
-        fields = ["role", "user_type_id", "is_verified"]
+        fields = ["role", "user_type_id", "is_verified", "joined_from", "joined_to"]
 
 
 class AdminEmployeeFilter(rf.FilterSet):
@@ -133,10 +136,12 @@ class AdminEmployeeFilter(rf.FilterSet):
     role = rf.CharFilter(method="filter_role")
     user_type_id = rf.NumberFilter(field_name="user_type_id")
     search = rf.CharFilter(method="filter_search")
+    joined_from = rf.DateFilter(field_name="created_at", lookup_expr="date__gte")
+    joined_to = rf.DateFilter(field_name="created_at", lookup_expr="date__lte")
 
     class Meta:
         model = User
-        fields = ["role", "user_type_id"]
+        fields = ["role", "user_type_id", "joined_from", "joined_to"]
 
     def filter_role(self, qs, name, value):
         if not value:

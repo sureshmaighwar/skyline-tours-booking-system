@@ -17,6 +17,7 @@ from rest_framework.pagination import PageNumberPagination
 from apps.admin.permissions import IsAdminDashboardUser
 from .models import AccessLog, CardLockInboundEvent, DoorLock, LockStatus
 from .permissions import IsAdminDoorLockManager
+from .cardlock_display import build_cardinfo_lookup_from_events
 from .serializers import (
     AdminDoorLockListSerializer,
     AdminDoorLockDetailSerializer,
@@ -98,6 +99,18 @@ class AdminDoorLockViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_value_regex = r"[0-9]+"  # avoid conflict with /stats/ and other list actions
     filter_backends = [SearchFilter]
     search_fields = ["room__room_number", "lock_serial_number"]
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["cardinfo_lookup"] = {}
+        if getattr(self, "action", None) in ("list", "retrieve") and _public_table_exists(
+            "door_locks_cardlockinboundevent"
+        ):
+            try:
+                ctx["cardinfo_lookup"] = build_cardinfo_lookup_from_events()
+            except Exception:
+                logger.exception("build_cardinfo_lookup_from_events failed")
+        return ctx
 
     def get_queryset(self):
         if not _public_table_exists("door_lock"):

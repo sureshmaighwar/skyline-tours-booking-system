@@ -9,10 +9,13 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from django.conf import settings
 from django.http import HttpResponse
+from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
 from django.db import utils as db_utils
-from django.db.models import Sum, Count, Q, F
+from django.db.models import Sum, Count, Q, F, Max
 from django.core.files.storage import default_storage
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -419,6 +422,428 @@ def _export_transactions_excel(queryset):
     return resp
 
 
+REVENUE_EXPORT_ALL_COLUMNS = [
+    "date",
+    "room_number",
+    "guest_name",
+    "check_in_date",
+    "check_out_date",
+    "nights",
+    "room_charges",
+    "taxes",
+    "total_amount",
+    "payment_method",
+    "payment_status",
+]
+
+OCCUPANCY_EXPORT_ALL_COLUMNS = [
+    "date_range",
+    "overall_rate",
+    "room_type",
+    "room_nights_booked",
+    "room_nights_available",
+]
+
+CUSTOMER_EXPORT_ALL_COLUMNS = [
+    "customer_name",
+    "email",
+    "phone",
+    "registration_date",
+    "total_bookings",
+    "total_spent",
+    "last_booking_date",
+    "status",
+]
+
+
+def _revenue_booking_row(b, columns):
+    room = b.room if getattr(b, "room_id", None) else None
+    user = b.user if getattr(b, "user_id", None) else None
+    guest_name = (b.guest_name or "") if getattr(b, "guest_name", None) is not None else (
+        f"{getattr(user, 'first_name', '')} {getattr(user, 'last_name', '')}".strip() or (user.email if user else "")
+    )
+    nights = 0
+    if b.check_out and b.check_in:
+        nights = max(0, (b.check_out - b.check_in).days)
+    pay_st = getattr(b.payment_status, "value", b.payment_status)
+    value_map = {
+        "date": str(b.check_in),
+        "room_number": room.room_number if room else "",
+        "guest_name": guest_name,
+        "check_in_date": str(b.check_in),
+        "check_out_date": str(b.check_out),
+        "nights": str(nights),
+        "room_charges": str(b.total_payment),
+        "taxes": "",
+        "total_amount": str(b.total_payment),
+        "payment_method": "",
+        "payment_status": str(pay_st or ""),
+    }
+    return [value_map.get(col, "") for col in columns]
+
+
+def _export_revenue_bookings_csv(queryset, columns=None):
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in REVENUE_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for b in queryset.select_related("room", "room__room_type", "user"):
+        writer.writerow(_revenue_booking_row(b, columns))
+    resp = HttpResponse(buffer.getvalue(), content_type="text/csv")
+    resp["Content-Disposition"] = 'attachment; filename="revenue_report.csv"'
+    return resp
+
+
+def _export_revenue_bookings_excel(queryset, columns=None):
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in REVENUE_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return _export_revenue_bookings_csv(queryset, columns)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Revenue"
+    ws.append(columns)
+    for b in queryset.select_related("room", "room__room_type", "user"):
+        ws.append(_revenue_booking_row(b, columns))
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    resp = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="revenue_report.xlsx"'
+    return resp
+
+
+def _export_revenue_bookings_pdf(queryset, columns=None):
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in REVENUE_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = REVENUE_EXPORT_ALL_COLUMNS
+    try:
+        from reportlab.lib import colors as rl_colors
+        from reportlab.lib.pagesizes import letter
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+    except ImportError:
+        return HttpResponse("PDF export requires reportlab.", status=501)
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter)
+    data = [list(columns)]
+    for b in queryset.select_related("room", "room__room_type", "user"):
+        data.append(_revenue_booking_row(b, columns))
+    t = Table(data)
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.whitesmoke),
+            ]
+        )
+    )
+    doc.build([t])
+    resp = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="revenue_report.pdf"'
+    return resp
+
+
+def _occupancy_export_rows(start, end):
+    """Same logic as AdminReportViewSet.occupancy — one summary row + per room type."""
+    days = (end - start).days or 1
+    total_rooms = Room.objects.count()
+    room_nights_avail = total_rooms * days
+    booked = Booking.objects.filter(canceled=False).filter(
+        check_in__lt=end + timedelta(days=1),
+        check_out__gt=start,
+    )
+    rn = 0
+    for b in booked.only("check_in", "check_out"):
+        in_s = max(b.check_in, start)
+        out_e = min(b.check_out, end + timedelta(days=1))
+        if out_e > in_s:
+            rn += (out_e - in_s).days
+    overall_rate = round((rn / room_nights_avail) * 100, 2) if room_nights_avail else 0.0
+    rows = [
+        {
+            "date_range": f"{start} → {end}",
+            "overall_rate": f"{overall_rate}%",
+            "room_type": "All types",
+            "room_nights_booked": str(rn),
+            "room_nights_available": str(room_nights_avail),
+        }
+    ]
+    for rt in RoomType.objects.all():
+        rooms = Room.objects.filter(room_type=rt)
+        cnt = rooms.count()
+        if cnt == 0:
+            continue
+        rn_rt = cnt * days
+        b_rt = booked.filter(room__room_type=rt)
+        rn_b = 0
+        for b in b_rt.only("check_in", "check_out"):
+            in_s = max(b.check_in, start)
+            out_e = min(b.check_out, end + timedelta(days=1))
+            if out_e > in_s:
+                rn_b += (out_e - in_s).days
+        occ = round((rn_b / rn_rt) * 100, 2) if rn_rt else 0.0
+        avail = max(0, rn_rt - rn_b)
+        rows.append(
+            {
+                "date_range": "—",
+                "overall_rate": f"{occ}%",
+                "room_type": rt.type,
+                "room_nights_booked": str(rn_b),
+                "room_nights_available": str(avail),
+            }
+        )
+    return rows
+
+
+def _export_occupancy_csv(start, end, columns=None):
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in OCCUPANCY_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for row in _occupancy_export_rows(start, end):
+        writer.writerow([row.get(c, "") for c in columns])
+    resp = HttpResponse(buffer.getvalue(), content_type="text/csv")
+    resp["Content-Disposition"] = 'attachment; filename="occupancy_report.csv"'
+    return resp
+
+
+def _export_occupancy_excel(start, end, columns=None):
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in OCCUPANCY_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return _export_occupancy_csv(start, end, columns)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Occupancy"
+    ws.append(columns)
+    for row in _occupancy_export_rows(start, end):
+        ws.append([row.get(c, "") for c in columns])
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    resp = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="occupancy_report.xlsx"'
+    return resp
+
+
+def _export_occupancy_pdf(start, end, columns=None):
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in OCCUPANCY_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = OCCUPANCY_EXPORT_ALL_COLUMNS
+    try:
+        from reportlab.lib import colors as rl_colors
+        from reportlab.lib.pagesizes import letter
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+    except ImportError:
+        return HttpResponse("PDF export requires reportlab.", status=501)
+    data = [list(columns)]
+    for row in _occupancy_export_rows(start, end):
+        data.append([row.get(c, "") for c in columns])
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter)
+    t = Table(data)
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.whitesmoke),
+            ]
+        )
+    )
+    doc.build([t])
+    resp = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="occupancy_report.pdf"'
+    return resp
+
+
+def _customer_user_row(u, columns):
+    name = f"{getattr(u, 'first_name', '')} {getattr(u, 'last_name', '')}".strip() or (u.email or "")
+    spent = getattr(u, "total_spent", None) or 0
+    last_b = getattr(u, "last_booking", None)
+    value_map = {
+        "customer_name": name,
+        "email": u.email or "",
+        "phone": getattr(u, "phone", "") or "",
+        "registration_date": u.date_joined.date().isoformat() if getattr(u, "date_joined", None) else "",
+        "total_bookings": str(getattr(u, "booking_count", 0) or 0),
+        "total_spent": str(spent),
+        "last_booking_date": str(last_b) if last_b else "",
+        "status": "Active" if u.is_active else "Blocked",
+    }
+    return [value_map.get(col, "") for col in columns]
+
+
+def _customers_export_queryset():
+    cust_label = ROLE_SLUG_TO_DISPLAY[UserRole.CUSTOMER.value]
+    return (
+        User.objects.filter(user_type__type=cust_label)
+        .select_related("user_type")
+        .annotate(
+            booking_count=Count("reservations", filter=Q(reservations__canceled=False), distinct=True),
+            total_spent=Sum("reservations__total_payment", filter=Q(reservations__canceled=False)),
+            last_booking=Max("reservations__check_in", filter=Q(reservations__canceled=False)),
+        )
+        .order_by("-created_at")[:5000]
+    )
+
+
+def _export_customers_csv(columns=None):
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in CUSTOMER_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for u in _customers_export_queryset():
+        writer.writerow(_customer_user_row(u, columns))
+    resp = HttpResponse(buffer.getvalue(), content_type="text/csv")
+    resp["Content-Disposition"] = 'attachment; filename="customers_report.csv"'
+    return resp
+
+
+def _export_customers_excel(columns=None):
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in CUSTOMER_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return _export_customers_csv(columns)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Customers"
+    ws.append(columns)
+    for u in _customers_export_queryset():
+        ws.append(_customer_user_row(u, columns))
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    resp = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="customers_report.xlsx"'
+    return resp
+
+
+def _export_customers_pdf(columns=None):
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    else:
+        columns = [c for c in CUSTOMER_EXPORT_ALL_COLUMNS if c in columns]
+    if not columns:
+        columns = CUSTOMER_EXPORT_ALL_COLUMNS
+    try:
+        from reportlab.lib import colors as rl_colors
+        from reportlab.lib.pagesizes import letter, landscape
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+    except ImportError:
+        return HttpResponse("PDF export requires reportlab.", status=501)
+    data = [list(columns)]
+    for u in _customers_export_queryset():
+        data.append(_customer_user_row(u, columns))
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(letter))
+    t = Table(data)
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.whitesmoke),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ]
+        )
+    )
+    doc.build([t])
+    resp = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="customers_report.pdf"'
+    return resp
+
+
+def _export_transactions_pdf(queryset):
+    try:
+        from reportlab.lib import colors as rl_colors
+        from reportlab.lib.pagesizes import letter, landscape
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+    except ImportError:
+        return HttpResponse("PDF export requires reportlab.", status=501)
+    headers = [
+        "id",
+        "reservation_id",
+        "transaction_type",
+        "transaction_source",
+        "amount",
+        "creation_date",
+        "created_by",
+    ]
+    data = [headers]
+    for row in queryset:
+        data.append(
+            [
+                str(row.id),
+                str(row.reservation_id),
+                getattr(row.transaction_type, "type", "") if row.transaction_type_id else "",
+                getattr(row.transaction_source, "source", "") if row.transaction_source_id else "",
+                str(row.amount),
+                row.creation_date.isoformat() if row.creation_date else "",
+                row.created_by or "",
+            ]
+        )
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(letter))
+    t = Table(data)
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.whitesmoke),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ]
+        )
+    )
+    doc.build([t])
+    resp = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="transactions_report.pdf"'
+    return resp
+
+
 # --------------- Room Management ---------------
 
 
@@ -440,10 +865,10 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated(), IsAdminDashboardUser()]
 
     def get_queryset(self):
-        # Room has images + FKs; legacy M2M "amenities" was removed from the new schema.
+        # Room has images + FKs; amenities merge `room_amenity` + OTA `room_platforms` flags in serializers.
         return (
             Room.objects.select_related("room_type", "room_status", "building")
-            .prefetch_related("images")
+            .prefetch_related("images", "room_platforms")
             .all()
         )
 
@@ -477,7 +902,19 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 message="Validation failed. Check the errors and try again.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
-        room = ser.save()
+        try:
+            room = ser.save()
+        except IntegrityError as exc:
+            logger.warning("admin room create integrity: %s", exc)
+            return _api_response(
+                success=False,
+                data={"detail": "duplicate_key", "hint": "rooms_id_sequence"},
+                message=(
+                    "Could not assign a new room id (database sequence out of sync). "
+                    "Run migrations or ask a developer to reset the rooms id sequence."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
         room = (
             Room.objects.select_related("room_type", "room_status", "building")
             .prefetch_related("images")
@@ -511,7 +948,27 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        instance.delete()
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            logger.warning("admin room delete protected: %s", exc)
+            return _api_response(
+                success=False,
+                data={"detail": "protected"},
+                message=(
+                    "Cannot delete this room while bookings or other records still reference it. "
+                    "Cancel or reassign related reservations first."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+        except IntegrityError as exc:
+            logger.warning("admin room delete integrity: %s", exc)
+            return _api_response(
+                success=False,
+                data={"detail": "integrity"},
+                message="Could not delete this room due to database constraints.",
+                status_code=status.HTTP_409_CONFLICT,
+            )
         return _api_response(success=True, data=None, message="Room deleted.", status_code=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="room-types")
@@ -646,7 +1103,7 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminCustomerFilter
     search_fields = ["email", "username", "first_name", "last_name", "phone"]
-    ordering_fields = ["created_at", "email"]
+    ordering_fields = ["created_at", "email", "first_name", "last_name", "phone", "is_active", "user_type__type"]
     ordering = ["-created_at"]
 
     def get_permissions(self):
@@ -668,17 +1125,32 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
         ser = CustomerCreateUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
-        password = data.get("password") or User.objects.make_random_password(length=12)
-        user = User.objects.create_user(
-            username=data["email"],
-            email=data["email"],
-            password=password,
-            first_name=data.get("first_name") or "",
-            last_name=data.get("last_name") or "",
-            phone=data.get("phone") or "",
-            role=UserRole.CUSTOMER,
-        )
+        raw_pw = data.get("password")
+        if raw_pw and str(raw_pw).strip():
+            password = str(raw_pw).strip()
+            password_was_generated = False
+        else:
+            password = get_random_string(12)
+            password_was_generated = True
+        try:
+            user = User.objects.create_user(
+                username=data["email"],
+                email=data["email"],
+                password=password,
+                first_name=data.get("first_name") or "",
+                last_name=data.get("last_name") or "",
+                phone=data.get("phone"),
+                role=UserRole.CUSTOMER,
+            )
+        except IntegrityError:
+            return _api_response(
+                success=False,
+                message="A user with this email already exists.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
+        if password_was_generated:
+            out["temporary_password"] = password
         return _api_response(success=True, data=out, message="Customer created.", status_code=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -700,7 +1172,14 @@ class AdminCustomerViewSet(viewsets.ModelViewSet):
         update_fields = ["email", "username", "first_name", "last_name", "phone"]
         if data.get("password"):
             update_fields.append("password_hash")
-        user.save(update_fields=update_fields)
+        try:
+            user.save(update_fields=update_fields)
+        except IntegrityError:
+            return _api_response(
+                success=False,
+                message="A user with this email already exists.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or ""}
         return _api_response(success=True, data=out, message="Customer updated.")
 
@@ -793,7 +1272,7 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminEmployeeFilter
     search_fields = ["email", "username", "first_name", "last_name", "phone"]
-    ordering_fields = ["created_at", "email", "user_type__type"]
+    ordering_fields = ["created_at", "email", "first_name", "last_name", "phone", "is_active", "user_type__type"]
     ordering = ["-created_at"]
 
     def get_permissions(self):
@@ -814,17 +1293,32 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
         ser = EmployeeCreateUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
-        password = data.get("password") or User.objects.make_random_password(length=12)
-        user = User.objects.create_user(
-            username=data["email"],
-            email=data["email"],
-            password=password,
-            first_name=data.get("first_name") or "",
-            last_name=data.get("last_name") or "",
-            phone=data.get("phone") or "",
-            role=data["role"],
-        )
+        raw_pw = data.get("password")
+        if raw_pw and str(raw_pw).strip():
+            password = str(raw_pw).strip()
+            password_was_generated = False
+        else:
+            password = get_random_string(12)
+            password_was_generated = True
+        try:
+            user = User.objects.create_user(
+                username=data["email"],
+                email=data["email"],
+                password=password,
+                first_name=data.get("first_name") or "",
+                last_name=data.get("last_name") or "",
+                phone=data.get("phone"),
+                role=data["role"],
+            )
+        except IntegrityError:
+            return _api_response(
+                success=False,
+                message="A user with this email already exists.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
+        if password_was_generated:
+            out["temporary_password"] = password
         return _api_response(success=True, data=out, message="Employee created.", status_code=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -850,7 +1344,14 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
             update_fields.append("user_type_id")
         if data.get("password"):
             update_fields.append("password_hash")
-        user.save(update_fields=update_fields)
+        try:
+            user.save(update_fields=update_fields)
+        except IntegrityError:
+            return _api_response(
+                success=False,
+                message="A user with this email already exists.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         out = {"id": str(user.pk), "email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone or "", "role": user.role}
         return _api_response(success=True, data=out, message="Employee updated.")
 
@@ -858,6 +1359,20 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
         user = self.get_object()
         user.delete()
         return _api_response(success=True, message="Employee removed.", status_code=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post", "delete"], url_path="block")
+    def block_toggle(self, request, id=None):
+        user = self.get_object()
+        if request.method == "DELETE":
+            user.is_active = True
+            user.save(update_fields=["is_active"])
+            message = "Account unblocked."
+        else:
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            message = "Account blocked."
+        data = {"id": str(user.pk), "email": user.email, "role": user.role, "is_active": user.is_active}
+        return _api_response(success=True, data=data, message=message)
 
 
 SYSTEM_USER_TYPE_KEYS = {r.value for r in UserRole}
@@ -1053,11 +1568,18 @@ class AdminReportViewSet(viewsets.ViewSet):
             .annotate(
                 booking_count=Count("reservations", distinct=True),
                 total_spent=Sum("reservations__total_payment"),
+                last_booking=Max("reservations__check_in"),
             )
             .order_by("-total_spent")[:20]
         )
         top_list = [
-            {"user_id": str(u.pk), "email": u.email or "", "booking_count": getattr(u, "booking_count", 0), "total_spent": str(getattr(u, "total_spent", 0) or 0)}
+            {
+                "user_id": str(u.pk),
+                "email": u.email or "",
+                "booking_count": getattr(u, "booking_count", 0),
+                "total_spent": str(getattr(u, "total_spent", 0) or 0),
+                "last_booking_date": str(getattr(u, "last_booking", "") or ""),
+            }
             for u in top
         ]
         data = {
@@ -1101,6 +1623,38 @@ class AdminReportViewSet(viewsets.ViewSet):
                 return _export_transactions_csv(tqs)
             if fmt == "excel":
                 return _export_transactions_excel(tqs)
+            if fmt == "pdf":
+                return _export_transactions_pdf(tqs)
+        if report_type == "revenue":
+            rev_qs = (
+                Booking.objects.filter(
+                    canceled=False,
+                    check_in__gte=start,
+                    check_in__lte=end,
+                )
+                .filter(actually_paid__gte=F("total_payment"))
+                .select_related("room", "room__room_type", "user")[:10000]
+            )
+            if fmt == "csv":
+                return _export_revenue_bookings_csv(rev_qs, columns=columns if columns else None)
+            if fmt == "excel":
+                return _export_revenue_bookings_excel(rev_qs, columns=columns if columns else None)
+            if fmt == "pdf":
+                return _export_revenue_bookings_pdf(rev_qs, columns=columns if columns else None)
+        if report_type == "occupancy":
+            if fmt == "csv":
+                return _export_occupancy_csv(start, end, columns=columns if columns else None)
+            if fmt == "excel":
+                return _export_occupancy_excel(start, end, columns=columns if columns else None)
+            if fmt == "pdf":
+                return _export_occupancy_pdf(start, end, columns=columns if columns else None)
+        if report_type == "customers":
+            if fmt == "csv":
+                return _export_customers_csv(columns=columns if columns else None)
+            if fmt == "excel":
+                return _export_customers_excel(columns=columns if columns else None)
+            if fmt == "pdf":
+                return _export_customers_pdf(columns=columns if columns else None)
         return _api_response(success=False, data=None, message="Unsupported format or report type.", status_code=status.HTTP_400_BAD_REQUEST)
 
 

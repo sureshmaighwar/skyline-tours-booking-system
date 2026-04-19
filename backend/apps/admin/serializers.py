@@ -6,6 +6,9 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from apps.accounts.models import UserRole, UserType
+from apps.accounts.phone_normalizer import normalize_phone_for_storage
+
 
 class DashboardStatsSerializer(serializers.Serializer):
     """GET /stats/ - total rooms, today's bookings, occupancy rate, revenue."""
@@ -133,6 +136,16 @@ class CustomerCreateUpdateSerializer(serializers.Serializer):
     phone = serializers.CharField(required=False, allow_blank=True, default="")
     password = serializers.CharField(required=False, allow_blank=True, write_only=True)
 
+    def validate_phone(self, value):
+        if value is None or not str(value).strip():
+            return None
+        normalized = normalize_phone_for_storage(value, None)
+        if not normalized:
+            raise serializers.ValidationError(
+                "Could not parse this phone number. Add a country code (e.g. +92) or check the digits."
+            )
+        return normalized
+
 
 class EmployeeListSerializer(serializers.Serializer):
     """Admin employee list."""
@@ -162,12 +175,29 @@ class EmployeeCreateUpdateSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
     first_name = serializers.CharField(required=False, allow_blank=True, default="")
     last_name = serializers.CharField(required=False, allow_blank=True, default="")
-    phone = serializers.CharField(required=False, allow_blank=True, default="")
+    phone = serializers.CharField(required=False, allow_blank=True)
     password = serializers.CharField(required=False, allow_blank=True, write_only=True)
     role = serializers.ChoiceField(
-        choices=["super_admin", "manager", "receptionist", "maintenance"],
+        choices=[
+            UserRole.SUPER_ADMIN.value,
+            UserRole.MANAGER.value,
+            UserRole.RECEPTIONIST.value,
+            UserRole.MAINTENANCE.value,
+            UserRole.STAFF.value,
+            UserRole.HOUSEKEEPING.value,
+        ],
         required=True,
     )
+
+    def validate_phone(self, value):
+        if value is None or not str(value).strip():
+            return None
+        normalized = normalize_phone_for_storage(value, None)
+        if not normalized:
+            raise serializers.ValidationError(
+                "Could not parse this phone number. Add a country code (e.g. +92) or check the digits."
+            )
+        return normalized
 
 
 class RevenueReportSerializer(serializers.Serializer):
@@ -282,7 +312,6 @@ class SettingsSerializer(serializers.Serializer):
 
 # --- Reservations (admin list/detail; Booking model alias = Reservation) ---
 
-from apps.accounts.models import UserRole, UserType
 from apps.bookings.models import Booking
 from apps.rooms.serializers import RoomSerializer
 
@@ -334,6 +363,7 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
     ota_book_date = serializers.SerializerMethodField()
     ota_length_of_stay = serializers.SerializerMethodField()
     ota_guest_country = serializers.SerializerMethodField()
+    ota_guest_address = serializers.SerializerMethodField()
     ota_total_price_formatted = serializers.SerializerMethodField()
     ota_booking_number_meta = serializers.SerializerMethodField()
 
@@ -384,6 +414,9 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
 
     def get_ota_guest_country(self, obj):
         return self._ota_notes_meta(obj).get("ota_guest_country") or None
+
+    def get_ota_guest_address(self, obj):
+        return self._ota_notes_meta(obj).get("ota_guest_address") or None
 
     def get_ota_total_price_formatted(self, obj):
         return self._ota_notes_meta(obj).get("ota_total_price_formatted") or None
@@ -481,6 +514,7 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
             "ota_book_date",
             "ota_length_of_stay",
             "ota_guest_country",
+            "ota_guest_address",
             "ota_total_price_formatted",
             "ota_booking_number_meta",
         ]

@@ -101,6 +101,10 @@ class Room(models.Model):
         indexes = [
             models.Index(fields=["room_type_id"], name="idx_rooms_room_type"),
             models.Index(fields=["room_status_id"], name="idx_rooms_room_status"),
+            models.Index(
+                fields=["is_available", "websites_price_per_night", "floor_number", "room_number"],
+                name="idx_rooms_featured_home",
+            ),
         ]
 
     def __str__(self):

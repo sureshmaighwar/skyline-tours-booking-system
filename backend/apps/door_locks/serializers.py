@@ -2,6 +2,8 @@
 DRF serializers for door_locks app — aligned with public.door_lock / access_log (FinalDB).
 """
 from rest_framework import serializers
+
+from .cardlock_display import card_id_for_masking, enrichment_for_door_lock
 from .models import CardLockInboundEvent, DoorLock, AccessLog
 
 
@@ -75,6 +77,9 @@ class AdminDoorLockListSerializer(serializers.ModelSerializer):
     room_id = serializers.IntegerField(source="room.id", read_only=True, allow_null=True)
     room_number = serializers.CharField(source="room.room_number", read_only=True, allow_null=True)
     status = serializers.SerializerMethodField()
+    card_id_masked = serializers.SerializerMethodField()
+    mdb_card_count = serializers.SerializerMethodField()
+    mdb_room_type = serializers.SerializerMethodField()
 
     class Meta:
         model = DoorLock
@@ -87,8 +92,23 @@ class AdminDoorLockListSerializer(serializers.ModelSerializer):
             "battery_level",
             "last_accessed",
             "firmware_version",
+            "card_id_masked",
+            "card_holder",
+            "mdb_card_status",
+            "room_status_mdb",
+            "mdb_card_count",
+            "mdb_room_type",
         ]
         read_only_fields = fields
+
+    def _enrich_once(self, obj: DoorLock) -> dict:
+        pl = getattr(obj, "_enrich_payload", None)
+        if pl is not None:
+            return pl
+        lk = self.context.get("cardinfo_lookup")
+        pl = enrichment_for_door_lock(obj, cardinfo_lookup=lk if isinstance(lk, dict) else None)
+        setattr(obj, "_enrich_payload", pl)
+        return pl
 
     def get_status(self, obj):
         s = (obj.status or "").lower()
@@ -97,6 +117,30 @@ class AdminDoorLockListSerializer(serializers.ModelSerializer):
         if s in ("inactive", "disabled"):
             return "offline"
         return "error"
+
+    def get_card_id_masked(self, obj):
+        ex = self._enrich_once(obj)
+        return _mask_secret(card_id_for_masking(obj, ex))
+
+    def get_mdb_card_count(self, obj):
+        return self._enrich_once(obj).get("mdb_card_count")
+
+    def get_mdb_room_type(self, obj):
+        return self._enrich_once(obj).get("mdb_room_type") or ""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        ex = self._enrich_once(instance)
+        for k in ("room_status_mdb", "card_holder", "mdb_card_status"):
+            if ex.get(k) and not (data.get(k) or "").strip():
+                data[k] = ex[k]
+        if ex.get("mdb_card_count") is not None and data.get("mdb_card_count") is None:
+            data["mdb_card_count"] = ex["mdb_card_count"]
+        if ex.get("mdb_room_type") and not (data.get("mdb_room_type") or "").strip():
+            data["mdb_room_type"] = ex["mdb_room_type"]
+        ex_mask = card_id_for_masking(instance, ex)
+        data["card_id_masked"] = _mask_secret(ex_mask)
+        return data
 
 
 class AdminDoorLockDetailSerializer(AdminDoorLockListSerializer):
@@ -122,6 +166,10 @@ class AdminDoorLockDetailSerializer(AdminDoorLockListSerializer):
         }
 
     def get_card_id(self, obj):
+        ex = self._enrich_once(obj)
+        raw = card_id_for_masking(obj, ex)
+        if raw:
+            return _mask_secret(raw)
         return _mask_secret(obj.card_id)
 
     def get_access_code(self, obj):

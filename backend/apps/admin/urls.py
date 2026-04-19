@@ -26,6 +26,11 @@ router.register(
     basename="admin-cardlock-sync-events",
 )
 
+# Register before router.urls: the detail route `reservations/<id>/` otherwise matches
+# `reservations/export/` with id="export" and returns 404.
+_booking_export_view = views.AdminBookingViewSet.as_view({"get": "export"})
+
 urlpatterns = [
+    path("reservations/export/", _booking_export_view, name="admin-reservations-export"),
     path("", include(router.urls)),
 ]

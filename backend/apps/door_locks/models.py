@@ -42,6 +42,10 @@ class DoorLock(models.Model):
     )
     battery_level = models.IntegerField(null=True, blank=True)
     firmware_version = models.CharField(max_length=50, blank=True)
+    # Filled by CardLock MDB poll (see cardlock_mdb_poll) when columns exist (migration 0003).
+    card_holder = models.CharField(max_length=255, blank=True, default="")
+    mdb_card_status = models.CharField(max_length=100, blank=True, default="")
+    room_status_mdb = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         managed = False
