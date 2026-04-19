@@ -1,6 +1,21 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from config.room_schema_bootstrap import bootstrap_room_physical_tables
+
+
+def _noop_reverse(apps, schema_editor):
+    pass
+
+
+def _bootstrap_rooms_physical_tables(apps, schema_editor):
+    """
+    SeparateDatabaseAndState below keeps migration state in sync with legacy schema but
+    skips real DDL (database_operations=[]). On PostgreSQL and SQLite, ORM steps in
+    bookings.0001 (e.g. BookingHold FK to rooms) require physical tables — create them here.
+    """
+    bootstrap_room_physical_tables(schema_editor)
+
 
 class Migration(migrations.Migration):
     initial = True
@@ -8,6 +23,7 @@ class Migration(migrations.Migration):
     dependencies = []
 
     operations = [
+        migrations.RunPython(_bootstrap_rooms_physical_tables, _noop_reverse),
         migrations.SeparateDatabaseAndState(
             state_operations=[
                 migrations.CreateModel(
