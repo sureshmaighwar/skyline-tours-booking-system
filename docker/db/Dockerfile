@@ -1,8 +1,11 @@
 # Skyline Tours Room Booking - PostgreSQL 15
-# Docker Hub: sainsuresh/skyline-db
-# Pre-configured database and user via env or init script
+# Custom image for Docker Hub / init SQL on first boot.
+# Example tags: YOUR_NAMESPACE/skyline-db:latest
 
 FROM postgres:15-alpine
+
+LABEL org.opencontainers.image.title="Skyline PostgreSQL" \
+      org.opencontainers.image.description="PostgreSQL 15 for Stayline / Skyline booking"
 
 # Defaults (override at runtime)
 ENV POSTGRES_DB=skyline_booking \

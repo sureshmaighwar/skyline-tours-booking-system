@@ -1,6 +1,8 @@
 # Skyline Tours - Deploy from Docker Hub (sainsuresh/*)
 # Usage: docker compose -f docker-compose.hub.yml up -d
 # First time: exec web python manage.py migrate --noinput && exec web python manage.py collectstatic --noinput
+#
+# Frontend (Expo web static): rebuild image with EXPO_PUBLIC_* pointing at your public API/Web URLs.
 
 services:
   db:
@@ -28,6 +30,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
+
+  frontend:
+    image: sainsuresh/skyline-frontend:latest
+    ports:
+      - "8080:80"
     restart: unless-stopped
 
   web:

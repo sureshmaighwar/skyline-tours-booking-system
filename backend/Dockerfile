@@ -1,5 +1,6 @@
-# Skyline Tours Room Booking - Backend
-# Production-ready multi-stage build for Docker Hub: sainsuresh/skyline-backend
+# Skyline Tours Room Booking - Backend (Stayline API)
+# Multi-stage image for Docker Hub / self-hosted registries.
+# Example tags: YOUR_NAMESPACE/skyline-backend:latest
 
 # ---- Builder ----
 FROM python:3.11-slim AS builder
@@ -21,6 +22,10 @@ RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt 
 
 # ---- Runtime ----
 FROM python:3.11-slim AS runtime
+
+LABEL org.opencontainers.image.title="Skyline Backend" \
+      org.opencontainers.image.description="Django REST API for Stayline room booking" \
+      org.opencontainers.image.source="https://github.com/your-org/skyline_booking"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
