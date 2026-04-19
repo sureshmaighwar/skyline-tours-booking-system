@@ -50,7 +50,7 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
     Block requests whose URL prefix is not allowed for the caller's ``user_type``.
 
     Anonymous users may only hit explicitly public routes (guest browsing, auth, contact,
-    guest reservation create on collection POST).
+    guest reservation create on collection POST, transaction type/source lookups).
     """
 
     _PUBLIC_GET_PREFIXES = (
@@ -140,6 +140,12 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
             return True
         # Payment gateway callbacks (signature verified in view)
         if path.startswith("/api/transactions/") and "webhook" in path.lower():
+            return True
+        # Read-only ledger lookups (DRF AllowAny on TransactionTypeViewSet / TransactionSourceViewSet)
+        if method in ("GET", "HEAD") and (
+            path.startswith("/api/transactions/types")
+            or path.startswith("/api/transactions/sources")
+        ):
             return True
         if path.startswith("/api/integrations/"):
             return True

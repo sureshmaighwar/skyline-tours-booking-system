@@ -174,6 +174,9 @@ class Amenity(models.Model):
         managed = False
         db_table = "amenity"
 
+    def __str__(self):
+        return self.name
+
 
 class RoomAmenity(models.Model):
     """Not present in new_schema — unmanaged placeholder."""

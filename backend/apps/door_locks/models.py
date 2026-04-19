@@ -91,7 +91,19 @@ class AccessLog(models.Model):
         ]
 
     def __str__(self):
-        return f"Access {self.lock_id} @ {self.access_time}"
+        method = (self.access_method or "").strip().upper()
+        outcome = (
+            "OK"
+            if self.success is True
+            else ("FAIL" if self.success is False else "")
+        )
+        parts = [f"Access {self.lock_id}"]
+        if method:
+            parts.append(method)
+        if outcome:
+            parts.append(outcome)
+        parts.append(f"@ {self.access_time}")
+        return " ".join(parts)
 
 
 class CardLockInboundEvent(models.Model):

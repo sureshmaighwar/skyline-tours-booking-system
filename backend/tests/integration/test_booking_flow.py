@@ -28,6 +28,8 @@ class TestBookingFlow:
                         "email": email,
                         "password": "SecurePass123!",
                         "password_confirm": "SecurePass123!",
+                        "first_name": "Flow",
+                        "last_name": "User",
                     },
                     format="json",
                 )

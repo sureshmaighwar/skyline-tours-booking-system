@@ -4,6 +4,8 @@ Use with pytest: DJANGO_SETTINGS_MODULE=config.settings_test
 """
 from pathlib import Path
 
+from django.db.backends.signals import connection_created
+
 from .settings import *  # noqa: F401, F403
 
 # SQLite file (not :memory:) so all DB connections share one DB during tests.
@@ -14,8 +16,27 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": str(_TEST_SQLITE),
+        # Threaded tests (e.g. performance smoke) need waits + WAL or SQLite returns
+        # "database table is locked" under concurrent readers.
+        "OPTIONS": {
+            "timeout": 30,
+        },
     }
 }
+
+
+def _sqlite_test_connection_pragmas(sender, connection, **kwargs):
+    if connection.vendor != "sqlite":
+        return
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
+    except Exception:
+        pass
+
+
+connection_created.connect(_sqlite_test_connection_pragmas)
 
 # accounts uses SeparateDatabaseAndState without creating users/user_types on DB.
 # Bootstrap those tables on first SQLite connection so migrate (allauth, tokens) succeeds.

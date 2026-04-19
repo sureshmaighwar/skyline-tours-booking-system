@@ -1,12 +1,15 @@
 """
 Tests for email templates and service (no real sending).
 """
+from datetime import date
+from decimal import Decimal
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
 
-from apps.bookings.models import Booking, BookingStatus, PaymentStatus
-from apps.rooms.models import Room, RoomType
+from apps.bookings.models import Booking
+from apps.rooms.factories import RoomFactory, RoomTypeFactory
 from apps.emails.services import (
     send_welcome_email,
     send_booking_confirmation,
@@ -87,40 +90,32 @@ class TestEmailService:
         assert result is True
 
     def test_send_booking_confirmation_no_email(self):
-        room_type = RoomType.objects.create(code="double", name="Double")
-        room = Room.objects.create(
+        room = RoomFactory(
             room_number="999",
-            room_type=room_type,
-            price_per_night=100,
-            status="available",
+            room_type=RoomTypeFactory(type="Double email test no addr"),
         )
         booking = Booking.objects.create(
             room=room,
-            check_in_date="2025-03-01",
-            check_out_date="2025-03-03",
-            total_price=200,
-            booking_reference="SKY-TEST-001",
-            guest_email="",  # no email
+            check_in=date(2025, 3, 1),
+            check_out=date(2025, 3, 3),
+            total_payment=Decimal("200.00"),
         )
+        booking.guest_email = ""
         result = send_booking_confirmation(booking)
         assert result is False
 
     def test_send_booking_confirmation_with_email(self):
-        room_type = RoomType.objects.create(code="double", name="Double")
-        room = Room.objects.create(
+        room = RoomFactory(
             room_number="998",
-            room_type=room_type,
-            price_per_night=100,
-            status="available",
+            room_type=RoomTypeFactory(type="Double email test with addr"),
         )
         booking = Booking.objects.create(
             room=room,
-            check_in_date="2025-03-01",
-            check_out_date="2025-03-03",
-            total_price=200,
-            booking_reference="SKY-TEST-002",
-            guest_email="guest@example.com",
+            check_in=date(2025, 3, 1),
+            check_out=date(2025, 3, 3),
+            total_payment=Decimal("200.00"),
         )
+        booking.guest_email = "guest@example.com"
         result = send_booking_confirmation(booking)
         assert result is True
 
