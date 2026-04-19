@@ -1,3 +1,5 @@
+import axios from "axios";
+
 import i18n from "@/i18n";
 
 type RetryOptions = {
@@ -54,8 +56,45 @@ function isBenignClientNetworkError(error: any): boolean {
   );
 }
 
+/** Axios / fetch abort — not a user-facing "server" failure; avoid LogBox spam. */
+function isAbortOrCancel(error: any): boolean {
+  const code = error?.code as string | undefined;
+  const name = error?.name as string | undefined;
+  const msg = String(error?.message ?? "");
+  return (
+    code === "ERR_CANCELED" ||
+    name === "CanceledError" ||
+    name === "CancelledError" ||
+    name === "AbortError" ||
+    msg === "canceled" ||
+    msg.includes("The user aborted") ||
+    msg.includes("Request aborted")
+  );
+}
+
+function hasLoggableApiErrorPayload(error: any): boolean {
+  if (error == null) return false;
+  if (typeof error === "string") return error.length > 0;
+  if (axios.isAxiosError(error)) return true;
+  if (error instanceof Error) return Boolean(error.message);
+  if (error?.response) return true;
+  if (error?.message || error?.code) return true;
+  return false;
+}
+
 function maybeDevLog(error: any) {
   if (!__DEV__) return;
+  if (isAbortOrCancel(error)) {
+    console.debug("[api-error] (canceled/aborted)", {
+      code: error?.code,
+      message: error?.message,
+    });
+    return;
+  }
+  if (!hasLoggableApiErrorPayload(error)) {
+    console.debug("[api-error] (empty/unrecognized)", error);
+    return;
+  }
   const payload = {
     status: error?.response?.status,
     data: error?.response?.data,
@@ -93,6 +132,8 @@ function extractValidationString(body: Record<string, unknown>): string | undefi
 }
 
 export function getErrorMessage(error: any): string {
+  if (error == null) return t("errors.network_error");
+  if (isAbortOrCancel(error)) return t("errors.network_error");
   maybeDevLog(error);
   if (!error?.response) return t("errors.network_error");
 

@@ -89,7 +89,7 @@ export default function RoomDetailScreen() {
   const roomIdOk = isValidRoomLookupId(roomId);
   const isDesktop = width >= 1024;
 
-  const { data: room, isLoading, isError, refetch, isRefetching } = useQuery({
+  const { data: room, isLoading, isError, refetch, isRefetching } = useQuery<RoomDetail>({
     queryKey: ["room", "detail", roomId],
     queryFn: () => getRoomById(roomId),
     enabled: !!roomId && roomIdOk,
@@ -250,8 +250,9 @@ export default function RoomDetailScreen() {
   const amenitiesList = (() => {
     const raw = detail?.amenities;
     if (!Array.isArray(raw)) return [];
-    return raw
-      .map((a, i) => {
+    const arr = raw as unknown[];
+    return arr
+      .map((a: unknown, i: number) => {
         if (typeof a === "string") return { id: i + 1, name: a.trim() };
         if (a && typeof a === "object" && "name" in a) {
           const name = String((a as { name?: string }).name ?? "").trim();
@@ -353,7 +354,7 @@ export default function RoomDetailScreen() {
                 maxGuests={detail?.max_occupancy}
                 sizeSqft={detail?.room_size_sqft ?? detail?.size_sqft}
                 areaM2={detail?.area_m2 != null ? Number(detail.area_m2) : undefined}
-                floor={detail?.floor_number}
+                floor={detail?.floor_number != null ? Number(detail.floor_number) : undefined}
                 viewType={detail?.view_type}
               />
             </View>

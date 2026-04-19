@@ -1,6 +1,7 @@
 /**
  * Phone input with country/phone code picker. Uses @react-native-picker/picker
  * so the dropdown opens and shows all countries. RTL-aware.
+ * Combine dialCode + digits to E.164 (e.g. +971…) before sending to the API.
  */
 import React from "react";
 

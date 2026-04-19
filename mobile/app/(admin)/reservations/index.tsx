@@ -1,76 +1,113 @@
 /**
- * Admin reservations: filters, search, export, actions (view / confirm / cancel / release hold).
+ * Admin reservations — Stayline-branded list: filters, search, export, cards, pagination, bulk actions.
  */
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   View,
   Text,
   FlatList,
-  Pressable,
   RefreshControl,
   I18nManager,
-  ActivityIndicator,
   StyleSheet,
   Alert,
+  Platform,
+  Pressable,
+  Share,
+  useWindowDimensions,
 } from "react-native";
-
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { SearchBar, Button, Input, Badge } from "@/components/ui";
-import { FadeInViewDelayed } from "@/components/ui/Animated";
-import { colors } from "@/components/ui/theme";
+import { AdvancedFilters } from "@/components/admin/reservations/AdvancedFilters";
+import { AdvancedSearchModal } from "@/components/admin/reservations/AdvancedSearchModal";
+import { ExportReservationsModal } from "@/components/admin/reservations/ExportReservationsModal";
+import { ReservationCard } from "@/components/admin/reservations/ReservationCard";
+import { ReservationCardSkeleton } from "@/components/admin/reservations/ReservationCardSkeleton";
+import { ReservationsBulkBar } from "@/components/admin/reservations/ReservationsBulkBar";
+import { ReservationsEmptyState } from "@/components/admin/reservations/ReservationsEmptyState";
+import { ReservationsFiltersPanel } from "@/components/admin/reservations/ReservationsFiltersPanel";
+import { ReservationsPagination } from "@/components/admin/reservations/ReservationsPagination";
+import { ReservationsSearchBar } from "@/components/admin/reservations/ReservationsSearchBar";
+import { Button } from "@/components/ui";
+import { colors, spacing, typography } from "@/components/ui/theme";
 import {
   type AdminReservation,
-  getAdminReservations,
   updateAdminReservationStatus,
   releaseAdminReservationHold,
   confirmAdminReservation,
   exportAdminReservations,
   downloadAdminExport,
 } from "@/services/admin.service";
+import { useReservationFilters } from "@/hooks/useReservationFilters";
+import { useReservations } from "@/hooks/useReservations";
 import { adminStyles } from "@/styles/adminStyles";
-import { formatCurrency } from "@/utils/currency";
+import {
+  filtersToExportQuery,
+  filtersToListParams,
+  type ReservationListFilterState,
+  type SourceFilterValue,
+} from "@/types/adminReservations";
+import { reservationsToCsv } from "@/utils/reservationExportCsv";
 import { getErrorMessage } from "@/utils/errorHandler";
 
-const STATUS_FILTERS = ["all", "confirmed", "canceled", "hold", "pending", "completed"] as const;
-const SOURCE_FILTERS = ["all", "ota", "booking.com", "direct"] as const;
+const SKELETON_KEYS = ["s1", "s2", "s3", "s4", "s5"] as const;
+
+type ReservationListRow = AdminReservation | { __skeleton: (typeof SKELETON_KEYS)[number] };
+
+function isSkeletonRow(item: ReservationListRow): item is { __skeleton: (typeof SKELETON_KEYS)[number] } {
+  return "__skeleton" in item;
+}
+
+function gridColumnsForWidth(w: number): number {
+  if (w < 560) return 1;
+  if (w < 820) return 2;
+  if (w < 1180) return 3;
+  return 4;
+}
 
 export default function AdminReservationsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = gridColumnsForWidth(windowWidth);
+  const useGrid = numColumns > 1;
   const isRTL = I18nManager.isRTL;
   const rowDir = isRTL ? ("row-reverse" as const) : ("row" as const);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string | undefined>();
-  const [checkInFrom, setCheckInFrom] = useState("");
-  const [checkInTo, setCheckInTo] = useState("");
-  const [checkOutFrom, setCheckOutFrom] = useState("");
-  const [checkOutTo, setCheckOutTo] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<(typeof SOURCE_FILTERS)[number]>("all");
+
+  const labelFor = useCallback((key: string, def: string) => t(key, { defaultValue: def }), [t]);
+
+  const { filters, patchFilters: patchFiltersBase, clearAllFilters: clearFiltersBase, debouncedSetSearch } = useReservationFilters();
   const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
+  const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
-  const listParams = {
-    page,
-    page_size: pageSize,
-    search: search.trim() || undefined,
-    ota_source: sourceFilter !== "all" ? sourceFilter : undefined,
-    reservation_status: statusFilter && statusFilter !== "all" ? statusFilter : undefined,
-    check_in_from: checkInFrom.trim() || undefined,
-    check_in_to: checkInTo.trim() || undefined,
-    check_out_from: checkOutFrom.trim() || undefined,
-    check_out_to: checkOutTo.trim() || undefined,
-  };
+  const patchFilters = useCallback(
+    (patch: Partial<ReservationListFilterState>) => {
+      patchFiltersBase(patch);
+      setPage(1);
+    },
+    [patchFiltersBase]
+  );
 
-  const { data, isLoading, isRefetching, refetch, isError, error: listError } = useQuery({
-    queryKey: ["admin", "reservations", listParams],
-    queryFn: () => getAdminReservations(listParams),
-    retry: 1,
-  });
+  const onDebouncedSearch = useCallback(
+    (q: string) => {
+      debouncedSetSearch(q, () => setPage(1));
+    },
+    [debouncedSetSearch]
+  );
+
+  const listParams = useMemo(() => filtersToListParams(filters, page, pageSize), [filters, page, pageSize]);
+
+  const { data, isLoading, isFetching, isRefetching, refetch, dataUpdatedAt, isError, error: listError } =
+    useReservations(listParams);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin", "reservations"] });
 
@@ -96,17 +133,7 @@ export default function AdminReservationsScreen() {
   const onExport = useCallback(
     async (format: "csv" | "excel") => {
       try {
-        const qp: Record<string, string> = {};
-        const s = search.trim();
-        if (s) qp.search = s;
-        if (sourceFilter === "ota") qp.has_ota = "true";
-        if (sourceFilter === "direct") qp.ota_source = "direct";
-        if (sourceFilter === "booking.com") qp.ota_source = "booking.com";
-        if (statusFilter && statusFilter !== "all") qp.reservation_status = statusFilter;
-        if (checkInFrom.trim()) qp.check_in_from = checkInFrom.trim();
-        if (checkInTo.trim()) qp.check_in_to = checkInTo.trim();
-        if (checkOutFrom.trim()) qp.check_out_from = checkOutFrom.trim();
-        if (checkOutTo.trim()) qp.check_out_to = checkOutTo.trim();
+        const qp = filtersToExportQuery(filters);
         const blob = await exportAdminReservations(format, qp);
         const ext = format === "excel" ? "xlsx" : "csv";
         const mime =
@@ -118,301 +145,368 @@ export default function AdminReservationsScreen() {
         Alert.alert(t("errors.server_error"), getErrorMessage(e));
       }
     },
-    [t, search, statusFilter, checkInFrom, checkInTo, checkOutFrom, checkOutTo]
+    [t, filters]
   );
 
+  const clearAllFilters = useCallback(() => {
+    clearFiltersBase();
+    setPage(1);
+  }, [clearFiltersBase]);
+
   const rows = data?.results ?? [];
+  const total = data?.count ?? 0;
 
   const refLabel = (r: AdminReservation) =>
     r.reservation_reference ?? r.booking_reference ?? `RES-${String(r.id).padStart(8, "0")}`;
 
   const openDetail = (id: number) => router.push(`/(admin)/reservations/${id}`);
 
-  return (
-    <View style={adminStyles.screen}>
-      <View style={[adminStyles.filterRow, { flexDirection: rowDir, flexWrap: "wrap" }]}>
-        {STATUS_FILTERS.map((s) => {
-          const active = (s === "all" && !statusFilter) || statusFilter === s;
-          return (
-            <Pressable
-              key={s}
-              onPress={() => {
-                setStatusFilter(s === "all" ? undefined : s);
-                setPage(1);
-              }}
-              style={[
-                adminStyles.filterChip,
-                active ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
-              ]}
-            >
-              <Text
-                style={[
-                  adminStyles.filterChipText,
-                  active ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
-                ]}
-              >
-                {s === "all" ? t("reservations.filter_all") : t(`reservations.status_${s}`, { defaultValue: s })}
+  const lastUpdatedText = useMemo(() => {
+    if (!dataUpdatedAt) return "";
+    try {
+      return new Date(dataUpdatedAt).toLocaleTimeString();
+    } catch {
+      return "";
+    }
+  }, [dataUpdatedAt]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        patchFilters({ search: "" });
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [patchFilters]);
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllOnPage = () => {
+    if (selectedIds.size === rows.length) {
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds(new Set(rows.map((r) => r.id)));
+  };
+
+  const exportSelectedCsv = async () => {
+    const picked = rows.filter((r) => selectedIds.has(r.id));
+    const csv = reservationsToCsv(picked);
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const blob = new Blob([csv], { type: "text/csv" });
+      await downloadAdminExport(blob, "reservations_selected.csv", "text/csv");
+      return;
+    }
+    await Share.share({ message: csv.slice(0, 48000), title: "reservations_selected.csv" });
+  };
+
+  const bulkConfirm = async () => {
+    const ids = [...selectedIds];
+    setBulkBusy(true);
+    try {
+      for (const id of ids) {
+        const row = rows.find((r) => r.id === id);
+        if (row && !row.confirmed && !row.canceled) {
+          await confirmAdminReservation(String(id));
+        }
+      }
+      invalidate();
+      setSelectedIds(new Set());
+    } catch (e) {
+      Alert.alert(t("errors.server_error"), getErrorMessage(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const bulkCancel = () => {
+    const ids = [...selectedIds];
+    Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("reservations.action_cancel"),
+        style: "destructive",
+        onPress: async () => {
+          setBulkBusy(true);
+          try {
+            for (const id of ids) {
+              const row = rows.find((r) => r.id === id);
+              if (row && !row.canceled) {
+                await updateAdminReservationStatus(String(id), "cancelled");
+              }
+            }
+            invalidate();
+            setSelectedIds(new Set());
+          } catch (e) {
+            Alert.alert(t("errors.server_error"), getErrorMessage(e));
+          } finally {
+            setBulkBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const printList = () => {
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.print) {
+      window.print();
+      return;
+    }
+    void Share.share({
+      message: rows.map((r) => `${refLabel(r)} ${r.check_in_date ?? r.check_in}`).join("\n"),
+      title: "Reservations",
+    });
+  };
+
+  const listHeader = (
+    <View style={styles.headerBlock}>
+      <SafeAreaView edges={["top"]} style={{ backgroundColor: colors.gray50 }}>
+        <View style={[styles.topBar, { flexDirection: rowDir }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.screenTitle}>{t("admin.reservations", { defaultValue: "Reservations" })}</Text>
+            {lastUpdatedText ? (
+              <Text style={styles.meta}>
+                {labelFor("reservations.last_updated", "Last updated")}: {lastUpdatedText}
               </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={[adminStyles.filterRow, { flexDirection: rowDir, flexWrap: "wrap", marginTop: -6 }]}>
-        {SOURCE_FILTERS.map((s) => {
-          const active = sourceFilter === s;
-          return (
-            <Pressable
-              key={s}
-              onPress={() => {
-                setSourceFilter(s);
-                setPage(1);
-              }}
-              style={[
-                adminStyles.filterChip,
-                active ? adminStyles.filterChipActive : adminStyles.filterChipInactive,
-              ]}
-            >
-              <Text
-                style={[
-                  adminStyles.filterChipText,
-                  active ? adminStyles.filterChipTextActive : adminStyles.filterChipTextInactive,
-                ]}
-              >
-                {s === "all"
-                  ? t("common.all", { defaultValue: "All sources" })
-                  : s === "ota"
-                    ? t("reservations.source_all_ota")
-                    : s === "booking.com"
-                      ? "Booking.com"
-                      : s}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={adminStyles.searchBarWrap}>
-        <SearchBar
-          value={search}
-          onChangeText={(v) => {
-            setSearch(v);
-            setPage(1);
-          }}
-          placeholder={t("reservations.search_placeholder")}
-        />
-      </View>
-      <View style={[styles.dateRow, { flexDirection: rowDir }]}>
-        <View style={styles.dateField}>
-          <Input
-            label={t("reservations.check_in_from")}
-            value={checkInFrom}
-            onChangeText={(v) => {
-              setCheckInFrom(v);
-              setPage(1);
+            ) : null}
+          </View>
+          <Pressable onPress={() => refetch()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={t("common.refresh")}>
+            <MaterialCommunityIcons name="refresh" size={22} color={colors.primary} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setSelectionMode((m) => !m);
+              setSelectedIds(new Set());
             }}
-            placeholder={t("reservations.date_placeholder")}
-            autoCapitalize="none"
-          />
+            style={styles.iconBtn}
+            accessibilityRole="button"
+          >
+            <MaterialCommunityIcons name={selectionMode ? "close" : "checkbox-multiple-marked-outline"} size={22} color={colors.primary} />
+          </Pressable>
         </View>
-        <View style={styles.dateField}>
-          <Input
-            label={t("reservations.check_in_to")}
-            value={checkInTo}
-            onChangeText={(v) => {
-              setCheckInTo(v);
-              setPage(1);
-            }}
-            placeholder={t("reservations.date_placeholder")}
-            autoCapitalize="none"
-          />
+      </SafeAreaView>
+
+      {selectionMode ? (
+        <View style={[styles.selectRow, { flexDirection: rowDir }]}>
+          <Pressable onPress={selectAllOnPage}>
+            <Text style={styles.link}>{labelFor("reservations.select_page", "Select all on page")}</Text>
+          </Pressable>
         </View>
-        <Button
-          title={t("reservations.clear_dates")}
-          variant="outline"
-          size="sm"
-          onPress={() => {
-            setCheckInFrom("");
-            setCheckInTo("");
-            setCheckOutFrom("");
-            setCheckOutTo("");
-            setPage(1);
-          }}
-          style={styles.clearDatesBtn}
-        />
+      ) : null}
+
+      <ReservationsBulkBar
+        count={selectedIds.size}
+        onExportSelected={exportSelectedCsv}
+        onConfirmSelected={bulkConfirm}
+        onCancelSelected={bulkCancel}
+        onClearSelection={() => setSelectedIds(new Set())}
+        busy={bulkBusy}
+        labelFor={labelFor}
+      />
+
+      <ReservationsFiltersPanel
+        filters={{ status: filters.status, source: filters.source }}
+        onStatus={(v) => patchFilters({ status: v })}
+        onSource={(v: SourceFilterValue) => patchFilters({ source: v })}
+        labelFor={labelFor}
+      />
+
+      <ReservationsSearchBar
+        value={filters.search}
+        onDebouncedChange={onDebouncedSearch}
+        onOpenAdvanced={() => setAdvancedSearchOpen(true)}
+        placeholder={labelFor(
+          "reservations.search_placeholder_long",
+          "Search by ID, guest, email, phone, room, or OTA ref"
+        )}
+      />
+
+      <AdvancedFilters
+        filters={filters}
+        onChange={(patch) => patchFilters(patch)}
+        onClearDates={() => patchFilters({ checkInFrom: "", checkInTo: "", checkOutFrom: "", checkOutTo: "" })}
+        labelFor={labelFor}
+      />
+
+      <View style={[styles.actionsRow, { flexDirection: rowDir }]}>
+        <Button title={labelFor("reservations.export", "Export")} variant="outline" size="sm" onPress={() => setExportOpen(true)} />
+        <Pressable onPress={printList} style={styles.printBtn} accessibilityRole="button" accessibilityLabel={t("common.print", "Print")}>
+          <MaterialCommunityIcons name="printer-outline" size={22} color={colors.gray800} />
+        </Pressable>
+        <Button title={labelFor("reservations.clear_all_filters", "Clear filters")} variant="outline" size="sm" onPress={clearAllFilters} />
       </View>
-      <View style={[styles.dateRow, { flexDirection: rowDir }]}>
-        <View style={styles.dateField}>
-          <Input
-            label={t("reservations.check_out_from")}
-            value={checkOutFrom}
-            onChangeText={(v) => {
-              setCheckOutFrom(v);
-              setPage(1);
-            }}
-            placeholder={t("reservations.date_placeholder")}
-            autoCapitalize="none"
-          />
-        </View>
-        <View style={styles.dateField}>
-          <Input
-            label={t("reservations.check_out_to")}
-            value={checkOutTo}
-            onChangeText={(v) => {
-              setCheckOutTo(v);
-              setPage(1);
-            }}
-            placeholder={t("reservations.date_placeholder")}
-            autoCapitalize="none"
-          />
-        </View>
-      </View>
-      <View style={[styles.exportRow, { flexDirection: rowDir }]}>
-        <Button title={t("reservations.export_csv")} variant="outline" size="sm" onPress={() => onExport("csv")} />
-        <Button title={t("reservations.export_excel")} variant="outline" size="sm" onPress={() => onExport("excel")} />
-      </View>
-      {data?.count != null && (
-        <Text style={[adminStyles.statLabel, { marginBottom: 8 }]}>
-          {t("admin.total_count")}: {data.count}
+
+      {total > 0 ? (
+        <Text style={[adminStyles.statLabel, { marginBottom: spacing[2] }]}>
+          {t("admin.total_count")}: {total}
+          {isFetching && !isLoading ? ` · ${labelFor("common.loading", "Updating…")}` : ""}
         </Text>
-      )}
+      ) : null}
+
       {isError ? (
         <View style={[adminStyles.card, { marginBottom: 12, borderColor: colors.warning, borderWidth: 1 }]}>
           <Text style={adminStyles.statLabel}>{getErrorMessage(listError)}</Text>
           <Button title={t("common.retry")} variant="outline" size="sm" onPress={() => refetch()} style={{ marginTop: 8 }} />
         </View>
       ) : null}
-      {isLoading ? (
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      ) : (
-        <>
-          <FlatList
-            data={rows}
-            keyExtractor={(item) => String(item.id)}
-            contentContainerStyle={adminStyles.scrollContent}
-            refreshControl={
-              <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} colors={[colors.primary]} />
-            }
-            ListEmptyComponent={
-              <View style={adminStyles.emptyState}>
-                <Text style={adminStyles.emptyStateText}>{t("reservations.empty")}</Text>
+    </View>
+  );
+
+  const listFooter =
+    data && (data.next || data.previous || total > pageSize) ? (
+      <ReservationsPagination
+        page={page}
+        pageSize={pageSize}
+        totalCount={total}
+        hasNext={!!data.next}
+        hasPrevious={!!data.previous}
+        onPageChange={setPage}
+        onPageSizeChange={(n) => {
+          setPageSize(n);
+          setPage(1);
+        }}
+        labelFor={labelFor}
+      />
+    ) : null;
+
+  const showSkeleton = isLoading && !data;
+  const listData = useMemo((): ReservationListRow[] => {
+    if (showSkeleton) return SKELETON_KEYS.map((k) => ({ __skeleton: k }));
+    return rows;
+  }, [showSkeleton, rows]);
+  const emptyNoFilters =
+    !filters.search.trim() &&
+    filters.status === "all" &&
+    filters.source === "all" &&
+    !filters.checkInFrom &&
+    !filters.checkInTo &&
+    !filters.checkOutFrom &&
+    !filters.checkOutTo &&
+    !filters.roomId &&
+    !filters.paymentStatus;
+
+  return (
+    <View style={adminStyles.screen}>
+      <FlatList<ReservationListRow>
+        key={String(numColumns)}
+        data={listData}
+        numColumns={numColumns}
+        keyExtractor={(item) => (isSkeletonRow(item) ? item.__skeleton : String(item.id))}
+        columnWrapperStyle={useGrid ? styles.gridRow : undefined}
+        contentContainerStyle={adminStyles.scrollContent}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
+        refreshControl={
+          <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} colors={[colors.primary]} />
+        }
+        ListEmptyComponent={
+          showSkeleton ? null : (
+            <ReservationsEmptyState
+              variant={emptyNoFilters ? "empty" : "no_results"}
+              onClearFilters={clearAllFilters}
+              onResetSearch={() => {
+                clearAllFilters();
+              }}
+              labelFor={labelFor}
+            />
+          )
+        }
+        renderItem={({ item }) => {
+          if (isSkeletonRow(item)) {
+            return (
+              <View style={useGrid ? styles.gridCell : undefined}>
+                <ReservationCardSkeleton compact={useGrid} />
               </View>
-            }
-            renderItem={({ item, index }: { item: AdminReservation; index: number }) => (
-              <FadeInViewDelayed delayMs={Math.min(index * 40, 200)}>
-                <View style={[adminStyles.card, { flexDirection: rowDir }]}>
-                  <Pressable style={{ flex: 1 }} onPress={() => openDetail(item.id)}>
-                    <View style={{ flexDirection: rowDir, alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <Text style={[adminStyles.filterChipText, { color: colors.gray900 }]}>{refLabel(item)}</Text>
-                      {item.ota_source ? (
-                        <Badge variant="info" size="sm">
-                          <Text style={{ fontWeight: "700" }}>
-                            {item.ota_source === "booking.com" ? "Booking.com" : item.ota_source}
-                            {item.ota_reservation_id ? ` · ${item.ota_reservation_id}` : ""}
-                          </Text>
-                        </Badge>
-                      ) : (
-                        <Badge variant="success" size="sm">
-                          <Text style={{ fontWeight: "700" }}>{t("admin.reservation_detail.badge_direct")}</Text>
-                        </Badge>
-                      )}
-                    </View>
-                    <Text style={adminStyles.statLabel}>
-                      {item.room?.room_number ?? item.room_id} · {item.check_in_date ?? item.check_in} –{" "}
-                      {item.check_out_date ?? item.check_out}
-                    </Text>
-                    {(item.guest_first_name || item.guest_last_name || item.guest_email) ? (
-                      <Text style={adminStyles.statLabel}>
-                        {(item.guest_first_name || item.guest_last_name)
-                          ? `${item.guest_first_name ?? ""} ${item.guest_last_name ?? ""}`.trim()
-                          : item.guest_email}
-                      </Text>
-                    ) : null}
-                    <Text style={[adminStyles.filterChipText, { color: colors.primary, marginTop: 4 }]}>
-                      {formatCurrency(item.total_price ?? item.total_payment)}
-                    </Text>
-                    <Text style={adminStyles.statLabel}>
-                      {item.reservation_status ?? item.booking_status ?? "—"} · {item.payment_status ?? "—"}
-                    </Text>
-                  </Pressable>
-                  <View style={styles.actions}>
-                    <Pressable onPress={() => openDetail(item.id)} style={styles.iconBtn}>
-                      <MaterialCommunityIcons name="eye-outline" size={22} color={colors.primary} />
-                    </Pressable>
-                    {!item.confirmed && !item.canceled && (
-                      <Pressable
-                        onPress={() => confirmMutation.mutate(String(item.id))}
-                        style={styles.iconBtn}
-                        disabled={confirmMutation.isPending}
-                      >
-                        <MaterialCommunityIcons name="check-circle-outline" size={22} color={colors.success} />
-                      </Pressable>
-                    )}
-                    {item.hold && !item.canceled && (
-                      <Pressable
-                        onPress={() => releaseMutation.mutate(String(item.id))}
-                        style={styles.iconBtn}
-                        disabled={releaseMutation.isPending}
-                      >
-                        <MaterialCommunityIcons name="lock-open-outline" size={22} color={colors.warning} />
-                      </Pressable>
-                    )}
-                    {!item.canceled && (
-                      <Pressable
-                        onPress={() => {
-                          Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
-                            { text: t("common.cancel"), style: "cancel" },
-                            {
-                              text: t("reservations.action_cancel"),
-                              style: "destructive",
-                              onPress: () => statusMutation.mutate({ id: String(item.id), st: "cancelled" }),
-                            },
-                          ]);
-                        }}
-                        style={styles.iconBtn}
-                      >
-                        <MaterialCommunityIcons name="close-circle-outline" size={22} color={colors.error} />
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-              </FadeInViewDelayed>
-            )}
-          />
-          {data && (data.next || data.previous) && (
-            <View style={[styles.paginationRow, { flexDirection: rowDir }]}>
-              <Button
-                title={t("common.previous")}
-                variant="outline"
-                size="sm"
-                onPress={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={!data.previous}
-              />
-              <Text style={adminStyles.statLabel}>
-                {page} / {Math.max(1, Math.ceil((data.count ?? 0) / pageSize))}
-              </Text>
-              <Button
-                title={t("common.next")}
-                variant="outline"
-                size="sm"
-                onPress={() => setPage((p) => p + 1)}
-                disabled={!data.next}
+            );
+          }
+          const r = item;
+          return (
+            <View style={useGrid ? styles.gridCell : undefined}>
+              <ReservationCard
+                variant={useGrid ? "grid" : "default"}
+                item={r}
+                refLabel={refLabel(r)}
+                selected={selectedIds.has(r.id)}
+                selectionMode={selectionMode}
+                onToggleSelect={() => toggleSelect(r.id)}
+                onView={() => openDetail(r.id)}
+                onEdit={() => openDetail(r.id)}
+                onConfirm={() => confirmMutation.mutate(String(r.id))}
+                onReleaseHold={() => releaseMutation.mutate(String(r.id))}
+                onCancel={() => {
+                  Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
+                    { text: t("common.cancel"), style: "cancel" },
+                    {
+                      text: t("reservations.action_cancel"),
+                      style: "destructive",
+                      onPress: () => statusMutation.mutate({ id: String(r.id), st: "cancelled" }),
+                    },
+                  ]);
+                }}
+                confirmPending={confirmMutation.isPending}
+                releasePending={releaseMutation.isPending}
+                labelFor={labelFor}
               />
             </View>
-          )}
-        </>
-      )}
+          );
+        }}
+      />
+
+      <AdvancedSearchModal
+        visible={advancedSearchOpen}
+        initialQuery={filters.search}
+        onClose={() => setAdvancedSearchOpen(false)}
+        onApply={(q) => patchFilters({ search: q })}
+        labelFor={labelFor}
+      />
+      <ExportReservationsModal
+        visible={exportOpen}
+        onClose={() => setExportOpen(false)}
+        onExport={(fmt) => void onExport(fmt)}
+        labelFor={labelFor}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingWrap: { flex: 1, justifyContent: "center", alignItems: "center" },
-  dateRow: { flexWrap: "wrap", alignItems: "flex-end", gap: 8, marginBottom: 12 },
-  dateField: { flex: 1, minWidth: 120 },
-  clearDatesBtn: { marginBottom: 4 },
-  exportRow: { gap: 8, marginBottom: 8, flexWrap: "wrap" },
-  actions: { alignItems: "center", justifyContent: "center", gap: 4 },
-  iconBtn: { padding: 8 },
-  paginationRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, paddingVertical: 12 },
+  gridRow: {
+    gap: spacing[3],
+    marginBottom: spacing[3],
+    alignItems: "stretch",
+  },
+  gridCell: {
+    flex: 1,
+    minWidth: 0,
+    maxWidth: "100%",
+  },
+  headerBlock: { marginBottom: spacing[1] },
+  topBar: {
+    alignItems: "center",
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[2],
+    gap: spacing[2],
+  },
+  screenTitle: { ...typography["2xl"], fontWeight: "800", color: colors.primary },
+  meta: { ...typography.xs, color: colors.gray600, marginTop: 2 },
+  iconBtn: { padding: spacing[2] },
+  selectRow: { paddingHorizontal: spacing[4], marginBottom: spacing[2] },
+  link: { ...typography.sm, color: colors.primary, fontWeight: "700" },
+  actionsRow: { flexWrap: "wrap", gap: spacing[2], alignItems: "center", marginBottom: spacing[2] },
+  printBtn: {
+    padding: spacing[2],
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
 });

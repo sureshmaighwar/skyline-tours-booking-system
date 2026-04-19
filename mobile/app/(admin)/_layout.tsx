@@ -192,16 +192,8 @@ export default function AdminLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="staff"
-        options={{
-          href: tabHref("staff"),
-          title: t("admin.staff", { defaultValue: "Staff" }),
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="badge-account-outline" size={size} color={color} />
-          ),
-        }}
-      />
+      {/* Staff management lives under Users → Employees; keep route file for deep links only. */}
+      <Tabs.Screen name="staff" options={{ href: null, title: t("admin.staff", { defaultValue: "Staff" }) }} />
       <Tabs.Screen
         name="maintenance"
         options={{

@@ -4,5 +4,5 @@
 import { Redirect } from "expo-router";
 
 export default function AdminStaffScreen() {
-  return <Redirect href="/(admin)/users" />;
+  return <Redirect href="/(admin)/users?tab=employees" />;
 }

@@ -76,7 +76,7 @@ export async function getRooms(
   if (params.room_type != null && params.room_type !== "") query.room_type = params.room_type;
   if (params.min_price != null) query.min_price = params.min_price;
   if (params.max_price != null) query.max_price = params.max_price;
-  if (params.is_available != null) query.is_available = params.is_available;
+  if (params.is_available != null) query.is_available = params.is_available ? "true" : "false";
   if (params.floor_number != null) query.floor_number = params.floor_number;
   if (params.amenities) query.amenities = params.amenities;
   if (params.check_in) query.check_in = params.check_in;
@@ -110,6 +110,8 @@ export interface RoomDetail extends Room {
   min_stay_nights?: number;
   cancellation_summary?: string;
   room_size_sqft?: number;
+  /** Legacy / alternate API key for square footage */
+  size_sqft?: number;
   description?: string | null;
 }
 

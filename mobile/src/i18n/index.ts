@@ -1,6 +1,6 @@
 /**
- * i18n configuration: English, Arabic (RTL), Urdu.
- * Detects device language, persists preference, supports RTL.
+ * i18n configuration: English, Arabic (RTL), optional Urdu.
+ * Primary translations for the product are English + Arabic.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Localization from "expo-localization";

@@ -3,7 +3,7 @@
  */
 import React from "react";
 
-import { View, Text, ImageBackground, I18nManager, useWindowDimensions, StyleSheet } from "react-native";
+import { View, Text, ImageBackground, I18nManager, useWindowDimensions, StyleSheet, Platform } from "react-native";
 
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -29,24 +29,24 @@ export function CTASection() {
         resizeMode="cover"
       />
       <View style={styles.overlay} />
-      <View style={[styles.content, isRTL && styles.contentRTL]}>
-        <Text style={styles.headline}>{t("home.cta.headline")}</Text>
-        <Text style={styles.subheadline}>{t("home.cta.subheadline")}</Text>
-        <View style={[styles.buttons, isRTL && styles.buttonsRTL]}>
-          <Button
-            title={t("home.cta.browse_rooms")}
-            onPress={() => router.push("/(tabs)/rooms")}
-            variant="primary"
-            className="flex-1"
-            textClassName="text-white"
-          />
-          <Button
-            title={t("home.cta.contact_us")}
-            onPress={() => router.push("/(tabs)/contact")}
-            variant="outline"
-            className="flex-1 border-white"
-            textClassName="text-white"
-          />
+      <View style={[styles.sheet, isRTL && styles.sheetRTL]}>
+        <View style={[styles.content, isRTL && styles.contentRTL]}>
+          <Text style={styles.headline}>{t("home.cta.headline")}</Text>
+          <Text style={styles.subheadline}>{t("home.cta.subheadline")}</Text>
+          <View style={[styles.buttons, isRTL && styles.buttonsRTL]}>
+            <Button
+              title={t("home.cta.browse_rooms")}
+              onPress={() => router.push("/(tabs)/rooms")}
+              variant="primary"
+              className="flex-1"
+            />
+            <Button
+              title={t("home.cta.contact_us")}
+              onPress={() => router.push("/(tabs)/contact")}
+              variant="outline"
+              className="flex-1"
+            />
+          </View>
         </View>
       </View>
     </FadeInView>
@@ -63,30 +63,47 @@ const styles = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(30, 64, 175, 0.8)",
+    backgroundColor: "rgba(241, 245, 249, 0.65)",
   },
-  content: {
-    position: "relative",
-    padding: 32,
+  sheet: {
     flex: 1,
     justifyContent: "center",
-    maxWidth: "100%",
+    paddingHorizontal: 20,
+    paddingVertical: 28,
+  },
+  sheetRTL: {
+    alignItems: "stretch",
+  },
+  content: {
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    padding: 28,
+    maxWidth: 560,
+    width: "100%",
+    alignSelf: "center",
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 20px 50px -20px rgba(15, 23, 42, 0.15)" }
+      : { elevation: 6, shadowColor: "#0f172a", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.12, shadowRadius: 16 }),
   },
   contentRTL: {
-    alignItems: "flex-end",
+    alignItems: "stretch",
   },
   headline: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#fff",
+    fontSize: 26,
+    fontWeight: "800",
+    color: "#0f172a",
     textAlign: "center",
     marginBottom: 8,
+    letterSpacing: -0.3,
   },
   subheadline: {
-    fontSize: 17,
-    color: "rgba(255,255,255,0.95)",
+    fontSize: 16,
+    color: "#475569",
     textAlign: "center",
-    marginBottom: 24,
+    marginBottom: 22,
+    lineHeight: 24,
   },
   buttons: {
     flexDirection: "row",

@@ -3,7 +3,8 @@
  * Tailwind Play CDN + inline fallback so className-based styles work on web.
  *
  * React DevTools browser extension injects proxy.js and talks over a message port; after HMR/reload
- * the port is often dead → "Attempting to use a disconnected port object". That is not an app bug.
+ * the port is often dead → "Attempting to use a disconnected port object" (stack: proxy.js / react_devtools_backend).
+ * That is not an app bug — disable the extension on localhost or ignore those lines.
  * By default we mark the DevTools hook disabled before react-dom loads so React skips hook.inject().
  * Set EXPO_PUBLIC_REACT_DEVTOOLS=1 when you need the extension (expect possible port noise after refresh).
  */
@@ -30,7 +31,8 @@ const tailwindConfig = {
 
 // Inline fallback aligned with WebTailwindStyles: variables, reset, utilities (CDN may load late)
 const fallbackCss = `
-  /* If anything still asks for Roboto by name, map to system UI (avoids broken /Roboto-Regular.ttf on dev server). */
+  /* If RN Paper / MD3 still requests Roboto by name, map to system UI. A direct fetch of /Roboto-Regular.ttf
+     otherwise returns the SPA HTML (wrong MIME) → OTS "invalid sfntVersion". */
   @font-face{font-family:Roboto;font-style:normal;font-weight:100 900;font-display:swap;src:local("Segoe UI"),local("Helvetica Neue"),local(Arial),local(sans-serif);}
   :root{--color-primary:#1e40af;--color-primary-dark:#1e3a8a;--color-primary-light:#3b82f6;--color-secondary:#3b82f6;--color-accent:#ec4899;--color-accent-dark:#db2777;--color-accent-light:#f472b6;}
   *,*::before,*::after{box-sizing:border-box;}

@@ -28,7 +28,7 @@ export default function ExploreScreen() {
   }, [refetch]);
 
   return (
-    <View style={[styles.page, Platform.OS === "web" && styles.pageWeb]} className="flex-1 bg-gray-50">
+    <View style={[styles.page, Platform.OS === "web" && styles.pageWeb]} className="flex-1">
       <Header />
       <ScrollView
         style={Platform.OS === "web" ? styles.scrollWeb : undefined}
@@ -64,9 +64,10 @@ const styles = StyleSheet.create({
     flex: 1,
     width: "100%",
     maxWidth: "100%",
+    backgroundColor: "#f8fafc",
   },
   pageWeb: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: "#f8fafc",
     overflow: "hidden",
   },
   scrollWeb: { flex: 1, maxWidth: "100%" },

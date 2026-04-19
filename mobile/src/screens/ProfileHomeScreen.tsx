@@ -1,5 +1,6 @@
 /**
- * Profile hub: header card, stats, grouped menus, logout. Used by (tabs)/profile and (account)/profile.
+ * Profile hub: hero, customer dashboard CTA, stats, quick actions, grouped menus, logout.
+ * Used by (tabs)/profile and (account)/profile.
  */
 import React, { useMemo, useState } from "react";
 
@@ -12,6 +13,7 @@ import {
   I18nManager,
   StyleSheet,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -27,7 +29,7 @@ import {
   SlideUpViewDelayed,
   AnimatedButton,
 } from "@/components/ui/Animated";
-import { colors, spacing, radius, shadows } from "@/components/ui/theme";
+import { colors, spacing, radius, shadows, typography } from "@/components/ui/theme";
 import {
   getAuthenticatedHomeRoute,
   getRedirectPath,
@@ -60,7 +62,7 @@ const MENU_SECTIONS: Section[] = [
     titleKey: "profile.section_bookings",
     items: [
       { key: "bookings", route: "/(account)/bookings", icon: "calendar-check-outline", labelKey: "profile.my_bookings" },
-      { key: "wishlist", route: "/(account)/wishlist", icon: "heart-outline", labelKey: "profile.wishlist" },
+      { key: "wishlist", route: "/(account)/wishlist", icon: "heart-multiple-outline", labelKey: "profile.favorites" },
     ],
   },
   {
@@ -79,23 +81,41 @@ const MENU_SECTIONS: Section[] = [
   },
 ];
 
+const QUICK_ACTIONS = [
+  { key: "home", route: "/(tabs)/", icon: "home-variant-outline" as const, labelKey: "profile.customer_dashboard" },
+  { key: "bookings", route: "/(account)/bookings", icon: "calendar-star" as const, labelKey: "profile.my_bookings" },
+  { key: "wishlist", route: "/(account)/wishlist", icon: "heart-outline" as const, labelKey: "profile.wishlist" },
+  { key: "settings", route: "/(account)/settings", icon: "cog-outline" as const, labelKey: "profile.settings" },
+];
+
 export type ProfileHomeVariant = "tab" | "stack";
 
 export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) {
   const { user, token, logout } = useAuthStore();
   const router = useRouter();
   const { t } = useTranslation();
+  const { width } = useWindowDimensions();
   const [logoutDialogVisible, setLogoutDialogVisible] = useState(false);
   const wishlistCount = useWishlistStore((s) => s.roomIds.length);
 
-  const { data: profileApi } = useQuery({
+  const contentW = Math.min(720, width - 32);
+
+  const {
+    data: profileApi,
+    isError: profileError,
+    refetch: refetchProfile,
+  } = useQuery({
     queryKey: ["profile", "me"],
     queryFn: () => getProfile(),
     enabled: !!token,
     staleTime: 60_000,
   });
 
-  const { data: reservationsPage } = useQuery({
+  const {
+    data: reservationsPage,
+    isError: reservationsError,
+    refetch: refetchReservations,
+  } = useQuery({
     queryKey: ["reservations", "stats"],
     queryFn: () => reservationsService.getAll({ page: 1, page_size: 100, reservation_status: "all" }),
     enabled: !!token,
@@ -168,11 +188,7 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
     .trim();
 
   const displayName =
-    (profile?.name ??
-      (user as { name?: string })?.name ??
-      nameFromParts) ||
-    user?.email?.split("@")[0] ||
-    "—";
+    (profile?.name ?? (user as { name?: string })?.name ?? nameFromParts) || user?.email?.split("@")[0] || "—";
 
   const email = profile?.email ?? user?.email ?? "";
   const memberSince =
@@ -203,6 +219,8 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
     return d;
   };
 
+  const statsBroken = reservationsError;
+
   return (
     <View style={s.container}>
       {variant === "tab" ? <Header title={t("profile.title")} /> : null}
@@ -211,8 +229,53 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
         contentContainerStyle={s.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {profileError ? (
+          <Pressable
+            onPress={() => refetchProfile()}
+            style={({ pressed }) => [s.warnBanner, pressed && { opacity: 0.92 }]}
+            accessibilityRole="button"
+          >
+            <MaterialCommunityIcons name="cloud-off-outline" size={22} color={colors.warning} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.warnBannerTitle}>{t("common.error")}</Text>
+              <Text style={s.warnBannerSub}>{t("profile.stats_unavailable")} · {t("common.retry")}</Text>
+            </View>
+            <MaterialCommunityIcons name="refresh" size={22} color={colors.primary} />
+          </Pressable>
+        ) : null}
+
+        <View style={s.heroOuter}>
+          <View style={s.heroBg}>
+            <View style={[s.heroBlob, { right: width >= 600 ? "12%" : -20, top: -30 }]} />
+            <View style={[s.heroBlob2, { left: -40, bottom: -20 }]} />
+            <View style={[s.heroInner, { maxWidth: contentW + 32, alignSelf: "center", width: "100%" }]}>
+              <Text style={s.heroEyebrow}>{t("profile.hub_tagline")}</Text>
+              <Text style={s.heroGreeting} numberOfLines={2}>
+                {displayName}
+              </Text>
+              <Pressable
+                onPress={() => router.push("/(tabs)/" as any)}
+                style={({ pressed }) => [s.dashboardCta, pressed && { opacity: 0.96, transform: [{ scale: 0.99 }] }]}
+                accessibilityRole="button"
+                accessibilityLabel={t("profile.customer_dashboard")}
+              >
+                <View style={s.dashboardCtaIconWrap}>
+                  <MaterialCommunityIcons name="view-dashboard-variant" size={26} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.dashboardCtaTitle}>{t("profile.customer_dashboard")}</Text>
+                  <Text style={s.dashboardCtaSub} numberOfLines={2}>
+                    {t("profile.customer_dashboard_sub")}
+                  </Text>
+                </View>
+                <MaterialCommunityIcons name={isRTL ? "chevron-left" : "chevron-right"} size={26} color={colors.gray400} />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
         <FadeInViewDelayed delayMs={0}>
-          <View style={s.headerCard}>
+          <View style={[s.headerCard, { width: contentW, alignSelf: "center", marginTop: -36 }]}>
             <View style={s.avatarRow}>
               <View style={s.avatarLarge}>
                 {avatarUri ? (
@@ -245,8 +308,7 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
               <View style={[s.memberBadge, isRTL && s.rowReverse]}>
                 <MaterialCommunityIcons name="calendar-star" size={16} color={colors.primary} />
                 <Text style={s.memberBadgeText}>
-                  {t("profile.member_since")}{" "}
-                  {String(memberSince).slice(0, 10)}
+                  {t("profile.member_since")} {String(memberSince).slice(0, 10)}
                 </Text>
               </View>
             ) : null}
@@ -257,10 +319,16 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
                   <Text style={s.verifyBadgeText}>{t("profile.email_verified")}</Text>
                 </View>
               ) : (
-                <View style={[s.verifyBadge, s.verifyBadgeMuted]}>
-                  <MaterialCommunityIcons name="email-outline" size={16} color={colors.gray700} />
-                  <Text style={[s.verifyBadgeText, s.verifyBadgeTextDark]}>{t("profile.email_unverified")}</Text>
-                </View>
+                <Pressable
+                  onPress={() => router.push("/(auth)/verify-email")}
+                  style={({ pressed }) => [s.verifyBadge, s.verifyBadgeMuted, s.verifyCta, pressed && { opacity: 0.88 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("profile.verify_email_cta")}
+                >
+                  <MaterialCommunityIcons name="email-outline" size={16} color={colors.primary} />
+                  <Text style={[s.verifyBadgeTextDark, { fontWeight: "800" }]}>{t("profile.verify_email_cta")}</Text>
+                  <MaterialCommunityIcons name="arrow-right" size={16} color={colors.primary} />
+                </Pressable>
               )}
               {phoneVerified ? (
                 <View style={s.verifyBadge}>
@@ -268,33 +336,82 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
                   <Text style={s.verifyBadgeText}>{t("profile.phone_verified")}</Text>
                 </View>
               ) : (
-                <View style={[s.verifyBadge, s.verifyBadgeMuted]}>
+                <Pressable
+                  onPress={() => router.push("/(account)/edit-profile")}
+                  style={({ pressed }) => [s.verifyBadge, s.verifyBadgeMuted, s.verifyCta, pressed && { opacity: 0.88 }]}
+                  accessibilityRole="button"
+                >
                   <MaterialCommunityIcons name="phone-outline" size={16} color={colors.gray700} />
-                  <Text style={[s.verifyBadgeText, s.verifyBadgeTextDark]}>{t("profile.phone_unverified")}</Text>
-                </View>
+                  <Text style={[s.verifyBadgeTextDark, { fontWeight: "700" }]}>{t("profile.verify_phone_cta")}</Text>
+                </Pressable>
               )}
             </View>
           </View>
         </FadeInViewDelayed>
 
         <SlideUpViewDelayed delayMs={nextDelay()}>
-          <View style={[s.statsRow, isRTL && s.rowReverse]}>
-            <View style={s.statCell}>
-              <Text style={s.statValue}>{stats.reservationCount}</Text>
-              <Text style={s.statLabel}>{t("profile.stat_bookings")}</Text>
+          {statsBroken ? (
+            <Pressable
+              onPress={() => refetchReservations()}
+              style={({ pressed }) => [s.statsErrorCard, { width: contentW, alignSelf: "center" }, pressed && { opacity: 0.95 }]}
+            >
+              <MaterialCommunityIcons name="chart-line-variant" size={28} color={colors.error} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.statsErrorTitle}>{t("profile.stats_unavailable")}</Text>
+                <Text style={s.statsErrorSub}>{t("common.retry")}</Text>
+              </View>
+              <MaterialCommunityIcons name="refresh" size={24} color={colors.primary} />
+            </Pressable>
+          ) : (
+            <View style={[s.statsRow, isRTL && s.rowReverse, { width: contentW, alignSelf: "center" }]}>
+              <View style={s.statCell}>
+                <View style={s.statIconCircle}>
+                  <MaterialCommunityIcons name="calendar-check" size={20} color={colors.primary} />
+                </View>
+                <Text style={s.statValue}>{stats.reservationCount}</Text>
+                <Text style={s.statLabel}>{t("profile.stat_bookings")}</Text>
+              </View>
+              <View style={s.statDivider} />
+              <View style={s.statCell}>
+                <View style={s.statIconCircle}>
+                  <MaterialCommunityIcons name="cash-multiple" size={20} color={colors.primary} />
+                </View>
+                <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {formatCurrency(Math.round(stats.totalSpent))}
+                </Text>
+                <Text style={s.statLabel}>{t("profile.stat_spent")}</Text>
+              </View>
+              <View style={s.statDivider} />
+              <View style={s.statCell}>
+                <View style={s.statIconCircle}>
+                  <MaterialCommunityIcons name="heart-outline" size={20} color={colors.primary} />
+                </View>
+                <Text style={s.statValue}>{wishlistCount}</Text>
+                <Text style={s.statLabel}>{t("profile.stat_wishlist")}</Text>
+              </View>
             </View>
-            <View style={s.statDivider} />
-            <View style={s.statCell}>
-              <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                {formatCurrency(Math.round(stats.totalSpent))}
-              </Text>
-              <Text style={s.statLabel}>{t("profile.stat_spent")}</Text>
-            </View>
-            <View style={s.statDivider} />
-            <View style={s.statCell}>
-              <Text style={s.statValue}>{wishlistCount}</Text>
-              <Text style={s.statLabel}>{t("profile.stat_wishlist")}</Text>
-            </View>
+          )}
+        </SlideUpViewDelayed>
+
+        <SlideUpViewDelayed delayMs={nextDelay()}>
+          <Text style={[s.quickSectionLabel, { width: contentW, alignSelf: "center" }]}>{t("profile.quick_actions")}</Text>
+          <View style={[s.quickGrid, { width: contentW, alignSelf: "center" }]}>
+            {QUICK_ACTIONS.map((qa) => (
+              <Pressable
+                key={qa.key}
+                onPress={() => router.push(qa.route as any)}
+                style={({ pressed }) => [s.quickTile, pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] }]}
+                accessibilityRole="button"
+                accessibilityLabel={t(qa.labelKey)}
+              >
+                <View style={s.quickTileIcon}>
+                  <MaterialCommunityIcons name={qa.icon} size={26} color={colors.primary} />
+                </View>
+                <Text style={s.quickTileLabel} numberOfLines={2}>
+                  {t(qa.labelKey)}
+                </Text>
+              </Pressable>
+            ))}
           </View>
         </SlideUpViewDelayed>
 
@@ -302,46 +419,48 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
           <SlideUpViewDelayed delayMs={nextDelay()}>
             <Pressable
               onPress={() => router.push("/(account)/profile")}
-              style={({ pressed }) => [s.stackLink, isRTL && s.rowReverse, pressed && { opacity: 0.85 }]}
+              style={({ pressed }) => [s.stackLink, { width: contentW, alignSelf: "center" }, isRTL && s.rowReverse, pressed && { opacity: 0.88 }]}
               accessibilityRole="button"
               accessibilityLabel={t("profile.open_full_profile")}
             >
-              <MaterialCommunityIcons name="open-in-app" size={18} color={colors.primary} />
-              <Text style={s.stackLinkText}>{t("profile.open_full_profile")}</Text>
-              <MaterialCommunityIcons name={isRTL ? "chevron-left" : "chevron-right"} size={20} color={colors.primary} />
+              <View style={s.stackLinkIcon}>
+                <MaterialCommunityIcons name="card-account-details-star-outline" size={22} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.stackLinkText}>{t("profile.open_full_profile")}</Text>
+                <Text style={s.stackLinkHint}>{t("profile.open_full_profile_hint")}</Text>
+              </View>
+              <MaterialCommunityIcons name={isRTL ? "chevron-left" : "chevron-right"} size={22} color={colors.primary} />
             </Pressable>
           </SlideUpViewDelayed>
         ) : null}
 
-        <View style={s.sectionsWrap}>
-          {MENU_SECTIONS.map((section, si) => (
+        <View style={[s.sectionsWrap, { maxWidth: contentW + 32, alignSelf: "center", width: "100%" }]}>
+          {MENU_SECTIONS.map((section) => (
             <SlideUpViewDelayed key={section.titleKey} delayMs={nextDelay()}>
               <Text style={[s.sectionTitle, isRTL && s.rtlText]}>{t(section.titleKey)}</Text>
               <View style={[s.menuCard, Platform.OS === "web" && s.menuCardWeb]}>
                 {section.items.map((item, index) => (
                   <Pressable
-                    key={item.key}
+                    key={`${section.titleKey}-${item.key}`}
                     style={({ pressed }) => [
                       s.menuRow,
                       index < section.items.length - 1 && s.menuRowBorder,
-                      { opacity: pressed ? 0.85 : 1 },
+                      { opacity: pressed ? 0.88 : 1 },
                     ]}
                     onPress={() => router.push(item.route as any)}
                     accessibilityRole="button"
                     accessibilityLabel={t(item.labelKey)}
                   >
-                    <MaterialCommunityIcons
-                      name={item.icon as keyof typeof MaterialCommunityIcons.glyphMap}
-                      size={22}
-                      color={colors.primary}
-                      style={iconMargin}
-                    />
+                    <View style={s.menuIconBubble}>
+                      <MaterialCommunityIcons
+                        name={item.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+                        size={20}
+                        color={colors.primary}
+                      />
+                    </View>
                     <Text style={[s.menuLabel, isRTL && s.menuLabelRTL]}>{t(item.labelKey)}</Text>
-                    <MaterialCommunityIcons
-                      name={isRTL ? "chevron-left" : "chevron-right"}
-                      size={22}
-                      color={colors.gray400}
-                    />
+                    <MaterialCommunityIcons name={isRTL ? "chevron-left" : "chevron-right"} size={22} color={colors.gray400} />
                   </Pressable>
                 ))}
               </View>
@@ -352,16 +471,13 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
             <SlideUpViewDelayed delayMs={nextDelay()}>
               <View style={[s.menuCard, Platform.OS === "web" && s.menuCardWeb]}>
                 <Pressable
-                  style={({ pressed }) => [s.menuRow, { opacity: pressed ? 0.85 : 1 }]}
+                  style={({ pressed }) => [s.menuRow, { opacity: pressed ? 0.88 : 1 }]}
                   onPress={() => router.push(getAuthenticatedHomeRoute(user) as any)}
                   accessibilityRole="button"
                 >
-                  <MaterialCommunityIcons
-                    name="view-dashboard-outline"
-                    size={22}
-                    color={colors.primary}
-                    style={iconMargin}
-                  />
+                  <View style={s.menuIconBubble}>
+                    <MaterialCommunityIcons name="shield-crown-outline" size={20} color={colors.warning} />
+                  </View>
                   <Text style={[s.menuLabel, isRTL && s.menuLabelRTL]}>{t("admin.dashboard")}</Text>
                   <MaterialCommunityIcons name="chevron-right" size={22} color={colors.gray400} />
                 </Pressable>
@@ -372,16 +488,13 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
             <SlideUpViewDelayed delayMs={nextDelay()}>
               <View style={[s.menuCard, Platform.OS === "web" && s.menuCardWeb]}>
                 <Pressable
-                  style={({ pressed }) => [s.menuRow, { opacity: pressed ? 0.85 : 1 }]}
+                  style={({ pressed }) => [s.menuRow, { opacity: pressed ? 0.88 : 1 }]}
                   onPress={() => router.push(getRedirectPath(resolveRoleFromUser(user)) as any)}
                   accessibilityRole="button"
                 >
-                  <MaterialCommunityIcons
-                    name="account-cog-outline"
-                    size={22}
-                    color={colors.primary}
-                    style={iconMargin}
-                  />
+                  <View style={s.menuIconBubble}>
+                    <MaterialCommunityIcons name="account-cog-outline" size={20} color={colors.primary} />
+                  </View>
                   <Text style={[s.menuLabel, isRTL && s.menuLabelRTL]}>
                     {t("profile.staff_portal", { defaultValue: "Staff portal" })}
                   </Text>
@@ -421,10 +534,93 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.gray50 },
   scrollView: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingBottom: spacing[10] },
+  warnBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: spacing[4],
+    marginTop: spacing[2],
+    marginBottom: spacing[1],
+    padding: spacing[3],
+    backgroundColor: colors.warningLight + "33",
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.warning + "44",
+  },
+  warnBannerTitle: { ...typography.sm, fontWeight: "800", color: colors.gray900 },
+  warnBannerSub: { ...typography.xs, color: colors.gray700, marginTop: 2 },
+  heroOuter: { width: "100%" },
+  heroBg: {
+    paddingBottom: spacing[10],
+    paddingTop: spacing[4],
+    backgroundColor: colors.primaryDark,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    overflow: "hidden",
+  },
+  heroBlob: {
+    position: "absolute",
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: colors.primaryLight + "33",
+  },
+  heroBlob2: {
+    position: "absolute",
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: colors.white + "18",
+  },
+  heroInner: { paddingHorizontal: spacing[4], zIndex: 1 },
+  heroEyebrow: {
+    ...typography.xs,
+    fontWeight: "800",
+    color: colors.white + "CC",
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 6,
+  },
+  heroGreeting: {
+    fontSize: 24,
+    fontWeight: "900",
+    color: colors.white,
+    marginBottom: spacing[3],
+    ...Platform.select({
+      web: {
+        textShadow: "0 1px 4px rgba(0,0,0,0.15)",
+      },
+      default: {
+        textShadowColor: "rgba(0,0,0,0.15)",
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 4,
+      },
+    }),
+  },
+  dashboardCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    ...shadows.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  dashboardCtaIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: colors.primaryLight + "22",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dashboardCtaTitle: { fontSize: 17, fontWeight: "800", color: colors.gray900 },
+  dashboardCtaSub: { fontSize: 13, color: colors.gray600, marginTop: 2, lineHeight: 18 },
   headerCard: {
     backgroundColor: colors.white,
     marginHorizontal: spacing[4],
-    marginTop: spacing[2],
     paddingVertical: spacing[6],
     paddingHorizontal: spacing[5],
     alignItems: "center",
@@ -432,37 +628,38 @@ const s = StyleSheet.create({
     ...shadows.lg,
     borderWidth: 1,
     borderColor: colors.border,
+    zIndex: 2,
   },
-  avatarRow: { position: "relative", marginBottom: spacing[3], width: 80, height: 80 },
-  avatarLarge: { width: 80, height: 80, position: "relative" },
+  avatarRow: { position: "relative", marginBottom: spacing[3], width: 88, height: 88 },
+  avatarLarge: { width: 88, height: 88, position: "relative" },
   avatarImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 3,
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 4,
     borderColor: colors.white,
     backgroundColor: colors.gray200,
     ...shadows.md,
   },
   avatarCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 88,
+    height: 88,
+    borderRadius: 44,
     backgroundColor: colors.primaryLight + "33",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 3,
+    borderWidth: 4,
     borderColor: colors.white,
     ...shadows.md,
   },
-  avatarInitials: { fontSize: 28, fontWeight: "800", color: colors.primary },
+  avatarInitials: { fontSize: 30, fontWeight: "800", color: colors.primary },
   editFab: {
     position: "absolute",
-    right: -4,
-    bottom: -4,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    right: -2,
+    bottom: -2,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -470,9 +667,9 @@ const s = StyleSheet.create({
     borderColor: colors.white,
     ...shadows.sm,
   },
-  editFabRTL: { right: undefined, left: -4 },
+  editFabRTL: { right: undefined, left: -2 },
   userName: { fontSize: 24, fontWeight: "800", color: colors.gray900, marginBottom: 4 },
-  userEmail: { fontSize: 16, color: colors.gray600 },
+  userEmail: { fontSize: 15, color: colors.gray600 },
   memberBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -491,27 +688,51 @@ const s = StyleSheet.create({
     backgroundColor: colors.success,
     borderRadius: radius.full,
     paddingHorizontal: spacing[3],
-    paddingVertical: 6,
+    paddingVertical: 8,
     gap: 6,
   },
   verifyBadgeMuted: { backgroundColor: colors.gray200 },
+  verifyCta: { borderWidth: 1, borderColor: colors.primary + "44" },
   verifyBadgeText: { color: colors.white, fontSize: 12, fontWeight: "600" },
   verifyBadgeTextDark: { color: colors.gray800 },
   stackLink: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
+    gap: 12,
     marginHorizontal: spacing[4],
-    marginTop: spacing[3],
-    paddingVertical: 12,
+    marginTop: spacing[4],
+    paddingVertical: 14,
     paddingHorizontal: spacing[4],
     backgroundColor: colors.white,
-    borderRadius: radius.lg,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: colors.primaryLight + "66",
+    borderColor: colors.primaryLight + "55",
+    ...shadows.md,
   },
-  stackLinkText: { fontSize: 14, fontWeight: "700", color: colors.primary, flex: 1, textAlign: "center" },
+  stackLinkIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.primaryLight + "18",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stackLinkText: { fontSize: 16, fontWeight: "800", color: colors.primary },
+  stackLinkHint: { fontSize: 12, color: colors.gray600, marginTop: 2 },
+  statsErrorCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: spacing[4],
+    marginTop: spacing[4],
+    padding: spacing[4],
+    backgroundColor: colors.errorLight + "18",
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.error + "44",
+  },
+  statsErrorTitle: { fontSize: 15, fontWeight: "800", color: colors.gray900 },
+  statsErrorSub: { fontSize: 13, color: colors.gray600, marginTop: 2 },
   statsRow: {
     flexDirection: "row",
     marginHorizontal: spacing[4],
@@ -519,15 +740,64 @@ const s = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: radius.xl,
     paddingVertical: spacing[4],
+    paddingHorizontal: spacing[2],
     ...shadows.md,
     borderWidth: 1,
     borderColor: colors.border,
   },
   statCell: { flex: 1, alignItems: "center" },
+  statIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primaryLight + "18",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
   statValue: { fontSize: 20, fontWeight: "800", color: colors.primary },
   statLabel: { fontSize: 11, color: colors.gray600, marginTop: 4, fontWeight: "600", textAlign: "center" },
-  statDivider: { width: 1, backgroundColor: colors.border },
-  sectionsWrap: { paddingHorizontal: spacing[4], marginTop: spacing[5] },
+  statDivider: { width: 1, backgroundColor: colors.border, alignSelf: "stretch" },
+  quickSectionLabel: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: colors.gray600,
+    letterSpacing: 0.4,
+    marginTop: spacing[5],
+    marginBottom: spacing[2],
+    paddingHorizontal: spacing[1],
+    textTransform: "uppercase",
+  },
+  quickGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginHorizontal: spacing[4],
+    justifyContent: "space-between",
+  },
+  quickTile: {
+    width: "47%",
+    minWidth: 140,
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    paddingVertical: spacing[4],
+    paddingHorizontal: spacing[3],
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  quickTileIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: colors.primaryLight + "14",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+  quickTileLabel: { fontSize: 13, fontWeight: "700", color: colors.gray900, textAlign: "center", lineHeight: 18 },
+  sectionsWrap: { paddingHorizontal: spacing[4], marginTop: spacing[4] },
   sectionTitle: {
     fontSize: 12,
     fontWeight: "800",
@@ -548,16 +818,25 @@ const s = StyleSheet.create({
   },
   menuCardWeb: {
     // @ts-expect-error web
-    boxShadow: "0 2px 12px rgba(0,0,0,0.06)",
+    boxShadow: "0 4px 20px rgba(15,23,42,0.07)",
   },
   menuRow: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 52,
-    paddingHorizontal: spacing[4],
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
   },
   menuRowBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  menuIconBubble: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.primaryLight + "14",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   menuLabel: { flex: 1, fontSize: 16, fontWeight: "600", color: colors.gray900, textAlign: "left" },
   menuLabelRTL: { textAlign: "right" },
   logoutWrap: { marginTop: spacing[5], width: "100%" },

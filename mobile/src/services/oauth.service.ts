@@ -107,7 +107,7 @@ export async function loginWithGoogleNative(): Promise<OAuthResult> {
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     const userInfo = await GoogleSignin.signIn();
-    const idToken = userInfo.idToken;
+    const idToken = (userInfo as { idToken?: string | null }).idToken;
     if (!idToken) {
       throw new Error("errors.server_error");
     }

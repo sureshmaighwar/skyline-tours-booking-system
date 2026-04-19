@@ -1,5 +1,5 @@
 /**
- * Admin door lock detail: info, unlock/lock, generate code, access logs.
+ * Admin door lock detail: CardLock + Stayline info, actions, access logs.
  */
 import React, { useCallback, useState } from "react";
 
@@ -12,6 +12,7 @@ import {
   I18nManager,
   ActivityIndicator,
   StyleSheet,
+  Platform,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -21,7 +22,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button, ConfirmDialog, MessageDialog } from "@/components/ui";
 import { FadeInViewDelayed } from "@/components/ui/Animated";
-import { colors } from "@/components/ui/theme";
+import { colors, radius, shadows, spacing, typography } from "@/components/ui/theme";
 import axios from "axios";
 
 import {
@@ -36,7 +37,7 @@ import {
 import { useAuthStoreHydrated } from "@/hooks/useAuthStoreHydrated";
 import { useAuthStore } from "@/store/authStore";
 
-const DETAIL_REFRESH_MS = 28_000;
+const DETAIL_REFRESH_MS = 25_000;
 
 export default function AdminDoorLockDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -129,6 +130,12 @@ export default function AdminDoorLockDetailScreen() {
   const logs = logsData?.results ?? [];
   const offline = lock?.status === "offline" || lock?.status === "error";
 
+  const goRoomsForRoom = useCallback(() => {
+    const num = lock?.room?.number ?? lock?.room_number;
+    if (!num) return;
+    router.push(`/(admin)/rooms?prefill_room=${encodeURIComponent(String(num))}` as any);
+  }, [router, lock?.room?.number, lock?.room_number]);
+
   const renderLog = useCallback(
     ({ item }: { item: AdminAccessLog }) => (
       <View style={[styles.logRow, isRTL && styles.rowReverse]}>
@@ -161,7 +168,7 @@ export default function AdminDoorLockDetailScreen() {
   if (!authHydrated) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#1e40af" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -193,75 +200,169 @@ export default function AdminDoorLockDetailScreen() {
   if (isLoading || !lock) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#1e40af" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
 
   const detail = lock as AdminDoorLockDetail;
+  const roomNum = detail.room?.number ?? detail.room_number ?? "—";
+  const connOk = detail.status === "online";
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.scrollContent}
-      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#1e40af" />}
+      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
     >
-      <Pressable onPress={() => router.back()} style={[styles.backRow, isRTL && styles.rowReverse]}>
-        <MaterialCommunityIcons name={isRTL ? "chevron-right" : "chevron-left"} size={24} color="#1e40af" />
-        <Text style={styles.backText}>{t("common.back")}</Text>
-      </Pressable>
+      <View style={styles.maxInner}>
+        <Pressable onPress={() => router.back()} style={[styles.backRow, isRTL && styles.rowReverse]}>
+          <MaterialCommunityIcons name={isRTL ? "chevron-right" : "chevron-left"} size={24} color={colors.primary} />
+          <Text style={styles.backText}>{t("common.back")}</Text>
+        </Pressable>
 
-      <FadeInViewDelayed delayMs={60}>
-        <View style={styles.card}>
-          <Text style={styles.title}>
-            {t("ui.room")} {detail.room?.number ?? detail.room_number ?? "—"}
-            {detail.room?.type ? ` · ${detail.room.type}` : ""}
-          </Text>
-          <Row label={t("admin.door_locks.serial_number")} value={detail.lock_serial_number} />
-          <Row label={t("admin.door_locks.firmware")} value={detail.firmware_version || "—"} />
-          <Row
-            label={t("admin.door_locks.battery_level")}
-            value={detail.battery_level != null ? `${detail.battery_level}%` : "—"}
+        <FadeInViewDelayed delayMs={40}>
+          <View style={styles.hero}>
+            <View style={[styles.heroTop, isRTL && styles.rowReverse]}>
+              <View style={styles.heroIconWrap}>
+                <MaterialCommunityIcons name="door-sliding" size={32} color={colors.white} />
+              </View>
+              <View style={styles.heroTextCol}>
+                <Text style={styles.heroEyebrow}>{t("admin.door_locks.title")}</Text>
+                <Text style={styles.heroTitle}>
+                  {t("ui.room")} {roomNum}
+                  {detail.room?.type ? (
+                    <Text style={styles.heroType}> · {detail.room.type}</Text>
+                  ) : detail.mdb_room_type ? (
+                    <Text style={styles.heroType}> · {detail.mdb_room_type}</Text>
+                  ) : null}
+                </Text>
+                <View style={[styles.heroBadges, isRTL && styles.rowReverse]}>
+                  <View style={[styles.badge, connOk ? styles.badgeOk : styles.badgeErr]}>
+                    <Text style={[styles.badgeTxt, connOk ? styles.badgeTxtOk : styles.badgeTxtErr]}>
+                      {detail.status === "online"
+                        ? t("admin.door_locks.online")
+                        : detail.status === "offline"
+                          ? t("admin.door_locks.offline")
+                          : t("admin.door_locks.status_error", { defaultValue: "Error" })}
+                    </Text>
+                  </View>
+                  {detail.room_status_mdb ? (
+                    <View style={styles.badgeMuted}>
+                      <Text style={styles.badgeMutedTxt} numberOfLines={1}>
+                        {detail.room_status_mdb}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+            {detail.room?.id ? (
+              <Pressable
+                onPress={goRoomsForRoom}
+                style={({ pressed }) => [styles.linkRooms, pressed && { opacity: 0.88 }]}
+              >
+                <MaterialCommunityIcons name="bed-king-outline" size={20} color={colors.primary} />
+                <Text style={styles.linkRoomsTxt}>
+                  {t("admin.door_locks.open_room_in_rooms", { defaultValue: "Open this room in Rooms" })}
+                </Text>
+                <MaterialCommunityIcons name="open-in-new" size={18} color={colors.primary} />
+              </Pressable>
+            ) : null}
+          </View>
+        </FadeInViewDelayed>
+
+        <FadeInViewDelayed delayMs={90}>
+          <Text style={styles.sectionLabel}>{t("admin.door_locks.section_cardlock", { defaultValue: "CardLock (MDB)" })}</Text>
+          <View style={styles.panel}>
+            <InfoRow icon="identifier" label={t("admin.door_locks.serial_number")} value={detail.lock_serial_number} />
+            <InfoRow
+              icon="floor-plan"
+              label={t("admin.door_locks.mdb_room_state", { defaultValue: "PMS room state" })}
+              value={detail.room_status_mdb || "—"}
+            />
+            <InfoRow
+              icon="key-variant"
+              label={t("admin.door_locks.mdb_room_type_label", { defaultValue: "Lock room type" })}
+              value={detail.mdb_room_type || "—"}
+            />
+            <InfoRow
+              icon="numeric"
+              label={t("admin.door_locks.mdb_card_count_label", { defaultValue: "Cards issued (lock)" })}
+              value={detail.mdb_card_count != null ? String(detail.mdb_card_count) : "—"}
+            />
+            <InfoRow
+              icon="account-heart-outline"
+              label={t("admin.door_locks.mdb_card_holder", { defaultValue: "Card guest / holder" })}
+              value={detail.card_holder || "—"}
+            />
+            <InfoRow
+              icon="shield-check-outline"
+              label={t("admin.door_locks.mdb_card_state", { defaultValue: "Card state" })}
+              value={detail.mdb_card_status || "—"}
+            />
+            <InfoRow icon="credit-card-outline" label={t("admin.door_locks.card_id")} value={detail.card_id} mono />
+          </View>
+        </FadeInViewDelayed>
+
+        <FadeInViewDelayed delayMs={130}>
+          <Text style={styles.sectionLabel}>{t("admin.door_locks.section_stayline", { defaultValue: "Stayline lock" })}</Text>
+          <View style={styles.panel}>
+            <InfoRow icon="cog-outline" label={t("admin.door_locks.firmware")} value={detail.firmware_version || "—"} />
+            <InfoRow
+              icon="battery-medium"
+              label={t("admin.door_locks.battery_level")}
+              value={
+                detail.battery_level != null && !Number.isNaN(Number(detail.battery_level))
+                  ? `${detail.battery_level}%`
+                  : "—"
+              }
+            />
+            <InfoRow icon="clock-outline" label={t("admin.door_locks.last_accessed")} value={formatDt(detail.last_accessed)} />
+            <InfoRow
+              icon="wifi"
+              label={t("admin.door_locks.status_label", { defaultValue: "Connection" })}
+              value={detail.status}
+            />
+            <InfoRow icon="key-outline" label={t("admin.door_locks.access_code")} value={detail.access_code} mono />
+          </View>
+        </FadeInViewDelayed>
+
+        <View style={styles.actions}>
+          <Button
+            title={t("admin.door_locks.unlock")}
+            onPress={() => setUnlockConfirm(true)}
+            variant="primary"
+            isLoading={unlockMut.isPending}
+            disabled={offline || unlockMut.isPending}
+            className="mb-3"
           />
-          <Row label={t("admin.door_locks.last_accessed")} value={formatDt(detail.last_accessed)} />
-          <Row label={t("admin.door_locks.status_label", { defaultValue: "Connection" })} value={detail.status} />
-          <Row label={t("admin.door_locks.card_id")} value={detail.card_id} />
-          <Row label={t("admin.door_locks.access_code")} value={detail.access_code} />
+          <Button
+            title={t("admin.door_locks.lock")}
+            onPress={() => lockMut.mutate()}
+            variant="outline"
+            isLoading={lockMut.isPending}
+            disabled={offline || lockMut.isPending}
+            className="mb-3"
+          />
+          <Button
+            title={t("admin.door_locks.generate_code")}
+            onPress={() => codeMut.mutate()}
+            variant="secondary"
+            isLoading={codeMut.isPending}
+            disabled={codeMut.isPending}
+          />
         </View>
-      </FadeInViewDelayed>
 
-      <View style={styles.actions}>
-        <Button
-          title={t("admin.door_locks.unlock")}
-          onPress={() => setUnlockConfirm(true)}
-          variant="primary"
-          isLoading={unlockMut.isPending}
-          disabled={offline || unlockMut.isPending}
-          className="mb-3"
-        />
-        <Button
-          title={t("admin.door_locks.lock")}
-          onPress={() => lockMut.mutate()}
-          variant="outline"
-          isLoading={lockMut.isPending}
-          disabled={offline || lockMut.isPending}
-          className="mb-3"
-        />
-        <Button
-          title={t("admin.door_locks.generate_code")}
-          onPress={() => codeMut.mutate()}
-          variant="secondary"
-          isLoading={codeMut.isPending}
-          disabled={codeMut.isPending}
-        />
+        <Text style={styles.sectionTitle}>{t("admin.door_locks.access_logs")}</Text>
+        <View style={styles.logsPanel}>
+          {logs.length === 0 ? (
+            <Text style={styles.emptyLogs}>{t("admin.door_locks.no_logs", { defaultValue: "No logs yet." })}</Text>
+          ) : (
+            logs.map((item) => <View key={item.id}>{renderLog({ item })}</View>)
+          )}
+        </View>
       </View>
-
-      <Text style={styles.sectionTitle}>{t("admin.door_locks.access_logs")}</Text>
-      {logs.length === 0 ? (
-        <Text style={styles.emptyLogs}>{t("admin.door_locks.no_logs", { defaultValue: "No logs yet." })}</Text>
-      ) : (
-        logs.map((item) => <View key={item.id}>{renderLog({ item })}</View>)
-      )}
 
       <ConfirmDialog
         visible={unlockConfirm}
@@ -296,11 +397,28 @@ export default function AdminDoorLockDetailScreen() {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function InfoRow({
+  icon,
+  label,
+  value,
+  mono,
+}: {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
+    <View style={styles.infoRow}>
+      <View style={styles.infoIcon}>
+        <MaterialCommunityIcons name={icon} size={20} color={colors.gray600} />
+      </View>
+      <View style={styles.infoTextCol}>
+        <Text style={styles.infoLabel}>{label}</Text>
+        <Text style={[styles.infoValue, mono && styles.infoMono]} selectable>
+          {value}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -315,38 +433,107 @@ function formatDt(iso: string | null | undefined) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f9fafb" },
-  scrollContent: { paddingHorizontal: 16, paddingBottom: 40 },
-  backRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, gap: 4 },
-  backText: { fontSize: 16, fontWeight: "600", color: "#1e40af" },
+  screen: { flex: 1, backgroundColor: colors.gray100 },
+  scrollContent: { paddingBottom: spacing[10], paddingHorizontal: spacing[4], paddingTop: spacing[2] },
+  maxInner: { maxWidth: 720, width: "100%", alignSelf: "center" },
+  backRow: { flexDirection: "row", alignItems: "center", paddingVertical: spacing[3], gap: 4 },
+  backText: { ...typography.sm, fontWeight: "700", color: colors.primary },
   rowReverse: { flexDirection: "row-reverse" },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    padding: 16,
+  hero: {
+    borderRadius: radius.xl,
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
-    marginBottom: 16,
+    borderColor: colors.border,
+    marginBottom: spacing[4],
+    overflow: "hidden",
+    ...shadows.md,
   },
-  title: { fontSize: 18, fontWeight: "800", color: "#0f172a", marginBottom: 12 },
-  row: { marginBottom: 8 },
-  rowLabel: { fontSize: 12, fontWeight: "600", color: "#64748b" },
-  rowValue: { fontSize: 15, fontWeight: "600", color: "#111827", marginTop: 2 },
-  actions: { marginBottom: 20 },
-  sectionTitle: { fontSize: 16, fontWeight: "800", color: "#1e3a8a", marginBottom: 10 },
+  heroTop: { flexDirection: "row", alignItems: "flex-start", gap: spacing[3], padding: spacing[4] },
+  heroIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroTextCol: { flex: 1, minWidth: 0 },
+  heroEyebrow: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: colors.gray500,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  heroTitle: { ...typography.xl, fontWeight: "800", color: colors.gray900, marginTop: 4 },
+  heroType: { fontWeight: "600", color: colors.gray600 },
+  heroBadges: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: spacing[3] },
+  badge: { paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full },
+  badgeOk: { backgroundColor: "#d1fae5" },
+  badgeErr: { backgroundColor: "#fee2e2" },
+  badgeTxt: { fontSize: 12, fontWeight: "800" },
+  badgeTxtOk: { color: "#065f46" },
+  badgeTxtErr: { color: "#991b1b" },
+  badgeMuted: { paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full, backgroundColor: colors.gray100, maxWidth: "100%" },
+  badgeMutedTxt: { fontSize: 12, fontWeight: "700", color: colors.gray700 },
+  linkRooms: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[2],
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.gray50,
+  },
+  linkRoomsTxt: { flex: 1, ...typography.sm, fontWeight: "700", color: colors.primary },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: colors.gray500,
+    textTransform: "uppercase",
+    letterSpacing: 0.7,
+    marginBottom: spacing[2],
+    marginTop: spacing[1],
+  },
+  panel: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[2],
+    marginBottom: spacing[4],
+    ...shadows.sm,
+  },
+  infoRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing[3], paddingVertical: spacing[3], paddingHorizontal: spacing[2] },
+  infoIcon: { width: 36, alignItems: "center", paddingTop: 2 },
+  infoTextCol: { flex: 1, minWidth: 0 },
+  infoLabel: { ...typography.xs, fontWeight: "700", color: colors.gray500, textTransform: "uppercase", letterSpacing: 0.3 },
+  infoValue: { ...typography.sm, fontWeight: "600", color: colors.gray900, marginTop: 4, lineHeight: 22 },
+  infoMono: { fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }) },
+  actions: { marginBottom: spacing[5], gap: 0 },
+  sectionTitle: { ...typography.lg, fontWeight: "800", color: colors.primaryDark, marginBottom: spacing[2] },
+  logsPanel: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[3],
+    ...shadows.sm,
+  },
   logRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    paddingVertical: spacing[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   logBody: { flex: 1 },
-  logTime: { fontSize: 13, fontWeight: "700", color: "#0f172a" },
-  logMeta: { fontSize: 12, color: "#64748b", marginTop: 2, textTransform: "capitalize" },
+  logTime: { fontSize: 13, fontWeight: "700", color: colors.gray900 },
+  logMeta: { fontSize: 12, color: colors.gray600, marginTop: 2, textTransform: "capitalize" },
   logErr: { fontSize: 12, color: colors.error, marginTop: 4 },
-  emptyLogs: { color: "#94a3b8", fontSize: 14, paddingVertical: 16 },
-  centered: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
+  emptyLogs: { color: colors.gray400, ...typography.sm, paddingVertical: spacing[4], textAlign: "center" },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing[6] },
   err: { textAlign: "center", color: colors.gray600 },
 });

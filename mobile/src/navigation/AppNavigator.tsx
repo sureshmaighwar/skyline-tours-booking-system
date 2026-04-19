@@ -81,6 +81,7 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
       rootSegment !== "(booking)" &&
       rootSegment !== "(admin)" &&
       rootSegment !== "(staff)" &&
+      rootSegment !== "dashboard" &&
       !isProtectedSegment(rootSegment)
     ) {
       router.replace((getAuthenticatedHomeRoute(user) as `${string}`) as any);

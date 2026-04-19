@@ -287,7 +287,7 @@ async function registerWithBody(
       const d = data as { success?: boolean; data?: { user: User; email?: string }; user?: User };
       const user = d?.data?.user ?? d?.user;
       if (user) {
-        return { requiresVerification: true, email: (d?.data as any)?.email ?? payload.email };
+        return { requiresVerification: true, email: (d?.data as any)?.email ?? emailForFallback };
       }
     }
 

@@ -96,7 +96,7 @@ export function Footer() {
                 accessibilityRole="button"
                 accessibilityLabel={id}
               >
-                <MaterialCommunityIcons name={icon as any} size={24} color="#fff" />
+                <MaterialCommunityIcons name={icon as any} size={24} color="#475569" />
               </Pressable>
             ))}
           </View>
@@ -126,18 +126,18 @@ export function Footer() {
             onPress={() => Linking.openURL("tel:+15551234567")}
             style={[styles.contactRow, isRTL && styles.contactRowRTL]}
           >
-            <MaterialCommunityIcons name="phone-outline" size={20} color="rgba(255,255,255,0.9)" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
+            <MaterialCommunityIcons name="phone-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
             <Text style={styles.contactText}>{t("home.footer.phone")}</Text>
           </Pressable>
           <Pressable
             onPress={() => Linking.openURL("mailto:hello@stayline.com")}
             style={[styles.contactRow, isRTL && styles.contactRowRTL]}
           >
-            <MaterialCommunityIcons name="email-outline" size={20} color="rgba(255,255,255,0.9)" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
+            <MaterialCommunityIcons name="email-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
             <Text style={styles.contactText}>{t("home.footer.email")}</Text>
           </Pressable>
           <View style={[styles.contactRow, isRTL && styles.contactRowRTL]}>
-            <MaterialCommunityIcons name="map-marker-outline" size={20} color="rgba(255,255,255,0.9)" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
+            <MaterialCommunityIcons name="map-marker-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
             <Text style={styles.contactText}>{t("home.footer.address")}</Text>
           </View>
           <Text style={styles.contactText}>{t("home.footer.business_hours")}</Text>
@@ -180,9 +180,9 @@ export function Footer() {
         <View style={[styles.paymentRow, isRTL && styles.paymentRowRTL]}>
           <Text style={styles.paymentLabel}>{t("home.footer.payment_methods")}</Text>
           <View style={[styles.paymentIcons, isRTL && styles.paymentIconsRTL]}>
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="rgba(255,255,255,0.9)" />
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="rgba(255,255,255,0.9)" style={{ marginHorizontal: 8 }} />
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="rgba(255,255,255,0.9)" />
+            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" />
+            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" style={{ marginHorizontal: 8 }} />
+            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" />
           </View>
         </View>
       </View>
@@ -192,10 +192,12 @@ export function Footer() {
 
 const styles = StyleSheet.create({
   footer: {
-    backgroundColor: "#1e40af",
-    paddingTop: 60,
+    backgroundColor: "#f1f5f9",
+    paddingTop: 56,
     paddingBottom: 40,
     maxWidth: "100%",
+    borderTopWidth: 1,
+    borderColor: "#e2e8f0",
   },
   footerRTL: { writingDirection: "rtl" },
   grid: {
@@ -229,12 +231,13 @@ const styles = StyleSheet.create({
   logoImage: { width: 220, height: 78 },
   tagline: {
     fontSize: 14,
-    color: "#fff",
+    fontWeight: "600",
+    color: "#0f172a",
     marginBottom: 8,
   },
   description: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.9)",
+    color: "#475569",
     lineHeight: 20,
     marginBottom: 20,
     maxWidth: 260,
@@ -250,17 +253,19 @@ const styles = StyleSheet.create({
     minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
     borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     alignItems: "center",
     justifyContent: "center",
   },
   socialBtnPressed: {
-    backgroundColor: "rgba(236, 72, 153, 0.4)",
+    backgroundColor: "#e2e8f0",
   },
   colTitle: {
     fontSize: 18,
     fontWeight: "700",
-    color: "#fff",
+    color: "#0f172a",
     marginBottom: 16,
   },
   linkWrap: {
@@ -272,7 +277,8 @@ const styles = StyleSheet.create({
   linkPressed: { opacity: 0.8 },
   linkText: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.95)",
+    color: "#475569",
+    fontWeight: "500",
   },
   contactRow: {
     flexDirection: "row",
@@ -282,12 +288,12 @@ const styles = StyleSheet.create({
   contactRowRTL: { flexDirection: "row-reverse" },
   contactText: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.9)",
+    color: "#334155",
     flex: 1,
   },
   newsletterDesc: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.9)",
+    color: "#64748b",
     marginBottom: 16,
   },
   newsletterInput: {
@@ -300,12 +306,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   subscribeBtn: {
-    backgroundColor: "#ec4899",
+    backgroundColor: "#1e40af",
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: 12,
     alignItems: "center",
-    ...(Platform.OS === "web" ? { boxShadow: "0 2px 8px rgba(236,72,153,0.4)" } : { elevation: 2 }),
+    ...(Platform.OS === "web" ? { boxShadow: "0 2px 8px rgba(30,64,175,0.25)" } : { elevation: 2 }),
   },
   subscribeBtnPressed: { opacity: 0.92 },
   subscribeText: {
@@ -320,23 +326,25 @@ const styles = StyleSheet.create({
   },
   successText: {
     fontSize: 14,
-    color: "#86efac",
-    fontWeight: "500",
+    color: "#059669",
+    fontWeight: "600",
   },
   copyrightBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "wrap",
-    backgroundColor: "#1a3a8a",
+    backgroundColor: "#e8eef5",
     marginBottom: -40,
-    paddingVertical: 20,
+    paddingVertical: 18,
     gap: 16,
+    borderTopWidth: 1,
+    borderColor: "#e2e8f0",
   },
   copyrightBarRTL: { flexDirection: "row-reverse" },
   copyrightText: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.9)",
+    color: "#64748b",
   },
   paymentRow: {
     flexDirection: "row",
@@ -346,7 +354,8 @@ const styles = StyleSheet.create({
   paymentRowRTL: { flexDirection: "row-reverse" },
   paymentLabel: {
     fontSize: 12,
-    color: "rgba(255,255,255,0.8)",
+    color: "#64748b",
+    fontWeight: "500",
   },
   paymentIcons: {
     flexDirection: "row",

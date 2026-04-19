@@ -20,13 +20,14 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { isCancelledError, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 
 import { SearchBar } from "@/components/ui";
 import { AnimatedCard, FadeInViewDelayed } from "@/components/ui/Animated";
-import { colors } from "@/components/ui/theme";
+import { colors, radius, shadows, spacing, typography } from "@/components/ui/theme";
 import axios from "axios";
 
 import { getAdminRooms } from "@/services/admin.service";
@@ -49,8 +50,42 @@ import {
   summarizePayloadPreview,
   tableIcon,
 } from "@/utils/cardlockEventDisplay";
+import { getErrorMessage } from "@/utils/errorHandler";
 
-const REFRESH_MS = 28_000;
+/** Poll interval while screen is focused (ms). */
+const POLL_MS = 25_000;
+const STALE_MS = 12_000;
+
+/** Desktop: sidebar + full-width lock corridor (no cramped center column). */
+const SPLIT_BREAKPOINT = 960;
+/** Each lock row: horizontal plaque + metrics vs stacked (mobile). */
+const SLAB_WIDE_BREAKPOINT = 520;
+
+function formatShortTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function formatBatteryDisplay(
+  level: number | null | undefined,
+  t: TFunction
+): { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap } {
+  if (level == null || Number.isNaN(Number(level))) {
+    return {
+      label: t("admin.door_locks.battery_unknown", { defaultValue: "Unknown" }),
+      icon: "battery-outline",
+    };
+  }
+  const n = Math.max(0, Math.min(100, Math.round(Number(level))));
+  let icon: keyof typeof MaterialCommunityIcons.glyphMap = "battery-high";
+  if (n <= 20) icon = "battery-alert";
+  else if (n <= 45) icon = "battery-low";
+  else if (n <= 70) icon = "battery-medium";
+  return { label: `${n}%`, icon };
+}
 
 type FilterKey = "all" | "online" | "offline" | "low_battery";
 
@@ -60,6 +95,9 @@ export default function AdminDoorLocksScreen() {
   const isRTL = I18nManager.isRTL;
   const { width } = useWindowDimensions();
   const compact = width < 380;
+  const isWide = width >= 768;
+  const showSplit = width >= SPLIT_BREAKPOINT;
+  const slabWide = width >= SLAB_WIDE_BREAKPOINT;
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -82,7 +120,10 @@ export default function AdminDoorLocksScreen() {
     queryKey: ["admin-door-locks-stats"],
     queryFn: getAdminDoorLockStats,
     enabled: queriesEnabled,
-    refetchInterval: REFRESH_MS,
+    staleTime: STALE_MS,
+    retry: 2,
+    refetchOnReconnect: true,
+    refetchInterval: queriesEnabled ? POLL_MS : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -93,6 +134,8 @@ export default function AdminDoorLocksScreen() {
     isRefetching,
     refetch: refetchLocks,
     error: locksError,
+    isError: locksIsError,
+    dataUpdatedAt,
   } = useQuery({
     queryKey: ["admin-door-locks", search, connectionParam],
     queryFn: () =>
@@ -102,21 +145,36 @@ export default function AdminDoorLocksScreen() {
         page_size: 50,
       }),
     enabled: queriesEnabled,
-    refetchInterval: REFRESH_MS,
+    staleTime: STALE_MS,
+    retry: 2,
+    refetchOnReconnect: true,
+    placeholderData: keepPreviousData,
+    refetchInterval: queriesEnabled ? POLL_MS : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
 
-  const { data: syncData, refetch: refetchSync } = useQuery({
+  const {
+    data: syncData,
+    refetch: refetchSync,
+    isError: syncIsError,
+    error: syncError,
+    isFetching: syncFetching,
+  } = useQuery({
     queryKey: ["admin-cardlock-sync-events"],
     queryFn: () => getAdminCardLockSyncEvents({ page_size: 20 }),
     enabled: queriesEnabled,
-    refetchInterval: REFRESH_MS,
+    staleTime: STALE_MS,
+    retry: 2,
+    refetchOnReconnect: true,
+    refetchInterval: queriesEnabled ? POLL_MS : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
 
   const locks = locksData?.results ?? [];
+
+  const showLocksError = locksIsError && locksError != null && !isCancelledError(locksError);
 
   const onRefresh = useCallback(() => {
     void refetchStats();
@@ -137,61 +195,165 @@ export default function AdminDoorLocksScreen() {
     [router]
   );
 
+  const syncSectionProps = {
+    events: syncEvents,
+    t,
+    queriesEnabled,
+    onNavigateRooms: navigateToRooms,
+    syncIsError,
+    syncError,
+    syncFetching,
+    onRetrySync: () => {
+      void refetchSync();
+    },
+  };
+
   const listHeader = useMemo(
     () => (
-      <>
+      <View style={styles.listHeaderWrap}>
+        <Text style={styles.sectionKicker}>
+          {t("admin.door_locks.section_locks", { defaultValue: "Locks on your property" })}
+        </Text>
         <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} />
-        <SyncFeedSection
-          events={syncEvents}
-          t={t}
-          queriesEnabled={queriesEnabled}
-          onNavigateRooms={navigateToRooms}
-        />
-      </>
+        <SyncFeedSection {...syncSectionProps} />
+      </View>
     ),
-    [syncEvents, t, navigateToRooms, queriesEnabled]
+    [syncEvents, t, navigateToRooms, queriesEnabled, syncIsError, syncError, syncFetching, refetchSync]
+  );
+
+  const corridorHeader = useMemo(
+    () => (
+      <View style={styles.corridorHead}>
+        <View style={styles.corridorHeadText}>
+          <Text style={styles.sectionKicker}>
+            {t("admin.door_locks.section_locks", { defaultValue: "Locks on your property" })}
+          </Text>
+          <Text style={styles.corridorSub}>
+            {t("admin.door_locks.corridor_hint", {
+              defaultValue: "Full-width corridor view · tap a door for access logs and details",
+            })}
+          </Text>
+        </View>
+        <View style={styles.corridorBadge}>
+          <Text style={styles.corridorBadgeNum}>{locks.length}</Text>
+          <Text style={styles.corridorBadgeLbl}>
+            {t("admin.door_locks.locks_live", { defaultValue: "live" })}
+          </Text>
+        </View>
+      </View>
+    ),
+    [locks.length, t]
   );
 
   const renderLock = useCallback(
     ({ item, index }: { item: AdminDoorLock; index: number }) => {
       const accent =
-        item.status === "online" ? "#059669" : item.status === "offline" ? "#dc2626" : "#d97706";
+        item.status === "online" ? colors.success : item.status === "offline" ? colors.error : colors.warning;
+      const bat = formatBatteryDisplay(item.battery_level, t);
+      const lastAccess = item.last_accessed
+        ? new Date(item.last_accessed).toLocaleString()
+        : t("admin.door_locks.no_recent_access", { defaultValue: "No recent access" });
+      const mdbBits = [item.room_status_mdb, item.mdb_card_status].filter(Boolean) as string[];
+
+      const onOpen = () => router.push(`/(admin)/door-locks/${item.id}`);
+
       return (
-        <FadeInViewDelayed delayMs={Math.min(index * 45, 420)}>
-          <AnimatedCard
-            onPress={() => router.push(`/(admin)/door-locks/${item.id}`)}
-            style={[styles.card, { borderLeftColor: accent }]}
-          >
-            <View style={[styles.cardTop, isRTL && styles.rowReverse]}>
-              <View style={styles.cardTitleBlock}>
-                <View style={[styles.roomRow, isRTL && styles.rowReverse]}>
-                  <MaterialCommunityIcons name="door" size={18} color="#1e3a8a" />
-                  <Text style={styles.roomLabel}>
-                    {t("ui.room")} {item.room_number ?? "—"}
+        <FadeInViewDelayed delayMs={Math.min(index * 28, 240)}>
+          <AnimatedCard onPress={onOpen} style={[styles.slabOuter, { borderColor: accent }]}>
+            <View
+              style={[
+                styles.slabAccent,
+                { backgroundColor: accent },
+                isRTL
+                  ? {
+                      right: 0,
+                      left: undefined,
+                      borderTopLeftRadius: 0,
+                      borderBottomLeftRadius: 0,
+                      borderTopRightRadius: 20,
+                      borderBottomRightRadius: 20,
+                    }
+                  : { left: 0, right: undefined },
+              ]}
+            />
+            <View style={[styles.slabInner, slabWide ? styles.slabInnerWide : styles.slabInnerStack]}>
+              <View style={[styles.slabPlaque, { borderColor: accent }, slabWide ? {} : styles.slabPlaqueStack]}>
+                <Text style={styles.slabRoomNum}>{item.room_number ?? "—"}</Text>
+                <Text style={styles.slabRoomHint}>{t("ui.room", { defaultValue: "Room" })}</Text>
+              </View>
+
+              <View style={styles.slabMain}>
+                <View style={[styles.slabTopRow, isRTL && styles.rowReverse]}>
+                  <View style={[styles.slabSerialBlock, isRTL && styles.rowReverse]}>
+                    <MaterialCommunityIcons name="lock-smart" size={18} color="#475569" />
+                    <Text style={styles.slabSerial} numberOfLines={1}>
+                      {item.lock_serial_number}
+                    </Text>
+                  </View>
+                  <StatusPill status={item.status} t={t} />
+                </View>
+
+                {mdbBits.length > 0 ? (
+                  <View style={[styles.slabMdbRow, isRTL && styles.rowReverse]}>
+                    {mdbBits.map((label) => (
+                      <View key={label} style={styles.slabMdbChip}>
+                        <Text style={styles.slabMdbChipText} numberOfLines={1}>
+                          {label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={[slabWide ? styles.slabMetricsWide : styles.slabMetricsStack]}>
+                  <View style={[styles.metricCell, slabWide ? styles.metricCellWide : styles.metricCellStack]}>
+                    <Text style={styles.metricLabel}>{t("admin.door_locks.guest_label", { defaultValue: "Guest" })}</Text>
+                    <View style={[styles.metricValueRow, isRTL && styles.rowReverse]}>
+                      <MaterialCommunityIcons name="account-heart-outline" size={16} color="#64748b" />
+                      <Text style={styles.metricValueText} numberOfLines={2}>
+                        {item.card_holder ?? "—"}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={[styles.metricCell, slabWide ? styles.metricCellWide : styles.metricCellStack]}>
+                    <Text style={styles.metricLabel}>{t("admin.door_locks.card_label", { defaultValue: "Card" })}</Text>
+                    <View style={[styles.metricValueRow, isRTL && styles.rowReverse]}>
+                      <MaterialCommunityIcons name="credit-card-outline" size={16} color="#64748b" />
+                      <Text style={styles.metricMono} numberOfLines={1}>
+                        {item.card_id_masked ?? "—"}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={[styles.metricCell, slabWide ? styles.metricCellWide : styles.metricCellStack]}>
+                    <Text style={styles.metricLabel}>{t("admin.door_locks.battery_label", { defaultValue: "Battery" })}</Text>
+                    <View style={[styles.metricValueRow, isRTL && styles.rowReverse]}>
+                      <MaterialCommunityIcons name={bat.icon} size={16} color="#64748b" />
+                      <Text style={styles.metricValueText} numberOfLines={1}>
+                        {bat.label}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={[styles.slabTimeRow, isRTL && styles.rowReverse]}>
+                  <MaterialCommunityIcons name="clock-outline" size={16} color="#94a3b8" />
+                  <Text style={styles.slabTimeText} numberOfLines={2}>
+                    {lastAccess}
                   </Text>
                 </View>
-                <Text style={styles.serial} numberOfLines={1}>
-                  {item.lock_serial_number}
-                </Text>
               </View>
-              <StatusPill status={item.status} t={t} />
-            </View>
-            <View style={[styles.cardMeta, isRTL && styles.rowReverse]}>
-              <Meta icon="battery-medium" label={`${item.battery_level ?? "—"}%`} />
-              <Meta
-                icon="clock-outline"
-                label={
-                  item.last_accessed
-                    ? new Date(item.last_accessed).toLocaleString()
-                    : t("admin.door_locks.no_recent_access", { defaultValue: "No recent access" })
-                }
-              />
+
+              {slabWide ? (
+                <View style={styles.slabChevron}>
+                  <MaterialCommunityIcons name="chevron-right" size={22} color="#94a3b8" />
+                </View>
+              ) : null}
             </View>
           </AnimatedCard>
         </FadeInViewDelayed>
       );
     },
-    [isRTL, router, t]
+    [isRTL, router, slabWide, t]
   );
 
   const filters: { key: FilterKey; label: string }[] = [
@@ -218,111 +380,161 @@ export default function AdminDoorLocksScreen() {
     );
   }
 
-  return (
-    <View style={styles.screen}>
-      <View style={[styles.statsRow, compact && styles.statsRowWrap]}>
-        {[
-          { icon: "lock-outline" as const, value: statsLoading ? "—" : String(stats?.total_locks ?? 0), label: t("admin.door_locks.total"), color: "#1e40af", delay: 0 },
-          { icon: "wifi" as const, value: statsLoading ? "—" : String(stats?.online ?? 0), label: t("admin.door_locks.online"), color: "#059669", delay: 55 },
-          { icon: "wifi-off" as const, value: statsLoading ? "—" : String(stats?.offline ?? 0), label: t("admin.door_locks.offline"), color: "#dc2626", delay: 110 },
-          { icon: "battery-alert" as const, value: statsLoading ? "—" : String(stats?.low_battery ?? 0), label: t("admin.door_locks.low_battery"), color: "#d97706", delay: 165 },
-          {
-            icon: "cloud-sync-outline" as const,
-            value: statsLoading ? "—" : String(stats?.sync_events_today ?? 0),
-            label: t("admin.door_locks.sync_today", { defaultValue: "Sync today" }),
-            color: "#7c3aed",
-            delay: 220,
-          },
-        ].map((s) => (
-          <FadeInViewDelayed key={s.label} delayMs={s.delay} style={{ flex: 1, minWidth: 72 }}>
-            <StatBox icon={s.icon} value={s.value} label={s.label} color={s.color} />
+  const lastUpdatedText =
+    dataUpdatedAt > 0 ? t("admin.door_locks.last_updated", { time: formatShortTime(dataUpdatedAt) }) : "";
+
+  const statItems = [
+    { icon: "lock-outline" as const, value: statsLoading ? "—" : String(stats?.total_locks ?? 0), label: t("admin.door_locks.total"), color: "#93c5fd", delay: 0 },
+    { icon: "wifi" as const, value: statsLoading ? "—" : String(stats?.online ?? 0), label: t("admin.door_locks.online"), color: "#86efac", delay: 55 },
+    { icon: "wifi-off" as const, value: statsLoading ? "—" : String(stats?.offline ?? 0), label: t("admin.door_locks.offline"), color: "#fca5a5", delay: 110 },
+    { icon: "battery-alert" as const, value: statsLoading ? "—" : String(stats?.low_battery ?? 0), label: t("admin.door_locks.low_battery"), color: "#fcd34d", delay: 165 },
+    {
+      icon: "cloud-sync-outline" as const,
+      value: statsLoading ? "—" : String(stats?.sync_events_today ?? 0),
+      label: t("admin.door_locks.sync_today", { defaultValue: "Sync today" }),
+      color: "#c4b5fd",
+      delay: 220,
+    },
+  ];
+
+  const commandDeckEl = (
+    <View style={[styles.commandDeck, showSplit && styles.commandDeckSidebar]}>
+      <View style={[styles.commandDeckTop, isRTL && styles.rowReverse]}>
+        <View style={styles.heroTitles}>
+          <Text style={[styles.commandDeckEyebrow, showSplit && styles.commandDeckEyebrowSm]}>{t("admin.door_locks.deck_eyebrow", { defaultValue: "Operations" })}</Text>
+          <Text style={[styles.heroTitle, showSplit && styles.heroTitleSm]}>{t("admin.door_locks.title")}</Text>
+          {!showSplit ? (
+            <Text style={styles.heroSub}>
+              {t("admin.door_locks.subtitle", {
+                defaultValue: "Monitor locks, battery, and CardLock sync.",
+              })}
+            </Text>
+          ) : null}
+          {lastUpdatedText ? <Text style={[styles.lastUpdatedLine, showSplit && styles.lastUpdatedSm]}>{lastUpdatedText}</Text> : null}
+        </View>
+        <Pressable
+          onPress={onRefresh}
+          disabled={isRefetching}
+          style={({ pressed }) => [styles.heroRefresh, showSplit && styles.heroRefreshSm, pressed && styles.heroRefreshPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={t("common.refresh")}
+        >
+          {isRefetching ? (
+            <ActivityIndicator size="small" color="#e0e7ff" />
+          ) : (
+            <MaterialCommunityIcons name="refresh" size={showSplit ? 20 : 22} color="#e0e7ff" />
+          )}
+        </Pressable>
+      </View>
+      <View style={[styles.statPillStrip, (isWide || showSplit) && styles.statPillStripWide, compact && !showSplit && styles.statPillStripCompact, showSplit && styles.statPillStripSidebar]}>
+        {statItems.map((s) => (
+          <FadeInViewDelayed key={s.label} delayMs={s.delay} style={[styles.statPillWrap, showSplit && styles.statPillWrapSidebar]}>
+            <View style={[styles.statPill, showSplit && styles.statPillSm]}>
+              <MaterialCommunityIcons name={s.icon} size={showSplit ? 14 : 16} color={s.color} />
+              <Text style={[styles.statPillValue, showSplit && styles.statPillValueSm]}>{s.value}</Text>
+              <Text style={[styles.statPillLabel, showSplit && styles.statPillLabelSm]} numberOfLines={1}>
+                {s.label}
+              </Text>
+            </View>
           </FadeInViewDelayed>
         ))}
       </View>
+    </View>
+  );
 
+  const searchFiltersEl = (
+    <>
       <SearchBar
         value={search}
         onChangeText={setSearch}
         placeholder={t("admin.door_locks.search_placeholder", { defaultValue: "Search room or serial…" })}
-        containerClassName="mb-2"
       />
-
       <View style={[styles.chipsRow, isRTL && styles.rowReverse]}>
         {filters.map((f) => (
           <Pressable
             key={f.key}
             onPress={() => setFilter(f.key)}
-            style={[styles.chip, filter === f.key && styles.chipOn]}
+            style={({ pressed }) => [styles.chip, filter === f.key && styles.chipOn, pressed && styles.chipPressed]}
           >
             <Text style={[styles.chipText, filter === f.key && styles.chipTextOn]}>{f.label}</Text>
           </Pressable>
         ))}
       </View>
+    </>
+  );
 
-      {locksError ? (
-        <View style={styles.centered}>
-          <MaterialCommunityIcons name="shield-alert-outline" size={40} color={colors.error} />
-          <Text style={styles.errText}>
-            {axios.isAxiosError(locksError) && locksError.response?.status === 401
-              ? t("admin.door_locks.session_expired", { defaultValue: "Session expired. Sign in again." })
-              : axios.isAxiosError(locksError) && locksError.response?.status === 403
-                ? t("admin.door_locks.forbidden")
-                : t("errors.network_error")}
-          </Text>
-        </View>
-      ) : locksLoading && !locks.length ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#1e40af" />
-        </View>
-      ) : (
-        <FlatList
-          data={locks}
-          keyExtractor={(item) => String(item.id)}
-          renderItem={renderLock}
-          ListHeaderComponent={listHeader}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#1e40af" />
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyWrap}>
-              <View style={styles.emptyIconCircle}>
-                <MaterialCommunityIcons name="shield-lock-outline" size={36} color="#94a3b8" />
-              </View>
-              <Text style={styles.empty}>
-                {(stats?.total_locks ?? 0) === 0 && !search.trim()
-                  ? t("admin.door_locks.empty_no_locks", {
-                      defaultValue:
-                        "No door locks yet. Add rooms in Stayline, then run website_sync so RoomNo matches each room number, or create locks in Django admin.",
-                    })
-                  : t("admin.door_locks.empty", { defaultValue: "No locks match your filters." })}
-              </Text>
-            </View>
-          }
-        />
-      )}
+  const locksErrorEl = (
+    <View style={[styles.centered, showSplit && styles.centeredMain]}>
+      <MaterialCommunityIcons name="shield-alert-outline" size={40} color={colors.error} />
+      <Text style={styles.errText}>
+        {axios.isAxiosError(locksError) && locksError.response?.status === 401
+          ? t("admin.door_locks.session_expired", { defaultValue: "Session expired. Sign in again." })
+          : axios.isAxiosError(locksError) && locksError.response?.status === 403
+            ? t("admin.door_locks.forbidden")
+            : getErrorMessage(locksError)}
+      </Text>
     </View>
   );
-}
 
-function StatBox({
-  icon,
-  value,
-  label,
-  color,
-}: {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  value: string;
-  label: string;
-  color: string;
-}) {
+  const locksLoadingEl = (
+    <View style={[styles.centered, showSplit && styles.centeredMain]}>
+      <ActivityIndicator size="large" color="#1e40af" />
+    </View>
+  );
+
+  const locksListEl = (
+    <FlatList
+      data={locks}
+      keyExtractor={(item) => String(item.id)}
+      renderItem={renderLock}
+      ListHeaderComponent={showSplit ? corridorHeader : listHeader}
+      contentContainerStyle={showSplit ? styles.listContentSplit : styles.listContent}
+      style={showSplit ? styles.flatListSplit : undefined}
+      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#1e40af" />}
+      ListEmptyComponent={
+        <View style={styles.emptyWrap}>
+          <View style={styles.emptyIconCircle}>
+            <MaterialCommunityIcons name="shield-lock-outline" size={36} color="#94a3b8" />
+          </View>
+          <Text style={styles.empty}>
+            {(stats?.total_locks ?? 0) === 0 && !search.trim()
+              ? t("admin.door_locks.empty_no_locks", {
+                  defaultValue:
+                    "No door locks yet. Add rooms in Stayline, then run website_sync so RoomNo matches each room number, or create locks in Django admin.",
+                })
+              : t("admin.door_locks.empty", { defaultValue: "No locks match your filters." })}
+          </Text>
+        </View>
+      }
+    />
+  );
+
   return (
-    <View style={styles.statBox}>
-      <MaterialCommunityIcons name={icon} size={20} color={color} />
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel} numberOfLines={1}>
-        {label}
-      </Text>
+    <View style={[styles.screen, showSplit && styles.screenSplitRoot, !showSplit && isWide && styles.screenWide]}>
+      {showSplit ? (
+        <View style={styles.splitRow}>
+          <ScrollView
+            style={styles.splitSidebar}
+            contentContainerStyle={styles.splitSidebarContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {commandDeckEl}
+            {searchFiltersEl}
+            <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} />
+            <SyncFeedSection {...syncSectionProps} />
+          </ScrollView>
+          <View style={styles.splitMain}>
+            {showLocksError ? locksErrorEl : locksLoading && !locks.length ? locksLoadingEl : locksListEl}
+          </View>
+        </View>
+      ) : (
+        <>
+          {commandDeckEl}
+          {searchFiltersEl}
+          {showLocksError ? locksErrorEl : locksLoading && !locks.length ? locksLoadingEl : locksListEl}
+        </>
+      )}
     </View>
   );
 }
@@ -332,7 +544,7 @@ function StatusPill({
   t,
 }: {
   status: AdminDoorLock["status"];
-  t: (k: string, o?: object) => string;
+  t: TFunction;
 }) {
   const cfg =
     status === "online"
@@ -347,30 +559,24 @@ function StatusPill({
   );
 }
 
-function Meta({ icon, label }: { icon: keyof typeof MaterialCommunityIcons.glyphMap; label: string }) {
-  return (
-    <View style={styles.metaItem}>
-      <MaterialCommunityIcons name={icon} size={16} color="#64748b" />
-      <Text style={styles.metaText}>{label}</Text>
-    </View>
-  );
-}
-
 function RoomLinkBanner({
   onNavigateRooms,
   t,
 }: {
   onNavigateRooms: () => void;
-  t: (k: string, o?: object) => string;
+  t: TFunction;
 }) {
   return (
     <FadeInViewDelayed delayMs={0}>
       <View style={styles.linkBanner}>
+        <View style={styles.linkBannerIconWrap}>
+          <MaterialCommunityIcons name="link-variant" size={20} color="#4f46e5" />
+        </View>
         <View style={styles.linkBannerTextCol}>
           <Text style={styles.linkBannerTitle}>
             {t("admin.door_locks.room_link_title", { defaultValue: "Linked to Stayline rooms" })}
           </Text>
-          <Text style={styles.linkBannerSub}>
+          <Text style={styles.linkBannerSub} numberOfLines={2}>
             {t("admin.door_locks.room_link_sub", {
               defaultValue:
                 "CardLock RoomNo must match each room number. Open Rooms to align numbers, then run website_sync.",
@@ -378,7 +584,7 @@ function RoomLinkBanner({
           </Text>
         </View>
         <Pressable onPress={onNavigateRooms} style={({ pressed }) => [styles.linkBannerBtn, pressed && { opacity: 0.9 }]}>
-          <MaterialCommunityIcons name="bed-king-outline" size={20} color="#fff" />
+          <MaterialCommunityIcons name="bed-king-outline" size={18} color="#fff" />
           <Text style={styles.linkBannerBtnText}>{t("admin.door_locks.open_rooms", { defaultValue: "Rooms" })}</Text>
         </Pressable>
       </View>
@@ -391,13 +597,22 @@ function SyncFeedSection({
   t,
   onNavigateRooms,
   queriesEnabled,
+  syncIsError,
+  syncError,
+  syncFetching,
+  onRetrySync,
 }: {
   events: CardLockSyncEvent[];
-  t: (k: string, o?: object) => string;
+  t: TFunction;
   onNavigateRooms: (opts?: { prefillRoom?: string; openAdd?: boolean }) => void;
   queriesEnabled: boolean;
+  syncIsError: boolean;
+  syncError: unknown;
+  syncFetching: boolean;
+  onRetrySync: () => void;
 }) {
   const [selected, setSelected] = useState<CardLockSyncEvent | null>(null);
+  const [feedExpanded, setFeedExpanded] = useState(false);
 
   const closeModal = useCallback(() => {
     setSelected(null);
@@ -449,7 +664,7 @@ function SyncFeedSection({
         <View style={styles.syncTitleBadge}>
           <MaterialCommunityIcons name="cloud-sync" size={16} color="#5b21b6" />
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.syncTitle}>
             {t("admin.door_locks.sync_feed_title", { defaultValue: "CardLock sync (recent)" })}
           </Text>
@@ -457,13 +672,62 @@ function SyncFeedSection({
             {t("admin.door_locks.sync_subtitle", { defaultValue: "Live feed · tap a card for a readable summary" })}
           </Text>
         </View>
+        {events.length > 0 ? (
+          <Pressable
+            onPress={() => setFeedExpanded((e) => !e)}
+            style={({ pressed }) => [styles.syncExpandBtn, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button"
+            accessibilityLabel={feedExpanded ? t("common.collapse", { defaultValue: "Collapse" }) : t("common.expand", { defaultValue: "Expand" })}
+          >
+            <MaterialCommunityIcons name={feedExpanded ? "chevron-up" : "chevron-down"} size={22} color="#5b21b6" />
+          </Pressable>
+        ) : null}
       </View>
-      {events.length === 0 ? (
+      {syncIsError && syncError != null && !isCancelledError(syncError) ? (
+        <View style={styles.syncErrorBox}>
+          <MaterialCommunityIcons name="cloud-off-outline" size={22} color={colors.error} />
+          <View style={styles.syncErrorTextCol}>
+            <Text style={styles.syncErrorTitle}>
+              {t("admin.door_locks.sync_feed_error", { defaultValue: "Could not load sync feed." })}
+            </Text>
+            <Text style={styles.syncErrorDetail} numberOfLines={3}>
+              {getErrorMessage(syncError)}
+            </Text>
+            <Pressable
+              onPress={onRetrySync}
+              disabled={syncFetching}
+              style={({ pressed }) => [styles.syncRetryBtn, pressed && { opacity: 0.88 }]}
+            >
+              {syncFetching ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Text style={styles.syncRetryBtnText}>
+                  {t("admin.door_locks.sync_retry", { defaultValue: "Retry" })}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      ) : events.length === 0 ? (
         <Text style={styles.syncEmpty}>
           {t("admin.door_locks.sync_empty", {
             defaultValue: "No sync events yet. Set website_sync api.events_endpoint to /api/integrations/cardlock/events/ and CARDLOCK_INGEST_SECRET in .env.",
           })}
         </Text>
+      ) : !feedExpanded ? (
+        <Pressable
+          onPress={() => setFeedExpanded(true)}
+          style={({ pressed }) => [styles.syncCollapsedHint, pressed && { opacity: 0.9 }]}
+        >
+          <MaterialCommunityIcons name="gesture-tap" size={18} color="#7c3aed" />
+          <Text style={styles.syncCollapsedHintText}>
+            {t("admin.door_locks.sync_collapsed_hint", {
+              count: events.length,
+              defaultValue: "{{count}} recent events — tap to open the live strip",
+            })}
+          </Text>
+          <MaterialCommunityIcons name="chevron-right" size={20} color="#7c3aed" />
+        </Pressable>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.syncScroll}>
           {events.map((ev, i) => {
@@ -475,15 +739,17 @@ function SyncFeedSection({
                 <AnimatedCard onPress={() => setSelected(ev)} style={styles.syncCardWrap}>
                   <View style={styles.syncCard}>
                     <View style={[styles.syncCardAccent, { backgroundColor: evTone.fg }]} />
-                    <View style={styles.syncCardTopRow}>
+                    <View style={styles.syncCardHeadBlock}>
                       <View style={styles.syncCardHeaderRow}>
                         <MaterialCommunityIcons name={evIcon as any} size={20} color="#1e3a8a" />
-                        <Text style={styles.syncTable} numberOfLines={1}>
+                        <Text style={styles.syncTable} numberOfLines={2}>
                           {ev.source_table}
                         </Text>
                       </View>
-                      <View style={[styles.syncTypeChipFloat, { backgroundColor: evTone.bg }]}>
-                        <Text style={[styles.syncTypeChipText, { color: evTone.fg }]}>{evTone.label}</Text>
+                      <View style={[styles.syncTypeChipInline, { backgroundColor: evTone.bg }]}>
+                        <Text style={[styles.syncTypeChipText, { color: evTone.fg }]} numberOfLines={1}>
+                          {evTone.label}
+                        </Text>
                       </View>
                     </View>
                     <Text style={styles.syncMeta} numberOfLines={2}>
@@ -687,83 +953,324 @@ function SyncFeedSection({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: 16, paddingTop: 8, backgroundColor: "#f1f5f9" },
-  statsRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 12,
-    justifyContent: "space-between",
-  },
-  statsRowWrap: { flexWrap: "wrap" },
-  statBox: {
+  screen: {
     flex: 1,
-    minWidth: 72,
-    backgroundColor: "#fff",
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    alignItems: "center",
-    gap: 4,
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0f172a",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 10,
-      },
-      android: { elevation: 3 },
-      default: {},
-    }),
+    width: "100%",
+    alignSelf: "stretch",
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[2],
+    backgroundColor: "#e8edf5",
+    ...Platform.select({ web: { minHeight: "100%" as unknown as number, maxWidth: "100%" as unknown as number } }),
   },
-  statValue: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
-  statLabel: { fontSize: 10, fontWeight: "600", color: "#64748b", textAlign: "center" },
-  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  chip: {
+  screenWide: {
+    paddingHorizontal: spacing[6],
+    ...Platform.select({ web: { paddingHorizontal: 40 } }),
+  },
+  screenSplitRoot: {
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    backgroundColor: "#e2e8f0",
+    ...Platform.select({ web: { height: "100%" as unknown as number } }),
+  },
+  splitRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "stretch",
+    width: "100%",
+    minHeight: 0,
+  },
+  splitSidebar: {
+    width: 318,
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: "stretch",
+    backgroundColor: "#eef2f7",
+    borderRightWidth: 1,
+    borderRightColor: "#cbd5e1",
+    ...Platform.select({ web: { height: "100%" as unknown as number } }),
+  },
+  splitSidebarContent: {
+    paddingHorizontal: spacing[3],
+    paddingTop: spacing[3],
+    paddingBottom: spacing[10],
+    gap: spacing[2],
+  },
+  splitMain: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: "#e8edf5",
+    ...Platform.select({ web: { overflow: "hidden" as const } }),
+  },
+  flatListSplit: { flex: 1, width: "100%" },
+  listContentSplit: {
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    paddingBottom: spacing[10],
+    gap: spacing[3],
+    ...Platform.select({ web: { maxWidth: "100%" as unknown as number } }),
+  },
+  centeredMain: { flex: 1, minHeight: 280 },
+  corridorHead: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing[3],
+    marginBottom: spacing[2],
+    paddingBottom: spacing[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#cbd5e1",
+  },
+  corridorHeadText: { flex: 1, minWidth: 0 },
+  corridorSub: {
+    fontSize: 12,
+    color: "#64748b",
+    fontWeight: "600",
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  corridorBadge: {
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    backgroundColor: "#0f172a",
+    minWidth: 56,
   },
-  chipOn: { backgroundColor: "#1d4ed8", borderColor: "#1d4ed8" },
-  chipText: { fontSize: 12, fontWeight: "600", color: "#475569" },
-  chipTextOn: { color: "#fff" },
-  listContent: { paddingBottom: 24, gap: 10 },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    padding: 14,
+  corridorBadgeNum: { fontSize: 20, fontWeight: "900", color: "#f8fafc" },
+  corridorBadgeLbl: { fontSize: 9, fontWeight: "800", color: "#94a3b8", textTransform: "uppercase", marginTop: 2 },
+  commandDeckSidebar: {
+    marginBottom: 0,
+    padding: spacing[3],
+    borderRadius: radius.lg,
+  },
+  commandDeckEyebrowSm: { fontSize: 10, marginBottom: 2 },
+  heroTitleSm: { fontSize: 18 },
+  lastUpdatedSm: { marginTop: 4, fontSize: 10 },
+  heroRefreshSm: { width: 38, height: 38 },
+  statPillStripSidebar: {
+    marginTop: spacing[3],
+    gap: spacing[1],
+    justifyContent: "space-between",
+  },
+  statPillWrapSidebar: {
+    flexBasis: "31%",
+    minWidth: 72,
+    maxWidth: "33%" as unknown as number,
+    flexGrow: 1,
+  },
+  statPillSm: { paddingVertical: 6, paddingHorizontal: 4, gap: 2 },
+  statPillValueSm: { fontSize: 14 },
+  statPillLabelSm: { fontSize: 8 },
+  commandDeck: {
+    marginBottom: spacing[4],
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    backgroundColor: "#0f172a",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderLeftWidth: 4,
-    marginBottom: 10,
+    borderColor: "#1e293b",
+    ...shadows.md,
+  },
+  commandDeckTop: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: spacing[3] },
+  commandDeckEyebrow: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#94a3b8",
+    textTransform: "uppercase",
+    letterSpacing: 1.2,
+    marginBottom: 4,
+  },
+  heroTitles: { flex: 1, minWidth: 0 },
+  heroTitle: { fontSize: 24, fontWeight: "800", color: "#f8fafc", letterSpacing: -0.5 },
+  heroSub: { ...typography.sm, color: "#cbd5e1", marginTop: spacing[1], fontWeight: "600" },
+  heroRefresh: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.lg,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroRefreshPressed: { opacity: 0.92 },
+  lastUpdatedLine: { ...typography.xs, color: "#94a3b8", marginTop: spacing[2], fontWeight: "600" },
+  statPillStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    marginTop: spacing[4],
+    justifyContent: "space-between",
+  },
+  statPillStripWide: {
+    justifyContent: "flex-start",
+    gap: spacing[3],
+  },
+  statPillStripCompact: {
+    justifyContent: "space-between",
+  },
+  statPillWrap: {
+    flexGrow: 1,
+    flexBasis: "30%",
+    minWidth: 96,
+    maxWidth: "48%" as unknown as number,
+  },
+  statPill: {
+    borderRadius: radius.lg,
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[2],
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+    gap: 4,
+  },
+  statPillValue: { fontSize: 17, fontWeight: "800", color: "#f1f5f9" },
+  statPillLabel: { fontSize: 9, fontWeight: "700", color: "#94a3b8", textAlign: "center" },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing[2], marginBottom: spacing[3] },
+  chip: {
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderRadius: radius.full,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipPressed: { opacity: 0.88 },
+  chipText: { fontSize: 12, fontWeight: "600", color: colors.gray700 },
+  chipTextOn: { color: colors.white },
+  listHeaderWrap: { marginBottom: spacing[2] },
+  sectionKicker: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    marginBottom: spacing[3],
+  },
+  listContent: { paddingBottom: spacing[8], gap: spacing[3] },
+  slabOuter: {
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    padding: 0,
     overflow: "hidden",
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0f172a",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.07,
-        shadowRadius: 12,
-      },
-      android: { elevation: 4 },
-      default: {},
-    }),
+    marginBottom: spacing[2],
+    ...shadows.md,
   },
-  roomRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 },
-  cardTitleBlock: { flex: 1, marginRight: 8 },
-  roomLabel: { fontSize: 16, fontWeight: "800", color: "#1e3a8a" },
-  serial: { fontSize: 12, color: "#64748b", marginTop: 2 },
+  slabAccent: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 6,
+    zIndex: 0,
+    borderTopLeftRadius: 20,
+    borderBottomLeftRadius: 20,
+  },
+  slabInner: {
+    paddingVertical: spacing[3],
+    paddingHorizontal: spacing[3],
+    gap: spacing[2],
+    zIndex: 1,
+  },
+  slabInnerWide: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    paddingLeft: spacing[4],
+  },
+  slabInnerStack: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingLeft: spacing[4],
+  },
+  slabPlaque: {
+    minWidth: 88,
+    paddingVertical: spacing[3],
+    paddingHorizontal: spacing[2],
+    borderRadius: 16,
+    borderWidth: 2,
+    backgroundColor: "#f8fafc",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  slabPlaqueStack: {
+    alignSelf: "center",
+    minWidth: 120,
+    marginBottom: spacing[2],
+  },
+  slabRoomNum: { fontSize: 28, fontWeight: "900", color: "#0f172a", letterSpacing: -1.2 },
+  slabRoomHint: { fontSize: 10, fontWeight: "800", color: "#64748b", marginTop: 4, textTransform: "uppercase" },
+  slabMain: { flex: 1, minWidth: 0, gap: spacing[2] },
+  slabTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing[2],
+  },
+  slabSerialBlock: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
+  slabSerial: { flex: 1, fontSize: 13, fontWeight: "700", color: "#334155" },
+  slabMdbRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 },
+  slabMdbChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: "#f1f5f9",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    maxWidth: "100%",
+  },
+  slabMdbChipText: { fontSize: 11, fontWeight: "800", color: "#475569" },
+  slabMetricsWide: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    marginTop: spacing[1],
+  },
+  slabMetricsStack: {
+    flexDirection: "column",
+    gap: spacing[2],
+    marginTop: spacing[1],
+  },
+  metricCell: {
+    padding: spacing[2],
+    borderRadius: 12,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  metricCellWide: {
+    flexGrow: 1,
+    flexBasis: "30%",
+    minWidth: 100,
+  },
+  metricCellStack: {
+    alignSelf: "stretch",
+    width: "100%",
+  },
+  metricLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#94a3b8",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 6,
+  },
+  metricValueRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, minHeight: 22 },
+  metricValueText: { flex: 1, fontSize: 13, fontWeight: "700", color: "#1e293b", lineHeight: 18 },
+  metricMono: { flex: 1, fontSize: 13, fontWeight: "700", color: "#475569" },
+  slabTimeRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginTop: spacing[1], paddingTop: spacing[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#e2e8f0" },
+  slabTimeText: { flex: 1, fontSize: 12, fontWeight: "600", color: "#64748b", lineHeight: 18 },
+  slabChevron: { justifyContent: "center", alignItems: "center", alignSelf: "center", paddingLeft: 4 },
   pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: "700" },
-  cardMeta: { flexDirection: "row", gap: 16 },
-  metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  metaText: { fontSize: 12, color: "#64748b", fontWeight: "600" },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
+  metaText: { fontSize: 12, color: colors.gray600, fontWeight: "600" },
   rowReverse: { flexDirection: "row-reverse" },
   centered: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
-  errText: { marginTop: 12, textAlign: "center", color: colors.gray600, ...adminStyles.statLabel },
+  errText: { ...adminStyles.statLabel, textAlign: "center", marginTop: 12, color: colors.gray600 },
   emptyWrap: { alignItems: "center", paddingVertical: 32, paddingHorizontal: 12 },
   emptyIconCircle: {
     width: 72,
@@ -779,12 +1286,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#e0e7ff",
+    backgroundColor: "#eef2ff",
     borderRadius: 16,
-    padding: 14,
-    marginBottom: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: "#c7d2fe",
+  },
+  linkBannerIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#e0e7ff",
   },
   linkBannerTextCol: { flex: 1, minWidth: 0 },
   linkBannerTitle: { fontSize: 14, fontWeight: "800", color: "#312e81" },
@@ -800,7 +1318,29 @@ const styles = StyleSheet.create({
   },
   linkBannerBtnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
   syncSection: { marginBottom: 18 },
-  syncHeaderRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 12 },
+  syncHeaderRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+  syncExpandBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "#f5f3ff",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#ddd6fe",
+  },
+  syncCollapsedHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#faf5ff",
+    borderWidth: 1,
+    borderColor: "#e9d5ff",
+  },
+  syncCollapsedHintText: { flex: 1, fontSize: 13, color: "#5b21b6", fontWeight: "700", lineHeight: 18 },
   syncTitleBadge: {
     width: 36,
     height: 36,
@@ -811,7 +1351,32 @@ const styles = StyleSheet.create({
   },
   syncTitle: { fontSize: 16, fontWeight: "800", color: "#1e293b", letterSpacing: -0.3 },
   syncSubtitle: { fontSize: 11, color: "#64748b", marginTop: 3, fontWeight: "600" },
-  syncEmpty: { fontSize: 12, color: "#64748b", lineHeight: 18 },
+  syncEmpty: { fontSize: 12, color: colors.gray600, lineHeight: 18, paddingVertical: 4 },
+  syncErrorBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing[3],
+    padding: spacing[4],
+    borderRadius: radius.lg,
+    backgroundColor: "#fef2f2",
+    borderWidth: 1,
+    borderColor: "#fecaca",
+  },
+  syncErrorTextCol: { flex: 1, minWidth: 0 },
+  syncErrorTitle: { fontSize: 14, fontWeight: "800", color: colors.gray900 },
+  syncErrorDetail: { fontSize: 12, color: colors.gray600, marginTop: spacing[1], lineHeight: 18 },
+  syncRetryBtn: {
+    alignSelf: "flex-start",
+    marginTop: spacing[3],
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    minWidth: 100,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  syncRetryBtnText: { color: colors.white, fontWeight: "800", fontSize: 13 },
   syncScroll: { gap: 12, paddingBottom: 8, paddingRight: 4 },
   syncCardWrap: {
     width: 200,
@@ -847,17 +1412,14 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 16,
     borderBottomLeftRadius: 16,
   },
-  syncCardTopRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 6,
+  syncCardHeadBlock: {
     marginLeft: 6,
+    gap: 8,
   },
-  syncCardHeaderRow: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 },
-  syncTypeChipFloat: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  syncCardHeaderRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, width: "100%" },
+  syncTypeChipInline: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, maxWidth: "100%" },
   syncTypeChipText: { fontSize: 10, fontWeight: "800" },
-  syncTable: { fontSize: 13, fontWeight: "800", color: "#1e3a8a", flex: 1 },
+  syncTable: { fontSize: 13, fontWeight: "800", color: "#1e3a8a", flex: 1, flexShrink: 1, minWidth: 0 },
   syncMeta: { fontSize: 11, color: "#64748b", marginTop: 8, marginLeft: 6, lineHeight: 15, fontWeight: "600" },
   syncPreview: {
     fontSize: 12,

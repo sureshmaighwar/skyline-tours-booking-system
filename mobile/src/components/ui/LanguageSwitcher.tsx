@@ -12,8 +12,12 @@ import {
   Platform,
   I18nManager,
   Modal,
+  type ViewStyle,
 } from "react-native";
 
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+
+import { colors, radius, spacing } from "@/components/ui/theme";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   changeLanguage as setI18nLanguage,
@@ -30,7 +34,12 @@ const LABELS: Record<SupportedLocale, string> = {
 
 // Backend set-language endpoint optional; language is persisted client-side only to avoid 404.
 
-export function LanguageSwitcher() {
+type LanguageSwitcherProps = {
+  /** Full-width field style (e.g. Settings page) — matches SettingsSelect trigger. */
+  fullWidth?: boolean;
+};
+
+export function LanguageSwitcher({ fullWidth }: LanguageSwitcherProps) {
   const { language, changeLanguage: setLang } = useTranslation();
   const [open, setOpen] = useState(false);
 
@@ -58,17 +67,29 @@ export function LanguageSwitcher() {
   const isRTL = I18nManager.isRTL;
 
   return (
-    <View style={styles.wrap} collapsable={false}>
+    <View style={[styles.wrap, fullWidth && styles.wrapFull]} collapsable={false}>
       <Pressable
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.trigger, pressed && styles.triggerPressed]}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        style={({ pressed }) => [
+          styles.trigger,
+          fullWidth && styles.triggerField,
+          pressed && styles.triggerPressed,
+          fullWidth && pressed && styles.triggerFieldPressed,
+          Platform.OS === "web" && fullWidth && styles.cursorPointer,
+        ]}
+        hitSlop={fullWidth ? undefined : { top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityRole="button"
         accessibilityLabel={`Language: ${currentLabel}. Tap to change.`}
         accessibilityState={{ expanded: open }}
       >
-        <Text style={styles.triggerText}>{currentLabel}</Text>
-        <Text style={styles.triggerChevron}>▼</Text>
+        <Text style={[styles.triggerText, fullWidth && styles.triggerTextField]} numberOfLines={1}>
+          {currentLabel}
+        </Text>
+        {fullWidth ? (
+          <MaterialCommunityIcons name="chevron-down" size={22} color={colors.gray600} />
+        ) : (
+          <Text style={styles.triggerChevron}>▼</Text>
+        )}
       </Pressable>
 
       <Modal
@@ -79,11 +100,17 @@ export function LanguageSwitcher() {
         statusBarTranslucent
       >
         <Pressable
-          style={[styles.modalBackdrop, isRTL && styles.modalBackdropRTL]}
+          style={[
+            fullWidth ? styles.modalBackdropCentered : styles.modalBackdrop,
+            !fullWidth && isRTL && styles.modalBackdropRTL,
+          ]}
           onPress={() => setOpen(false)}
           accessibilityLabel="Close language menu"
         >
-          <View style={styles.dropdown} onStartShouldSetResponder={() => true}>
+          <View
+            style={[styles.dropdown, fullWidth && styles.dropdownSheet]}
+            onStartShouldSetResponder={() => true}
+          >
             {SUPPORTED_LANGUAGES.map((loc) => (
               <Pressable
                 key={loc}
@@ -118,6 +145,10 @@ const styles = StyleSheet.create({
     position: "relative",
     zIndex: 1000,
   },
+  wrapFull: {
+    alignSelf: "stretch",
+    width: "100%",
+  },
   trigger: {
     flexDirection: "row",
     alignItems: "center",
@@ -130,17 +161,62 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
   },
+  triggerField: {
+    width: "100%",
+    minHeight: 52,
+    paddingHorizontal: spacing[4],
+    paddingVertical: 12,
+    justifyContent: "space-between",
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: radius.lg,
+    minWidth: undefined,
+  },
   triggerPressed: {
     backgroundColor: "#e2e8f0",
+  },
+  triggerFieldPressed: {
+    backgroundColor: colors.gray50,
   },
   triggerText: {
     fontSize: 14,
     fontWeight: "600",
     color: "#1e40af",
   },
+  triggerTextField: {
+    flex: 1,
+    fontSize: 16,
+    color: colors.gray900,
+    fontWeight: "600",
+  },
   triggerChevron: {
     fontSize: 10,
     color: "#1e40af",
+  },
+  cursorPointer: Platform.OS === "web" ? ({ cursor: "pointer" } as object) : {},
+  /**
+   * Full-screen centered overlay for Settings (`fullWidth`). Must be defined — if missing,
+   * RN Web collapses the backdrop and the menu appears at the top-left of the viewport.
+   */
+  modalBackdropCentered: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing[5],
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    ...(Platform.OS === "web"
+      ? ({
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          height: "100%",
+          minHeight: "100vh",
+        } as unknown as ViewStyle)
+      : {}),
   },
   modalBackdrop: {
     flex: 1,
@@ -149,6 +225,17 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     paddingTop: 56,
     paddingRight: Platform.OS === "web" ? 200 : 16,
+    ...(Platform.OS === "web"
+      ? ({
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          minHeight: "100vh",
+        } as unknown as ViewStyle)
+      : {}),
   },
   modalBackdropRTL: {
     alignItems: "flex-start",
@@ -163,6 +250,14 @@ const styles = StyleSheet.create({
     ...(Platform.OS === "web"
       ? { boxShadow: "0 4px 12px rgba(0,0,0,0.15)", zIndex: 10001 }
       : { elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 8 }),
+  },
+  dropdownSheet: {
+    width: "100%",
+    maxWidth: 320,
+    borderRadius: radius.xl,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 24px 48px rgba(30, 58, 138, 0.18)" }
+      : { elevation: 12 }),
   },
   option: {
     paddingHorizontal: 20,

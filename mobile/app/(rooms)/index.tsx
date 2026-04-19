@@ -73,7 +73,7 @@ export default function RoomsListScreen() {
           <RoomCard
             room={{
               id: item.id,
-              uuid: "",
+              room_name: null,
               room_number: item.room_number,
               room_type: item.room_type,
               price_per_night: item.price_per_night,

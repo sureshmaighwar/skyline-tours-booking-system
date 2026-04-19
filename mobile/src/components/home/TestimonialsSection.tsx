@@ -151,16 +151,21 @@ const styles = StyleSheet.create({
   section: {
     paddingVertical: 48,
     maxWidth: "100%",
+    backgroundColor: "#ffffff",
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: "#f1f5f9",
   },
   sectionRTL: {
     writingDirection: "rtl",
   },
   title: {
     fontSize: 28,
-    fontWeight: "700",
-    color: "#111827",
+    fontWeight: "800",
+    color: "#0f172a",
     textAlign: "center",
     marginBottom: 24,
+    letterSpacing: -0.3,
   },
   carouselWrap: {
     flexDirection: "row",

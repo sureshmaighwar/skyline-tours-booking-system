@@ -184,7 +184,18 @@ export function AnimatedButton({
       style={style}
       {...rest}
     >
-      <Animated.View style={[{ flexDirection: "row", alignItems: "center", justifyContent: "center" }, animatedStyle]}>
+      <Animated.View
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            alignSelf: "stretch",
+            width: "100%",
+          },
+          animatedStyle,
+        ]}
+      >
         {children}
       </Animated.View>
     </Pressable>

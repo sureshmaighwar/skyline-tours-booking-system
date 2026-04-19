@@ -51,6 +51,16 @@ function getAmenityIcon(name: string): string {
   return amenityIcons[key] ?? amenityIcons.default;
 }
 
+/** Skip URLs that are almost never direct images (HTML/CSV/admin exports showing as “broken” photos). */
+function isProbablyNotImageUrl(uri: string): boolean {
+  const u = uri.trim().toLowerCase();
+  if (!u.startsWith("http")) return true;
+  if (/\.(pdf|csv|xlsx?|html?|docx?)(\?|$)/i.test(u)) return true;
+  if (u.includes("format=csv") || u.includes("text/csv")) return true;
+  if (/\/export\//i.test(u) && !/\.(png|jpe?g|webp|gif)(\?|$)/i.test(u)) return true;
+  return false;
+}
+
 function getStatusVariant(status: string): "success" | "warning" | "error" {
   const s = status.toLowerCase();
   if (s === "available") return "success";
@@ -79,6 +89,7 @@ export function RoomCard({
   const { t } = useTranslation();
   const { width: screenWidth } = useWindowDimensions();
   const [imgIndex, setImgIndex] = useState(0);
+  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
   const isGrid = variant === "grid";
   const listCardWidth = Math.max(280, (screenWidth || 360) - spacing[8]);
   const width = isGrid && cardWidth != null ? cardWidth : listCardWidth;
@@ -132,7 +143,7 @@ export function RoomCard({
         onPress={handlePress}
         style={styles.cardPressArea}
         accessibilityRole="button"
-        accessibilityLabel={`${t("ui.room")} ${room.room_number}, ${roomType}, ${formatCurrency(room.price_per_night)} ${t("rooms.per_night")}`}
+        accessibilityLabel={`${t("ui.room")} ${room.room_number}, ${roomType}, ${formatCurrency(room.price_per_night ?? 0)} ${t("rooms.per_night")}`}
       >
       <View style={[styles.carouselWrap, { height: imgHeight }]}>
         <ScrollView
@@ -145,14 +156,21 @@ export function RoomCard({
           }}
           style={styles.carousel}
         >
-          {images.map((uri, i) => (
-            <Image
-              key={i}
-              source={{ uri: typeof uri === "string" ? uri : String(uri) }}
-              style={[styles.img, { width, height: imgHeight }]}
-              resizeMode="cover"
-            />
-          ))}
+          {images.map((uri, i) => {
+            const raw = typeof uri === "string" ? uri : String(uri);
+            const src = (brokenImages[i] || isProbablyNotImageUrl(raw)) ? placeholderUri : raw;
+            return (
+              <Image
+                key={i}
+                source={{ uri: src }}
+                style={[styles.img, { width, height: imgHeight }]}
+                resizeMode="cover"
+                onError={() =>
+                  setBrokenImages((prev) => (prev[i] ? prev : { ...prev, [i]: true }))
+                }
+              />
+            );
+          })}
         </ScrollView>
         <View style={[styles.roomTypeBadge, I18nManager.isRTL && styles.roomTypeBadgeRTL]}>
           <Text style={styles.roomTypeBadgeText}>{roomType}</Text>

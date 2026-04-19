@@ -5,7 +5,7 @@
 import { reservationsPath } from "@/constants/apiPaths";
 import { getErrorMessage, withRetry } from "@/utils/errorHandler";
 
-import { api } from "./api";
+import { api, type StaylineAxiosRequestConfig } from "./api";
 
 export interface GuestBookingData {
   room: number | string;
@@ -65,7 +65,7 @@ export const guestBookingService = {
         () =>
           api.post(reservationsPath(), buildBody(data), {
             skipAuth: true,
-          }),
+          } as StaylineAxiosRequestConfig),
         { retries: 1 }
       );
       return unwrap(response.data) ?? response.data;
@@ -78,14 +78,10 @@ export const guestBookingService = {
     try {
       const response = await withRetry(
         () =>
-          api.post(
-            reservationsPath("link-account/"),
-            {
-              reservation_reference: reservationReference,
-              guest_email: guestEmail.trim().toLowerCase(),
-            },
-            { retries: 1 }
-          ),
+          api.post(reservationsPath("link-account/"), {
+            reservation_reference: reservationReference,
+            guest_email: guestEmail.trim().toLowerCase(),
+          }),
         { retries: 1 }
       );
       return unwrap(response.data) ?? response.data;

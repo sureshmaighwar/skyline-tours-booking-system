@@ -14,6 +14,7 @@ import {
   Platform,
   TextInput,
   Image,
+  useWindowDimensions,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -25,27 +26,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
 import { Input, PhoneInput, Toast, MessageDialog, type MessageDialogVariant } from "@/components/ui";
-import { FadeInView, SlideUpViewDelayed, AnimatedButton } from "@/components/ui/Animated";
+import { FadeInView, SlideUpViewDelayed } from "@/components/ui/Animated";
 import { DatePickerModal } from "@/components/ui/DatePickerModal";
 import { colors, spacing, radius, shadows, typography } from "@/components/ui/theme";
-import { COUNTRIES, DEFAULT_COUNTRY } from "@/data/countries";
+import { DEFAULT_COUNTRY } from "@/data/countries";
+import { splitE164ForDisplay } from "@/utils/splitE164ForDisplay";
 import { getProfile, updateProfile, type UpdateProfilePayload } from "@/services/profile.service";
 import { useAuthStore } from "@/store/authStore";
 
 const STAGGER_MS = 90;
 const ADDRESS_STORAGE_KEY = "stayline_profile_address";
-
-function splitStoredPhone(full: string): { dial: string; national: string } {
-  const trimmed = (full || "").trim();
-  if (!trimmed) return { dial: DEFAULT_COUNTRY.dialCode, national: "" };
-  const sorted = [...COUNTRIES].sort((a, b) => b.dialCode.length - a.dialCode.length);
-  for (const c of sorted) {
-    if (trimmed.startsWith(c.dialCode)) {
-      return { dial: c.dialCode, national: trimmed.slice(c.dialCode.length).replace(/\D/g, "") };
-    }
-  }
-  return { dial: DEFAULT_COUNTRY.dialCode, national: trimmed.replace(/\D/g, "") };
-}
 
 const nameSchema = z.string().min(1, "errors.validation_error");
 const emailSchema = z.string().email("errors.invalid_email");
@@ -54,6 +44,10 @@ export default function EditProfileScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+  /** Side-by-side buttons only when there is enough width so labels never clip (web + tablet). */
+  const actionsRow = winW >= 600;
+  const maxContentW = Math.min(560, Math.max(320, winW - spacing[4] * 2));
   const { user, updateProfile: updateAuthUser } = useAuthStore();
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(true);
@@ -105,7 +99,7 @@ export default function EditProfileScreen() {
         }
         setEmail(profile.email ?? "");
         const ph = profile.mobile ?? profile.phone ?? "";
-        const sp = splitStoredPhone(ph);
+        const sp = splitE164ForDisplay(ph);
         setPhoneDial(sp.dial);
         setPhoneNational(sp.national);
         setDateOfBirth((profile.date_of_birth as string) ?? "");
@@ -122,7 +116,7 @@ export default function EditProfileScreen() {
         setEmail(user.email ?? "");
         const uPhone = (user as { mobile?: string; phone?: string }).mobile ?? (user as { phone?: string }).phone;
         if (uPhone) {
-          const sp = splitStoredPhone(uPhone);
+          const sp = splitE164ForDisplay(uPhone);
           setPhoneDial(sp.dial);
           setPhoneNational(sp.national);
         }
@@ -206,33 +200,40 @@ export default function EditProfileScreen() {
     <View style={styles.flex}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 200 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <FadeInView>
-          <View style={styles.card}>
-            <Pressable
-              onPress={onPhotoPress}
-              style={styles.photoWrap}
-              accessibilityRole="button"
-              accessibilityLabel={t("profile.change_photo")}
-            >
-              {avatarUri ? (
-                <Image source={{ uri: avatarUri }} style={styles.photoImage} accessibilityIgnoresInvertColors />
-              ) : (
-                <View style={styles.photoPlaceholder}>
-                  <Text style={styles.photoInitials}>
-                    {(firstName[0] ?? "?").toUpperCase()}
-                    {(lastName[0] ?? "").toUpperCase()}
-                  </Text>
+          <View style={[styles.cardShell, { maxWidth: maxContentW }]}>
+            <View style={styles.heroBand} />
+            <View style={styles.heroContent}>
+              <Pressable
+                onPress={onPhotoPress}
+                style={styles.photoWrap}
+                accessibilityRole="button"
+                accessibilityLabel={t("profile.change_photo")}
+              >
+                {avatarUri ? (
+                  <Image source={{ uri: avatarUri }} style={styles.photoImage} accessibilityIgnoresInvertColors />
+                ) : (
+                  <View style={styles.photoPlaceholder}>
+                    <Text style={styles.photoInitials}>
+                      {(firstName[0] ?? "?").toUpperCase()}
+                      {(lastName[0] ?? "").toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.cameraBadge}>
+                  <MaterialCommunityIcons name="camera" size={20} color={colors.white} />
                 </View>
-              )}
-              <View style={styles.cameraBadge}>
-                <MaterialCommunityIcons name="camera" size={22} color={colors.white} />
-              </View>
-            </Pressable>
+              </Pressable>
+              <Text style={[styles.heroSubtitle, isRTL && styles.rtl]} numberOfLines={2}>
+                {t("profile.edit_profile_subtitle")}
+              </Text>
+            </View>
 
+            <View style={styles.formBlock}>
             <SlideUpViewDelayed delayMs={STAGGER_MS}>
               <Input
                 label={t("auth.first_name")}
@@ -331,27 +332,59 @@ export default function EditProfileScreen() {
               </View>
               <Text style={styles.hint}>{t("profile.address_local_hint")}</Text>
             </SlideUpViewDelayed>
+            </View>
           </View>
         </FadeInView>
       </ScrollView>
 
-      <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <AnimatedButton onPress={handleSave} style={styles.saveWrap} accessibilityRole="button">
-          <View style={[styles.saveBtn, saving && styles.saveBtnDisabled]}>
+      <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <View
+          style={[
+            styles.actionsInner,
+            actionsRow ? styles.actionsInnerRow : styles.actionsInnerCol,
+            actionsRow && isRTL && styles.actionsRowRtl,
+          ]}
+        >
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.cancel")}
+            style={({ pressed }) => [
+              styles.btnSecondary,
+              actionsRow ? styles.btnHalf : styles.btnFull,
+              pressed && styles.btnSecondaryPressed,
+              Platform.OS === "web" && styles.cursorPointer,
+            ]}
+          >
+            <Text style={styles.btnSecondaryLabel}>{t("common.cancel")}</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleSave}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.save")}
+            style={({ pressed }) => [
+              styles.btnPrimary,
+              actionsRow ? styles.btnHalf : styles.btnFull,
+              (pressed || saving) && styles.btnPrimaryPressed,
+              saving && styles.btnPrimaryDisabled,
+              Platform.OS === "web" && styles.cursorPointer,
+            ]}
+          >
             {saving ? (
               <ActivityIndicator color={colors.white} />
             ) : (
-              <Text style={styles.saveText}>{t("common.save")}</Text>
+              <Text style={styles.btnPrimaryLabel}>{t("common.save")}</Text>
             )}
-          </View>
-        </AnimatedButton>
+          </Pressable>
+        </View>
         <Pressable
-          onPress={() => router.back()}
-          style={styles.cancelBtn}
+          onPress={() => router.push("/(tabs)/")}
+          style={({ pressed }) => [styles.homeLink, pressed && { opacity: 0.85 }]}
           accessibilityRole="button"
-          accessibilityLabel={t("common.cancel")}
         >
-          <Text style={styles.cancelText}>{t("common.cancel")}</Text>
+          <MaterialCommunityIcons name="home-variant-outline" size={18} color={colors.primary} />
+          <Text style={styles.homeLinkText}>{t("profile.customer_dashboard")}</Text>
         </Pressable>
       </View>
 
@@ -391,45 +424,89 @@ export default function EditProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.gray50 },
-  loadingWrap: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.gray50 },
+  flex: { flex: 1, backgroundColor: colors.gray100 },
+  loadingWrap: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.gray100 },
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing[4] },
-  card: {
+  scrollContent: {
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    alignItems: "center",
+  },
+  cardShell: {
+    width: "100%",
     backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: spacing[5],
-    ...shadows.lg,
+    borderRadius: radius["2xl"],
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: colors.border,
-    ...(Platform.OS === "web" ? ({ boxShadow: "0 8px 32px rgba(0,0,0,0.08)" } as object) : {}),
+    ...shadows.lg,
+    ...(Platform.OS === "web"
+      ? ({ boxShadow: "0 12px 40px rgba(30, 58, 138, 0.1)" } as object)
+      : {}),
   },
-  photoWrap: { alignSelf: "center", marginBottom: spacing[5] },
-  photoImage: { width: 120, height: 120, borderRadius: 60, backgroundColor: colors.gray200 },
+  heroBand: {
+    height: 112,
+    width: "100%",
+    backgroundColor: colors.primaryDark,
+    borderBottomLeftRadius: radius["2xl"],
+    borderBottomRightRadius: radius["2xl"],
+  },
+  heroContent: {
+    alignItems: "center",
+    marginTop: -56,
+    paddingHorizontal: spacing[5],
+    paddingBottom: spacing[2],
+  },
+  heroSubtitle: {
+    ...typography.sm,
+    color: colors.gray600,
+    textAlign: "center",
+    marginTop: spacing[3],
+    maxWidth: 280,
+    lineHeight: 20,
+  },
+  formBlock: {
+    paddingHorizontal: spacing[5],
+    paddingBottom: spacing[5],
+    paddingTop: spacing[2],
+  },
+  photoWrap: {
+    alignSelf: "center",
+  },
+  photoImage: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: colors.gray200,
+    borderWidth: 4,
+    borderColor: colors.white,
+    ...shadows.lg,
+  },
   photoPlaceholder: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: colors.primaryLight + "33",
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: colors.primaryLight + "40",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 3,
+    borderWidth: 4,
     borderColor: colors.white,
-    ...shadows.md,
+    ...shadows.lg,
   },
-  photoInitials: { fontSize: 40, fontWeight: "800", color: colors.primary },
+  photoInitials: { fontSize: 36, fontWeight: "800", color: colors.primaryDark },
   cameraBadge: {
     position: "absolute",
-    right: 4,
-    bottom: 4,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    right: 2,
+    bottom: 2,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 3,
     borderColor: colors.white,
+    ...shadows.sm,
   },
   label: { fontSize: 14, fontWeight: "600", color: colors.gray700, marginBottom: 8 },
   dobRow: {
@@ -466,34 +543,82 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: spacing[4],
-    paddingTop: 12,
+    paddingTop: spacing[3],
     backgroundColor: colors.white,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    ...(Platform.OS === "web"
+      ? ({ boxShadow: "0 -4px 24px rgba(0,0,0,0.06)" } as object)
+      : {}),
     ...shadows.sm,
   },
-  saveWrap: { width: "100%" },
-  saveBtn: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: "center",
-    minHeight: 48,
-    ...shadows.sm,
+  actionsInner: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    gap: 12,
   },
-  saveBtnDisabled: { opacity: 0.7 },
-  saveText: { ...typography.base, fontWeight: "800", color: colors.white, fontSize: 16 },
-  cancelBtn: {
-    marginTop: 10,
-    alignItems: "center",
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    borderRadius: 12,
-    minHeight: 48,
+  actionsInnerRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
     justifyContent: "center",
   },
-  cancelText: { color: colors.primary, fontWeight: "700", fontSize: 16 },
+  actionsInnerCol: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
+  actionsRowRtl: {
+    flexDirection: "row-reverse",
+  },
+  btnFull: {
+    width: "100%",
+    minHeight: 52,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: radius.lg,
+  },
+  btnHalf: {
+    flex: 1,
+    minWidth: 120,
+    minHeight: 52,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: radius.lg,
+  },
+  btnPrimary: {
+    backgroundColor: colors.primary,
+    ...shadows.sm,
+  },
+  btnPrimaryPressed: { opacity: 0.92 },
+  btnPrimaryDisabled: { opacity: 0.75 },
+  btnPrimaryLabel: {
+    ...typography.base,
+    fontWeight: "800",
+    color: colors.white,
+    fontSize: 16,
+  },
+  btnSecondary: {
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.primary,
+  },
+  btnSecondaryPressed: { backgroundColor: colors.gray50 },
+  btnSecondaryLabel: {
+    ...typography.base,
+    fontWeight: "700",
+    color: colors.primary,
+    fontSize: 16,
+  },
+  cursorPointer: Platform.OS === "web" ? ({ cursor: "pointer" } as object) : {},
+  homeLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: spacing[3],
+    marginTop: 2,
+  },
+  homeLinkText: { fontSize: 14, fontWeight: "700", color: colors.primary },
   rtl: { writingDirection: "rtl", textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
 });

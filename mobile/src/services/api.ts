@@ -200,7 +200,11 @@ function getWebCsrfToken(): string | null {
 api.interceptors.request.use(
   async (config: StaylineAxiosRequestConfig) => {
     const path = String(config.url ?? "");
-    if (path.includes("/admin/")) {
+    const method = String(config.method ?? "get").toLowerCase();
+    // Refresh can wait on DB/Redis in dev; default 20s was aborting sessions while the server still worked.
+    if (method === "post" && path.includes("token/refresh")) {
+      config.timeout = OAUTH_API_TIMEOUT_MS;
+    } else if (path.includes("/admin/")) {
       config.timeout = ADMIN_API_TIMEOUT_MS;
     } else if (path.includes("/auth/google/") || path.includes("/auth/facebook/")) {
       config.timeout = OAUTH_API_TIMEOUT_MS;
@@ -310,7 +314,7 @@ async function refreshAccessTokenOnce(): Promise<string | null> {
       const response = await api.post<{ access?: string; refresh?: string }>(
         "/auth/token/refresh/",
         { refresh: refreshToken },
-        { skipAuth: true }
+        { skipAuth: true } as StaylineAxiosRequestConfig
       );
       const data = response.data as { access?: string; refresh?: string };
       const newAccessToken = data.access;

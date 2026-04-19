@@ -379,21 +379,28 @@ export async function scheduleRoomMaintenance(
   await api.post(`${ADMIN}/rooms/${roomId}/maintenance/`, payload);
 }
 
+/** Mirrors `RoomCreateUpdateSerializer` + write-only `status` / `images` (see backend). */
 export interface CreateRoomPayload {
   room_number: string;
+  /** Staff listing title / short copy (maps to `rooms.room_name`). */
+  room_name?: string;
   room_type_id?: number;
-  floor_number?: number;
+  building?: number | null;
+  floor_number: number;
+  capacity: number;
+  max_beds?: number;
+  bathrooms?: number;
+  /** Square meters (DB column `area_m2`). */
+  area_m2: string | number;
   price_per_night: string | number;
-  description?: string;
+  is_available?: boolean;
+  room_status_id?: number;
+  /** Write-only: slug e.g. available | booked | maintenance */
   status?: string;
-  bed_type?: string;
-  room_size_sqft?: number | null;
-  bed_size?: string;
-  max_occupancy?: number;
-  number_of_beds?: number;
-  number_of_washrooms?: number;
+  /** Write-only: absolute image URLs; replaces gallery when sent on update. */
   images?: string[];
-  amenities?: number[];
+  /** Write-only: amenity primary keys; replaces `room_amenity` rows when sent on update. */
+  amenity_ids?: number[];
 }
 
 export async function getRoomTypes(): Promise<{ id: number; code: string; name: string }[]> {
@@ -403,7 +410,7 @@ export async function getRoomTypes(): Promise<{ id: number; code: string; name: 
 }
 
 /** Room types via admin API (uses same auth as other admin calls). Prefer this in admin panel. */
-export async function getAdminRoomTypes(): Promise<{ id: number; code: string; name: string }[]> {
+export async function getAdminRoomTypes(): Promise<{ id: number; code: string; name?: string; type?: string }[]> {
   const res = await api.get(`${ADMIN}/rooms/room-types/`);
   const data = (res.data as any)?.data ?? (res.data as any)?.results ?? res.data;
   return Array.isArray(data) ? data : [];
@@ -417,9 +424,13 @@ export async function getAmenities(): Promise<{ id: number; code: string; name: 
 
 /** Map frontend room_type_id to API field room_type for Django REST. Omit room_type when undefined so backend can accept null. */
 function toApiRoomPayload(payload: CreateRoomPayload | Partial<CreateRoomPayload>): Record<string, unknown> {
-  const { room_type_id, ...rest } = payload as CreateRoomPayload & { room_type_id?: number };
+  const { room_type_id, room_status_id, ...rest } = payload as CreateRoomPayload & {
+    room_type_id?: number;
+    room_status_id?: number;
+  };
   const out: Record<string, unknown> = { ...rest };
   if (room_type_id !== undefined && room_type_id !== null) out.room_type = room_type_id;
+  if (room_status_id !== undefined && room_status_id !== null) out.room_status = room_status_id;
   return out;
 }
 
@@ -461,6 +472,9 @@ export interface AdminCustomersParams {
   is_verified?: boolean;
   search?: string;
   ordering?: string;
+  /** ISO date YYYY-MM-DD — filter by account created (join) date */
+  joined_from?: string;
+  joined_to?: string;
 }
 
 export async function getAdminCustomers(params: AdminCustomersParams = {}): Promise<PaginatedData<any>> {
@@ -533,23 +547,37 @@ export interface AdminEmployeesParams {
   search?: string;
   role?: string;
   user_type_id?: number;
+  ordering?: string;
+  joined_from?: string;
+  joined_to?: string;
 }
 
 export async function getAdminEmployees(params: AdminEmployeesParams = {}): Promise<PaginatedData<any>> {
-  try {
-    const res = await api.get(`${ADMIN}/employees/`, { params: params as Record<string, string | number | undefined> });
-    const data = unwrap<PaginatedData<any>>(res);
-    if (data?.results) return data;
-    const raw = (res.data as any)?.data ?? res.data;
-    return {
-      results: raw?.results ?? [],
-      count: raw?.count ?? 0,
-      next: raw?.next ?? null,
-      previous: raw?.previous ?? null,
-    };
-  } catch {
-    return { results: [], count: 0, next: null, previous: null };
-  }
+  const res = await api.get(`${ADMIN}/employees/`, { params: params as Record<string, string | number | undefined> });
+  const data = unwrap<PaginatedData<any>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function getAdminEmployeeById(id: string): Promise<any> {
+  const res = await api.get(`${ADMIN}/employees/${id}/`);
+  return unwrap<any>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function blockEmployee(id: string): Promise<any> {
+  const res = await api.post(`${ADMIN}/employees/${id}/block/`);
+  return unwrap<any>(res) ?? res.data;
+}
+
+export async function unblockEmployee(id: string): Promise<any> {
+  const res = await api.delete(`${ADMIN}/employees/${id}/block/`);
+  return unwrap<any>(res) ?? res.data;
 }
 
 export interface CreateEmployeePayload {
@@ -557,7 +585,8 @@ export interface CreateEmployeePayload {
   first_name?: string;
   last_name?: string;
   phone?: string;
-  password: string;
+  /** Omit or leave blank to let the server generate a temporary password. */
+  password?: string;
   role: string;
 }
 

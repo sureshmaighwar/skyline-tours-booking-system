@@ -53,11 +53,48 @@ function formatStayDate(iso: string, locale: string): string {
   }
 }
 
+/** Compact date for hero subtitle (e.g. Jun 1, 2026). */
+function formatStayDateShort(iso: string, locale: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return iso;
+  }
+}
+
 function nightCount(checkIn: string, checkOut: string): number {
   const a = new Date(`${checkIn}T12:00:00`).getTime();
   const b = new Date(`${checkOut}T12:00:00`).getTime();
   if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return 0;
   return Math.round((b - a) / (86400 * 1000));
+}
+
+function formatIsoDateTimeDisplay(iso: string, locale: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(locale, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+/** Avoid float noise like 0.3500000000000003 in OTA charge lines. */
+function formatOtaChargeAmount(amount: unknown): string {
+  if (amount == null || amount === "") return "";
+  const n = typeof amount === "number" ? amount : parseFloat(String(amount));
+  if (!Number.isFinite(n)) return String(amount);
+  const r = Math.round(n * 100) / 100;
+  if (Number.isInteger(r)) return String(r);
+  return r.toFixed(2);
 }
 
 function SectionCard({
@@ -103,6 +140,31 @@ function InfoRow({
   );
 }
 
+/** Dense label-above-value cell for summary grids. */
+function InfoCell({
+  label,
+  value,
+  multiline,
+  wide,
+  compact,
+}: {
+  label: string;
+  value: string;
+  multiline?: boolean;
+  /** Half-width when placed in a two-column row. */
+  wide?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <View style={[styles.infoCell, wide && styles.infoCellHalf, compact && styles.infoCellCompact]}>
+      <Text style={styles.infoCellLabel}>{label}</Text>
+      <Text style={styles.infoCellValue} numberOfLines={multiline ? undefined : 4} selectable={multiline}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 export default function AdminReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -111,6 +173,7 @@ export default function AdminReservationDetailScreen() {
   const locale = useLocale();
   const { width } = useWindowDimensions();
   const isWide = width >= 720;
+  const isXlWide = width >= 920;
   const isRTL = I18nManager.isRTL;
   const rowDir = isRTL ? ("row-reverse" as const) : ("row" as const);
   const [technicalOpen, setTechnicalOpen] = useState(false);
@@ -220,11 +283,172 @@ export default function AdminReservationDetailScreen() {
 
   const isBooking = r.ota_source === "booking.com";
 
+  const roomNoDisplay = r.room?.room_number ?? String(r.room_id);
+  const roomNameDisplay = r.room?.room_name ?? "—";
+  const innerTwoCol = width >= 560;
+  const payStatusLabel = t(`payment.status_${payRaw}`, { defaultValue: payRaw });
+
+  const bookingDetailsSection = (
+    <SectionCard icon="clipboard-text-outline" title={t("admin.reservation_detail.section_booking")}>
+      {innerTwoCol ? (
+        <View style={[styles.infoGridRow, { flexDirection: rowDir }]}>
+          <InfoCell
+            wide
+            label={t("reservations.field_check_in")}
+            value={formatStayDate(String(checkIn), locale)}
+          />
+          <InfoCell
+            wide
+            label={t("reservations.field_check_out")}
+            value={formatStayDate(String(checkOut), locale)}
+          />
+        </View>
+      ) : (
+        <>
+          <InfoCell label={t("reservations.field_check_in")} value={formatStayDate(String(checkIn), locale)} />
+          <InfoCell label={t("reservations.field_check_out")} value={formatStayDate(String(checkOut), locale)} />
+        </>
+      )}
+      <InfoCell
+        label={t("admin.reservation_detail.length_of_stay")}
+        value={t("admin.reservation_detail.nights_count", { count: nights })}
+      />
+      {innerTwoCol ? (
+        <View style={[styles.infoGridRow, { flexDirection: rowDir }]}>
+          <InfoCell wide label={t("reservations.field_room_number")} value={String(roomNoDisplay)} />
+          <InfoCell wide label={t("reservations.field_room_name")} value={roomNameDisplay} />
+        </View>
+      ) : (
+        <>
+          <InfoCell label={t("reservations.field_room_number")} value={String(roomNoDisplay)} />
+          <InfoCell label={t("reservations.field_room_name")} value={roomNameDisplay} />
+        </>
+      )}
+      <View style={styles.inCardDivider} />
+      <Text style={styles.inCardSectionTitle}>{t("reservations.section_guest")}</Text>
+      <InfoCell label={t("reservations.guest_full_name")} value={guestName} />
+      {innerTwoCol ? (
+        <View style={[styles.infoGridRow, { flexDirection: rowDir }]}>
+          <InfoCell wide label={t("auth.email")} value={guestEmail} multiline />
+          <InfoCell wide label={t("auth.phone")} value={guestPhone} />
+        </View>
+      ) : (
+        <>
+          <InfoCell label={t("auth.email")} value={guestEmail} multiline />
+          <InfoCell label={t("auth.phone")} value={guestPhone} />
+        </>
+      )}
+      {r.guest_id_number ? (
+        <InfoCell label={t("admin.reservation_detail.guest_id_doc")} value={r.guest_id_number} />
+      ) : null}
+
+      <View style={styles.inCardDivider} />
+      <Text style={styles.inCardSectionTitle}>{t("admin.reservation_detail.financial")}</Text>
+      {innerTwoCol ? (
+        <View style={[styles.infoGridRow, { flexDirection: rowDir }]}>
+          <InfoCell wide label={t("reservations.field_total_payment")} value={formatCurrency(r.total_payment)} />
+          <InfoCell wide label={t("reservations.field_actually_paid")} value={formatCurrency(r.actually_paid)} />
+        </View>
+      ) : (
+        <>
+          <InfoCell label={t("reservations.field_total_payment")} value={formatCurrency(r.total_payment)} />
+          <InfoCell label={t("reservations.field_actually_paid")} value={formatCurrency(r.actually_paid)} />
+        </>
+      )}
+    </SectionCard>
+  );
+
+  const otaSection =
+    otaDisplay ? (
+      <SectionCard icon="web" title={t("ota.section_title")}>
+        <InfoRow label={t("ota.source")} value={otaDisplay} />
+        <InfoRow label={t("ota.external_id")} value={r.ota_reservation_id ?? "—"} />
+        {r.ota_booking_number_meta && r.ota_booking_number_meta !== (r.ota_reservation_id ?? "") ? (
+          <InfoRow label={t("ota.booking_number")} value={r.ota_booking_number_meta} />
+        ) : null}
+        <InfoRow label={t("ota.property_name")} value={r.ota_property_name ?? "—"} multiline />
+        <InfoRow label={t("ota.room_on_platform")} value={r.ota_room_label ?? "—"} multiline />
+        {r.ota_meal_plan ? <InfoRow label={t("ota.meal_plan")} value={r.ota_meal_plan} multiline /> : null}
+        {r.ota_total_price_formatted ? (
+          <InfoRow label={t("ota.total_on_platform")} value={r.ota_total_price_formatted} />
+        ) : null}
+        {r.ota_price_currency ? <InfoRow label={t("ota.currency_code")} value={r.ota_price_currency} /> : null}
+        {r.ota_commission_formatted ? (
+          <InfoRow label={t("ota.commission")} value={r.ota_commission_formatted} />
+        ) : null}
+        {r.ota_book_date ? <InfoRow label={t("ota.book_date")} value={r.ota_book_date} /> : null}
+        {r.ota_length_of_stay ? (
+          <InfoRow label={t("ota.stay_length_platform")} value={r.ota_length_of_stay} />
+        ) : null}
+        {r.ota_guest_country ? <InfoRow label={t("ota.guest_country")} value={r.ota_guest_country} /> : null}
+        {r.ota_adults || r.ota_children ? (
+          <InfoRow
+            label={t("ota.occupancy")}
+            value={
+              [
+                r.ota_adults ? `${t("ota.adults")}: ${r.ota_adults}` : "",
+                r.ota_children ? `${t("ota.children")}: ${r.ota_children}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—"
+            }
+          />
+        ) : null}
+        {r.ota_synced_at ? <InfoRow label={t("ota.synced_at")} value={r.ota_synced_at} multiline /> : null}
+        {Array.isArray(r.ota_charges) && r.ota_charges.length > 0 ? (
+          <View style={{ marginTop: spacing[2] }}>
+            <Text style={styles.chargesTitle}>{t("ota.charges_title")}</Text>
+            {r.ota_charges.map((ch, idx) => (
+              <Text key={idx} style={styles.chargeLine} selectable>
+                {(ch.name || "—") +
+                  (ch.amount_flat != null
+                    ? ` · ${ch.amount_flat}${ch.currency ? ` ${ch.currency}` : ""}`
+                    : "") +
+                  (ch.excluded ? ` (${t("ota.charge_excluded")})` : "")}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        {r.ota_extranet_url ? (
+          <Button
+            title={t("ota.open_extranet")}
+            variant="outline"
+            onPress={openOtaExtranet}
+            style={{ marginTop: spacing[3] }}
+          />
+        ) : null}
+      </SectionCard>
+    ) : null;
+
+  const transactionsSection = (
+    <SectionCard icon="receipt" title={t("reservations.section_transactions")}>
+      {tx.length === 0 ? (
+        <View style={styles.txEmpty}>
+          <MaterialCommunityIcons name="file-document-outline" size={40} color={colors.gray300} />
+          <Text style={styles.txEmptyTitle}>{t("reservations.no_transactions")}</Text>
+          <Text style={styles.txEmptyHint}>{t("admin.reservation_detail.transactions_empty_hint")}</Text>
+        </View>
+      ) : (
+        tx.map((log) => (
+          <View key={log.id} style={styles.txCard}>
+            <Text style={styles.txPrimary}>
+              #{log.id} · {log.transaction_type_name}
+            </Text>
+            <Text style={adminStyles.statLabel}>
+              {formatCurrency(log.amount)} · {log.creation_date}
+            </Text>
+          </View>
+        ))
+      )}
+    </SectionCard>
+  );
+
   return (
     <ScrollView
       style={adminStyles.screen}
-      contentContainerStyle={[adminStyles.scrollContent, { paddingBottom: spacing[10] }]}
+      contentContainerStyle={[adminStyles.scrollContent, styles.scrollInnerMax, { paddingBottom: spacing[10] }]}
     >
+      <View style={styles.detailShell}>
       <View style={[styles.topRow, { flexDirection: rowDir }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button">
           <MaterialCommunityIcons name="arrow-left" size={24} color={colors.primary} />
@@ -245,7 +469,7 @@ export default function AdminReservationDetailScreen() {
       {/* Hero */}
       <View style={[styles.hero, isBooking && styles.heroBooking]}>
         <View style={[styles.heroTop, { flexDirection: rowDir }]}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             {otaDisplay ? (
               <View style={[styles.heroOtaRow, { flexDirection: rowDir }]}>
                 <MaterialCommunityIcons
@@ -263,17 +487,25 @@ export default function AdminReservationDetailScreen() {
                 {t("ota.external_id")}: {r.ota_reservation_id}
               </Text>
             ) : null}
+            {guestName !== "—" ? (
+              <Text style={[styles.heroGuestName, isBooking && styles.heroGuestNameOnDark]} numberOfLines={2}>
+                {guestName}
+              </Text>
+            ) : null}
+            <Text style={[styles.heroMetaLine, isBooking && styles.heroMetaLineOnDark]} numberOfLines={3}>
+              {formatStayDateShort(String(checkIn), locale)} → {formatStayDateShort(String(checkOut), locale)}
+              {" · "}
+              {t("admin.reservation_detail.nights_count", { count: nights })}
+              {" · "}
+              {t("admin.reservation_detail.hero_room_prefix")} {roomNoDisplay}
+            </Text>
           </View>
           <View style={styles.badgeCol}>
-            <Badge variant={statusVariant} size="sm">
-              <Text style={{ fontWeight: "700" }}>
-                {t(`reservations.status_${statusRaw}`, { defaultValue: statusRaw })}
-              </Text>
+            <Badge variant={statusVariant} size="md">
+              {t(`reservations.status_${statusRaw}`, { defaultValue: statusRaw })}
             </Badge>
-            <Badge variant={payVariant} size="sm">
-              <Text style={{ fontWeight: "700" }}>
-                {t(`payment.status_${payRaw}`, { defaultValue: payRaw })}
-              </Text>
+            <Badge variant={payVariant} size="md">
+              {payStatusLabel}
             </Badge>
           </View>
         </View>
@@ -291,10 +523,8 @@ export default function AdminReservationDetailScreen() {
           </View>
           <View style={styles.statBox}>
             <MaterialCommunityIcons name="credit-card-outline" size={20} color={isBooking ? "#bfdbfe" : colors.primary} />
-            <Text style={[styles.statLab, isBooking && styles.statLabOnDark]}>{t("reservations.field_payment_status")}</Text>
-            <Text style={[styles.statVal, styles.statValSm, isBooking && styles.statValOnDark]}>
-              {t(`payment.status_${payRaw}`, { defaultValue: payRaw })}
-            </Text>
+            <Text style={[styles.statLab, isBooking && styles.statLabOnDark]}>{t("admin.reservation_detail.stat_payment")}</Text>
+            <Text style={[styles.statVal, styles.statValSm, isBooking && styles.statValOnDark]}>{payStatusLabel}</Text>
           </View>
           {isBooking && (r.ota_adults || r.ota_children) ? (
             <View style={styles.statBox}>
@@ -310,126 +540,23 @@ export default function AdminReservationDetailScreen() {
         </View>
       </View>
 
-      {/* Stay */}
-      <SectionCard icon="calendar-range" title={t("admin.reservation_detail.stay_overview")}>
-        <InfoRow label={t("reservations.field_check_in")} value={formatStayDate(String(checkIn), locale)} />
-        <InfoRow label={t("reservations.field_check_out")} value={formatStayDate(String(checkOut), locale)} />
-        <InfoRow
-          label={t("admin.reservation_detail.length_of_stay")}
-          value={t("admin.reservation_detail.nights_count", { count: nights })}
-        />
-      </SectionCard>
-
-      {/* Room */}
-      {r.room ? (
-        <SectionCard icon="door" title={t("reservations.section_room")}>
-          <InfoRow label={t("reservations.field_room_number")} value={r.room.room_number ?? "—"} />
-          <InfoRow label={t("reservations.field_room_name")} value={r.room.room_name ?? "—"} />
-        </SectionCard>
+      {isXlWide ? (
+        <View style={[styles.detailColumns, { flexDirection: rowDir }]}>
+          <View style={styles.detailCol}>
+            {bookingDetailsSection}
+          </View>
+          <View style={styles.detailCol}>
+            {otaSection}
+            {transactionsSection}
+          </View>
+        </View>
       ) : (
-        <SectionCard icon="door" title={t("reservations.section_room")}>
-          <InfoRow label={t("reservations.field_room_id")} value={String(r.room_id)} />
-        </SectionCard>
+        <>
+          {bookingDetailsSection}
+          {otaSection}
+          {transactionsSection}
+        </>
       )}
-
-      {/* OTA */}
-      {otaDisplay ? (
-        <SectionCard icon="web" title={t("ota.section_title")}>
-          <InfoRow label={t("ota.source")} value={otaDisplay} />
-          <InfoRow label={t("ota.external_id")} value={r.ota_reservation_id ?? "—"} />
-          {r.ota_booking_number_meta &&
-          r.ota_booking_number_meta !== (r.ota_reservation_id ?? "") ? (
-            <InfoRow label={t("ota.booking_number")} value={r.ota_booking_number_meta} />
-          ) : null}
-          <InfoRow label={t("ota.property_name")} value={r.ota_property_name ?? "—"} multiline />
-          <InfoRow label={t("ota.room_on_platform")} value={r.ota_room_label ?? "—"} multiline />
-          {r.ota_meal_plan ? <InfoRow label={t("ota.meal_plan")} value={r.ota_meal_plan} multiline /> : null}
-          {r.ota_total_price_formatted ? (
-            <InfoRow label={t("ota.total_on_platform")} value={r.ota_total_price_formatted} />
-          ) : null}
-          {r.ota_price_currency ? <InfoRow label={t("ota.currency_code")} value={r.ota_price_currency} /> : null}
-          {r.ota_commission_formatted ? (
-            <InfoRow label={t("ota.commission")} value={r.ota_commission_formatted} />
-          ) : null}
-          {r.ota_book_date ? <InfoRow label={t("ota.book_date")} value={r.ota_book_date} /> : null}
-          {r.ota_length_of_stay ? (
-            <InfoRow label={t("ota.stay_length_platform")} value={r.ota_length_of_stay} />
-          ) : null}
-          {r.ota_guest_country ? <InfoRow label={t("ota.guest_country")} value={r.ota_guest_country} /> : null}
-          {r.ota_adults || r.ota_children ? (
-            <InfoRow
-              label={t("ota.occupancy")}
-              value={
-                [
-                  r.ota_adults ? `${t("ota.adults")}: ${r.ota_adults}` : "",
-                  r.ota_children ? `${t("ota.children")}: ${r.ota_children}` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "—"
-              }
-            />
-          ) : null}
-          {r.ota_synced_at ? (
-            <InfoRow label={t("ota.synced_at")} value={r.ota_synced_at} multiline />
-          ) : null}
-          {Array.isArray(r.ota_charges) && r.ota_charges.length > 0 ? (
-            <View style={{ marginTop: spacing[2] }}>
-              <Text style={styles.chargesTitle}>{t("ota.charges_title")}</Text>
-              {r.ota_charges.map((ch, idx) => (
-                <Text key={idx} style={styles.chargeLine} selectable>
-                  {(ch.name || "—") +
-                    (ch.amount_flat != null
-                      ? ` · ${ch.amount_flat}${ch.currency ? ` ${ch.currency}` : ""}`
-                      : "") +
-                    (ch.excluded ? ` (${t("ota.charge_excluded")})` : "")}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          {r.ota_extranet_url ? (
-            <Button
-              title={t("ota.open_extranet")}
-              variant="outline"
-              onPress={openOtaExtranet}
-              style={{ marginTop: spacing[3] }}
-            />
-          ) : null}
-        </SectionCard>
-      ) : null}
-
-      {/* Guest */}
-      <SectionCard icon="account-heart-outline" title={t("reservations.section_guest")}>
-        <InfoRow label={t("reservations.guest_full_name")} value={guestName} />
-        <InfoRow label={t("auth.email")} value={guestEmail} multiline />
-        <InfoRow label={t("auth.phone")} value={guestPhone} />
-        {r.guest_id_number ? (
-          <InfoRow label={t("admin.reservation_detail.guest_id_doc")} value={r.guest_id_number} />
-        ) : null}
-      </SectionCard>
-
-      {/* Financial */}
-      <SectionCard icon="bank-outline" title={t("admin.reservation_detail.financial")}>
-        <InfoRow label={t("reservations.field_total_payment")} value={String(r.total_payment)} />
-        <InfoRow label={t("reservations.field_actually_paid")} value={String(r.actually_paid)} />
-      </SectionCard>
-
-      {/* Transactions */}
-      <SectionCard icon="receipt-text-outline" title={t("reservations.section_transactions")}>
-        {tx.length === 0 ? (
-          <Text style={adminStyles.statLabel}>{t("reservations.no_transactions")}</Text>
-        ) : (
-          tx.map((log) => (
-            <View key={log.id} style={styles.txCard}>
-              <Text style={styles.txPrimary}>
-                #{log.id} · {log.transaction_type_name}
-              </Text>
-              <Text style={adminStyles.statLabel}>
-                {formatCurrency(log.amount)} · {log.creation_date}
-              </Text>
-            </View>
-          ))
-        )}
-      </SectionCard>
 
       {/* Technical (collapsed) */}
       <Pressable
@@ -443,17 +570,23 @@ export default function AdminReservationDetailScreen() {
         </Text>
       </Pressable>
       {technicalOpen ? (
-        <View style={styles.sectionCard}>
-          <InfoRow label={t("reservations.field_id")} value={String(r.id)} />
-          <InfoRow label={t("reservations.field_user_id")} value={r.user_id != null ? String(r.user_id) : "—"} />
-          <InfoRow label={t("reservations.field_room_id")} value={String(r.room_id)} />
-          <InfoRow label={t("reservations.field_platform_id")} value={r.platform_id != null ? String(r.platform_id) : "—"} />
-          <InfoRow label={t("reservations.field_confirmed_by")} value={r.confirmed_by ?? "—"} />
-          <InfoRow label={t("reservations.field_canceled_by")} value={r.canceled_by ?? "—"} />
-          <InfoRow label={t("reservations.field_cancelation_reason")} value={r.cancelation_reason ?? "—"} multiline />
-          <InfoRow label={t("reservations.field_hold")} value={String(r.hold)} />
-          <InfoRow label={t("reservations.field_holding_date")} value={r.holding_date ?? "—"} />
-          <InfoRow label={t("reservations.field_held_by")} value={r.held_by ?? "—"} />
+        <View style={[styles.sectionCard, styles.technicalCard]}>
+          <View
+            style={[styles.technicalGrid, isWide && styles.technicalGridWide, { flexDirection: isWide ? rowDir : "column" }]}
+          >
+            <InfoCell compact wide={isWide} label={t("reservations.field_id")} value={String(r.id)} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_user_id")} value={r.user_id != null ? String(r.user_id) : "—"} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_room_id")} value={String(r.room_id)} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_platform_id")} value={r.platform_id != null ? String(r.platform_id) : "—"} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_confirmed_by")} value={r.confirmed_by ?? "—"} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_canceled_by")} value={r.canceled_by ?? "—"} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_hold")} value={String(r.hold)} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_holding_date")} value={r.holding_date ?? "—"} />
+            <InfoCell compact wide={isWide} label={t("reservations.field_held_by")} value={r.held_by ?? "—"} />
+            <View style={styles.technicalFull}>
+              <InfoCell compact label={t("reservations.field_cancelation_reason")} value={r.cancelation_reason ?? "—"} multiline />
+            </View>
+          </View>
         </View>
       ) : null}
 
@@ -492,11 +625,30 @@ export default function AdminReservationDetailScreen() {
         )}
         <Button title={t("admin.reservation_detail.refresh_data")} variant="outline" onPress={() => refetch()} />
       </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  scrollInnerMax: {
+    maxWidth: 1180,
+    width: "100%",
+    alignSelf: "center",
+  },
+  detailShell: {
+    width: "100%",
+  },
+  detailColumns: {
+    gap: spacing[4],
+    alignItems: "flex-start",
+    width: "100%",
+  },
+  detailCol: {
+    flex: 1,
+    minWidth: 0,
+    width: "100%",
+  },
   centered: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing[6] },
   errorTitle: { ...typography.base, marginTop: spacing[3], color: colors.gray700, textAlign: "center" },
   topRow: { alignItems: "center", marginBottom: spacing[4], gap: spacing[2] },
@@ -522,18 +674,33 @@ const styles = StyleSheet.create({
     backgroundColor: "#003580",
     borderColor: "#00224d",
   },
-  heroTop: { alignItems: "flex-start", gap: spacing[3], marginBottom: spacing[4] },
+  heroTop: { alignItems: "flex-start", gap: spacing[3], marginBottom: spacing[3] },
   heroOtaRow: { alignItems: "center", gap: spacing[2] },
   heroOtaTitle: { ...typography.xl, fontWeight: "800", color: colors.gray900 },
   heroOtaTitleOnDark: { color: "#fff" },
   heroOtaSub: { ...typography.sm, color: colors.gray600, marginTop: spacing[1] },
   heroOtaSubOnDark: { color: "#cbd5e1" },
   heroDirect: { ...typography.lg, fontWeight: "700", color: colors.gray800 },
+  heroGuestName: {
+    ...typography.xl,
+    fontWeight: "800",
+    color: colors.gray900,
+    marginTop: spacing[2],
+    letterSpacing: -0.3,
+  },
+  heroGuestNameOnDark: { color: "#fff" },
+  heroMetaLine: {
+    ...typography.sm,
+    color: colors.gray600,
+    marginTop: spacing[1],
+    lineHeight: 20,
+  },
+  heroMetaLineOnDark: { color: "#cbd5e1" },
   badgeCol: { gap: spacing[2], alignItems: "flex-end" },
   heroStats: { flexDirection: "row", flexWrap: "wrap", gap: spacing[3], justifyContent: "space-between" },
   heroStatsWide: { justifyContent: "flex-start", gap: spacing[6] },
   statBox: { minWidth: 96, gap: 4 },
-  statLab: { ...typography.xs, fontWeight: "600", color: colors.gray600, textTransform: "uppercase" },
+  statLab: { ...typography.xs, fontWeight: "600", color: colors.gray600 },
   statLabOnDark: { color: "#93c5fd" },
   statVal: { ...typography.lg, fontWeight: "800", color: colors.primary },
   statValSm: { ...typography.base },
@@ -548,6 +715,65 @@ const styles = StyleSheet.create({
   },
   sectionHead: { alignItems: "center", gap: spacing[2], marginBottom: spacing[3], paddingBottom: spacing[2], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   sectionTitle: { ...typography.lg, fontWeight: "700", color: colors.gray900, flex: 1 },
+  infoGridRow: {
+    gap: spacing[3],
+    alignItems: "flex-start",
+    width: "100%",
+    marginBottom: spacing[1],
+  },
+  infoCell: {
+    marginBottom: spacing[3],
+    width: "100%",
+  },
+  infoCellHalf: {
+    flex: 1,
+    minWidth: 0,
+    marginBottom: spacing[3],
+  },
+  infoCellCompact: {
+    marginBottom: spacing[2],
+  },
+  technicalCard: {
+    paddingVertical: spacing[3],
+  },
+  technicalGrid: {
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    gap: spacing[1],
+    width: "100%",
+  },
+  technicalGridWide: {
+    gap: spacing[2],
+  },
+  technicalFull: {
+    width: "100%",
+    flexBasis: "100%",
+  },
+  infoCellLabel: {
+    ...typography.xs,
+    fontWeight: "600",
+    color: colors.gray500,
+    marginBottom: 4,
+    letterSpacing: 0.2,
+  },
+  infoCellValue: {
+    ...typography.base,
+    fontWeight: "600",
+    color: colors.gray900,
+  },
+  inCardDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginVertical: spacing[3],
+  },
+  inCardSectionTitle: {
+    ...typography.xs,
+    fontWeight: "700",
+    color: colors.gray500,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginBottom: spacing[2],
+  },
   infoRow: {
     marginBottom: spacing[3],
     flexWrap: "wrap",
@@ -565,6 +791,14 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   txPrimary: { ...typography.sm, fontWeight: "700", color: colors.gray900 },
+  txEmpty: {
+    alignItems: "center",
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[2],
+    gap: spacing[1],
+  },
+  txEmptyTitle: { ...typography.sm, fontWeight: "600", color: colors.gray600, textAlign: "center" },
+  txEmptyHint: { ...typography.xs, color: colors.gray500, textAlign: "center", lineHeight: 18, maxWidth: 280 },
   techToggle: {
     alignItems: "center",
     gap: spacing[2],

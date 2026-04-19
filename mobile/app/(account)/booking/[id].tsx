@@ -24,6 +24,7 @@ import {
   getReservationInvoice,
   reservationsService,
 } from "@/services/reservations.service";
+import type { ReservationWithRoom, Room } from "@/lib/types";
 import {
   reservationLifecycleStatus,
   reservationPaymentUiStatus,
@@ -84,7 +85,7 @@ export default function BookingDetailScreen() {
     }
   };
 
-  const { data: reservation, isLoading, error } = useQuery({
+  const { data: reservation, isLoading, error } = useQuery<ReservationWithRoom>({
     queryKey: ["reservation", id],
     queryFn: () => reservationsService.getById(id!),
     enabled: !!id,
@@ -150,10 +151,11 @@ export default function BookingDetailScreen() {
   const checkOut = reservation.check_out
     ? format(new Date(reservation.check_out), "MMM d, yyyy")
     : "—";
+  const roomRef = reservation.room;
   const roomDisplay =
-    typeof reservation.room === "object" && reservation.room?.room_number
-      ? `${t("ui.room")} ${reservation.room.room_number}`
-      : `${t("ui.room")} #${reservation.room_id}`;
+    typeof roomRef === "object" && roomRef !== null && "room_number" in roomRef
+      ? `${t("ui.room")} ${(roomRef as Room).room_number}`
+      : `${t("ui.room")} #${typeof roomRef === "number" ? roomRef : reservation.room_number}`;
   const refLabel = reservationReferenceFromId(reservation.id);
   const lifecycle = reservationLifecycleStatus(reservation);
   const payUi = reservationPaymentUiStatus(reservation);

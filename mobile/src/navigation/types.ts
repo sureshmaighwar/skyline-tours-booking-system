@@ -3,6 +3,7 @@
  */
 export type RootStackParamList = {
   "(tabs)": undefined;
+  dashboard: undefined;
   "(auth)": undefined;
   "(auth)/login": undefined;
   "(auth)/register": undefined;

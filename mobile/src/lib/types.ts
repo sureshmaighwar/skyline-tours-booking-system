@@ -136,8 +136,8 @@ export interface Reservation {
   platform_id?: number | null;
 }
 
-/** List endpoint adds nested `room`. */
-export type ReservationWithRoom = Reservation & { room?: Room };
+/** List endpoint may return `room` as id or nested `Room` object. */
+export type ReservationWithRoom = Omit<Reservation, "room"> & { room: number | Room };
 
 /** Full transaction log row from `TransactionLogSerializer`. */
 export interface TransactionLog {

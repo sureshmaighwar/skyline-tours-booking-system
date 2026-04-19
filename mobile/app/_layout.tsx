@@ -130,17 +130,72 @@ function AppWithProviders() {
   const user = useAuthStore((s: AuthState) => s.user);
   const { i18n } = useTranslation();
 
-  const [tajawalLoaded] = useTajawalFonts({
-    Tajawal_400Regular,
-    Tajawal_500Medium,
-    Tajawal_700Bold,
-  });
-  const [notoLoaded] = useNotoFonts({
-    NotoNastaliqUrdu_400Regular,
-    NotoNastaliqUrdu_500Medium,
-    NotoNastaliqUrdu_700Bold,
-  });
-  const fontsLoaded = tajawalLoaded && notoLoaded;
+  const localeKey = (() => {
+    const code = i18n.language?.split("-")[0] || "en";
+    return (code === "ar" || code === "ur" ? code : "en") as LocaleFontKey;
+  })();
+
+  /**
+   * Native: preload Tajawal + Noto so in-app language switches work.
+   * Web: do not use useFonts for these — the hook does not reload when the font map changes, and
+   * loading every Google font on English hits the network many times (often causing OTS / decode
+   * errors if a request returns HTML or is blocked). RTL fonts on web are loaded imperatively below.
+   */
+  const [tajawalLoaded] = useTajawalFonts(
+    Platform.OS === "web"
+      ? {}
+      : {
+          Tajawal_400Regular,
+          Tajawal_500Medium,
+          Tajawal_700Bold,
+        },
+  );
+  const [notoLoaded] = useNotoFonts(
+    Platform.OS === "web"
+      ? {}
+      : {
+          NotoNastaliqUrdu_400Regular,
+          NotoNastaliqUrdu_500Medium,
+          NotoNastaliqUrdu_700Bold,
+        },
+  );
+
+  const [webScriptFontsReady, setWebScriptFontsReady] = useState(
+    Platform.OS !== "web" || localeKey === "en",
+  );
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (localeKey === "en") {
+      setWebScriptFontsReady(true);
+      return;
+    }
+    let cancelled = false;
+    setWebScriptFontsReady(false);
+    const p =
+      localeKey === "ar"
+        ? Font.loadAsync({
+            Tajawal_400Regular,
+            Tajawal_500Medium,
+            Tajawal_700Bold,
+          })
+        : Font.loadAsync({
+            NotoNastaliqUrdu_400Regular,
+            NotoNastaliqUrdu_500Medium,
+            NotoNastaliqUrdu_700Bold,
+          });
+    void p
+      .catch(() => {
+        /* blocked / bad response — still show UI with fallback stack */
+      })
+      .finally(() => {
+        if (!cancelled) setWebScriptFontsReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [localeKey]);
+
+  const fontsLoaded = Platform.OS === "web" ? webScriptFontsReady : tajawalLoaded && notoLoaded;
 
   /**
    * Web: load Material Community Icons once before any <MaterialCommunityIcons /> mounts.
@@ -175,17 +230,13 @@ function AppWithProviders() {
     return () => clearTimeout(id);
   }, []);
 
-  const locale = (() => {
-    const code = i18n.language?.split("-")[0] || "en";
-    return (code === "ar" || code === "ur" ? code : "en") as LocaleFontKey;
-  })();
   const theme = useMemo(() => {
-    const fam = FONT_FAMILIES[locale];
+    const fam = FONT_FAMILIES[localeKey];
     /** RN Paper MD3 typescale on web hardcodes Roboto → broken /Roboto-Regular.ttf fetch; remap whole scale. */
     const webStack =
       'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
     if (Platform.OS === "web") {
-      const webFamily = locale === "en" ? webStack : `${fam.regular}, ${webStack}`;
+      const webFamily = localeKey === "en" ? webStack : `${fam.regular}, ${webStack}`;
       return {
         ...baseTheme,
         fonts: configureFonts({
@@ -203,7 +254,7 @@ function AppWithProviders() {
         bold: { fontFamily: fam.bold },
       },
     };
-  }, [locale]);
+  }, [localeKey]);
 
   const appReady =
     Platform.OS === "web"
@@ -324,7 +375,7 @@ function AppWithProviders() {
     );
   }
 
-  const layoutRTL = isRTL(locale);
+  const layoutRTL = isRTL(localeKey);
   const writingDirection: "rtl" | "ltr" = layoutRTL ? "rtl" : "ltr";
   const rootViewStyle: ViewStyle | ViewStyle[] =
     Platform.OS === "web"
@@ -334,7 +385,7 @@ function AppWithProviders() {
   return (
     <GoogleAuthBridge>
       <SafeAreaProvider onLayout={onLayoutRootView}>
-        <PaperProvider theme={theme}>
+        <PaperProvider theme={theme as React.ComponentProps<typeof PaperProvider>["theme"]}>
           <View style={rootViewStyle}>
             <NavigationErrorBoundary>
               <AppNavigator>

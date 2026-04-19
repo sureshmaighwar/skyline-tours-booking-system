@@ -32,6 +32,16 @@ export interface AdminDoorLock {
   battery_level: number | null;
   last_accessed: string | null;
   firmware_version: string;
+  /** Last 4 chars visible; from CardLock MDB / ingest */
+  card_id_masked?: string;
+  card_holder?: string;
+  mdb_card_status?: string;
+  /** CardLock RoomInfo Status (e.g. Vacancy / Guest) */
+  room_status_mdb?: string;
+  /** From RoomInfo (MDB / ingest) */
+  mdb_card_count?: number | null;
+  /** Room type label from CardLock (e.g. Standard) */
+  mdb_room_type?: string;
 }
 
 export interface AdminDoorLockRoom {
