@@ -4,6 +4,7 @@ Bookings app API — ReservationViewSet (CRUD, cancel, confirm, hold, release_ho
 import logging
 from decimal import Decimal
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -395,6 +396,13 @@ class ReservationViewSet(viewsets.ModelViewSet):
         ser.is_valid(raise_exception=True)
         ser.save()
         instance.refresh_from_db()
+        if getattr(settings, "EMAIL_NOTIFY_BOOKING_UPDATES", True):
+            try:
+                from apps.emails.tasks import send_booking_updated
+
+                send_booking_updated.delay(instance.id, "")
+            except Exception:
+                logger.warning("schedule_booking_updated_email_failed", exc_info=True)
         return api_response(
             success=True,
             data=ReservationDetailSerializer(instance).data,

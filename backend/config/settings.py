@@ -338,16 +338,84 @@ STATICFILES_DIRS = [BASE_DIR / "static"] if (BASE_DIR / "static").exists() else 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-# Email (development: console; production: SendGrid)
+# Email (development: console; production: SendGrid API or SMTP e.g. Gmail)
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "bookings@skylinetours.com")
 SERVER_EMAIL = os.environ.get("SERVER_EMAIL", "support@skylinetours.com")
+SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "").strip()
+# SMTP (Gmail, Microsoft 365, etc.) — use App Password for Gmail when 2FA is on.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "").strip()
+EMAIL_HOST_USER = (os.environ.get("EMAIL_HOST_USER") or os.environ.get("EMAIL_USER", "")).strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() in ("true", "1", "yes")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() in ("true", "1", "yes")
+# Gmail SMTP via XOAUTH2 (same pattern as smtplib AUTH XOAUTH2 + refresh token). Optional dedicated
+# client vars so mail can use a Desktop OAuth app while social login uses a Web client.
+GMAIL_OAUTH_CLIENT_ID = (
+    os.environ.get("GMAIL_SMTP_OAUTH_CLIENT_ID")
+    or os.environ.get("GOOGLE_CLIENT_ID")
+    or os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+).strip()
+GMAIL_OAUTH_CLIENT_SECRET = (
+    os.environ.get("GMAIL_SMTP_OAUTH_CLIENT_SECRET")
+    or os.environ.get("GOOGLE_CLIENT_SECRET")
+    or os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+).strip()
+GMAIL_OAUTH_REFRESH_TOKEN = (
+    os.environ.get("GMAIL_SMTP_OAUTH_REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN", "")
+).strip()
+# IMAP is only for reading mail in an email client; Django does not use it to send. Optional reference:
+IMAP_HOST = os.environ.get("IMAP_HOST", "").strip()
+IMAP_PORT = int(os.environ.get("IMAP_PORT", "993"))
+# Where contact-form submissions are emailed (comma-separated). If unset, code falls back to ADMINS; set explicitly for production.
+_contact_raw = os.environ.get("CONTACT_ADMIN_EMAIL", "").strip()
+CONTACT_ADMIN_EMAIL = (
+    [x.strip() for x in _contact_raw.split(",") if x.strip()] if _contact_raw else None
+)
+# HTML email branding (apps/emails templates)
+EMAIL_COMPANY_NAME = os.environ.get("EMAIL_COMPANY_NAME", "Skyline Egypt Tours")
+EMAIL_COMPANY_TAGLINE = os.environ.get("EMAIL_COMPANY_TAGLINE", "Luxury stays & tours")
+EMAIL_COMPANY_ADDRESS = os.environ.get("EMAIL_COMPANY_ADDRESS", "").strip()
+EMAIL_BRAND_LOGO_URL = os.environ.get("EMAIL_BRAND_LOGO_URL", "").strip()
+EMAIL_PUBLIC_CONTACT = (
+    os.environ.get("EMAIL_PUBLIC_CONTACT", "").strip() or SERVER_EMAIL or DEFAULT_FROM_EMAIL
+)
+# Short “about us” copy shown in HTML emails (plain text; use \n for new lines in .env or a single paragraph).
+EMAIL_COMPANY_DESCRIPTION = (os.environ.get("EMAIL_COMPANY_DESCRIPTION", "") or "").replace("\\n", "\n").strip()
+# Comma-separated ops inboxes for internal alerts (e.g. new room in catalog). Empty = skip internal room emails.
+_int_alerts = os.environ.get("EMAIL_INTERNAL_ALERTS", "").strip()
+EMAIL_INTERNAL_ALERTS = [x.strip() for x in _int_alerts.split(",") if x.strip()] if _int_alerts else []
+EMAIL_NOTIFY_BOOKING_UPDATES = os.environ.get("EMAIL_NOTIFY_BOOKING_UPDATES", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+EMAIL_INTERNAL_ROOM_UPDATES = os.environ.get("EMAIL_INTERNAL_ROOM_UPDATES", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+
 EMAIL_BACKEND = os.environ.get(
     "EMAIL_BACKEND",
     "django.core.mail.backends.console.EmailBackend",
 )
-if os.environ.get("SENDGRID_API_KEY"):
+_gmail_oauth_smtp = bool(
+    GMAIL_OAUTH_REFRESH_TOKEN
+    and GMAIL_OAUTH_CLIENT_ID
+    and GMAIL_OAUTH_CLIENT_SECRET
+    and EMAIL_HOST_USER
+    and not SENDGRID_API_KEY
+    and (not EMAIL_HOST or "gmail" in EMAIL_HOST.lower())
+)
+if SENDGRID_API_KEY:
     EMAIL_BACKEND = "apps.emails.backends.SendGridBackend"
-SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "")
+elif _gmail_oauth_smtp:
+    if not EMAIL_HOST:
+        EMAIL_HOST = "smtp.gmail.com"
+    EMAIL_BACKEND = "apps.emails.smtp_oauth2.GmailOAuth2SMTPBackend"
+elif EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_ADMIN_BCC = os.environ.get("EMAIL_ADMIN_BCC", "").split(",") if os.environ.get("EMAIL_ADMIN_BCC") else []
 CANCELLATION_POLICY_URL = os.environ.get("CANCELLATION_POLICY_URL", "")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:8081")

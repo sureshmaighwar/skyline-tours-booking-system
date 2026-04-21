@@ -13,7 +13,7 @@ from apps.core.throttling import PublicRateThrottle
 
 from .models import ContactSubmission, FAQ
 from .serializers import ContactSubmissionSerializer, FAQSerializer
-from .services import notify_admin_new_contact
+from .services import notify_admin_new_contact, notify_guest_contact_received
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,10 @@ class ContactSubmitView(APIView):
             notify_admin_new_contact(instance)
         except Exception:
             logger.warning("Contact admin notification failed", exc_info=True)
+        try:
+            notify_guest_contact_received(instance)
+        except Exception:
+            logger.warning("Contact guest acknowledgement failed", exc_info=True)
 
         return Response(
             {"message": "Thank you for your message. We will get back to you soon."},

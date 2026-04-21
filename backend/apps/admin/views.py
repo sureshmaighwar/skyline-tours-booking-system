@@ -12,12 +12,12 @@ from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.conf import settings
 from django.http import HttpResponse
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.db import utils as db_utils
 from django.db.models import Sum, Count, Q, F, Max
 from django.core.files.storage import default_storage
-from rest_framework import viewsets, status
+from rest_framework import mixins, serializers, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -58,7 +58,11 @@ from .serializers import (
     EmployeeCreateUpdateSerializer,
     SettingsSerializer,
     ReportExportSerializer,
+    ProductAnnouncementBroadcastSerializer,
     AdminReservationReadSerializer,
+    AdminReservationCreateSerializer,
+    AdminReservationCreateResponseSerializer,
+    AdminReservationUpdateSerializer,
     UserTypeAdminSerializer,
 )
 from . import services
@@ -130,21 +134,21 @@ class AdminDashboardViewSet(viewsets.ViewSet):
 # --------------- Reservation / legacy Booking Management ---------------
 
 
-class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET /bookings/ or /reservations/, status, refund, export, release-hold, staff confirm."""
+class AdminBookingViewSet(
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
+    """GET /bookings/ or /reservations/, POST create, PATCH update; status, refund, export, release-hold, staff confirm."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
     pagination_class = AdminPagination
     lookup_field = "pk"
     lookup_url_kwarg = "id"
-    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    # Search is handled only by AdminBookingFilter.search (notes, guest JSON, phones, dates, etc.).
+    # DRF SearchFilter is omitted: it shares the same `search` query param and would AND with a
+    # narrower set of fields, dropping rows that matched only guest notes / phone digits.
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
     filterset_class = AdminBookingFilter
-    search_fields = [
-        "user__email",
-        "room__room_number",
-        "room__room_name",
-        "ota_source",
-        "ota_reservation_id",
-    ]
     ordering_fields = [
         "id",
         "check_in",
@@ -162,12 +166,58 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
             "room",
             "room__room_type",
             "room__room_status",
+            "platform",
             "user",
             "cancelation_reason",
         ).order_by("-check_in")
 
     def get_serializer_class(self):
+        if getattr(self, "action", None) == "create":
+            return AdminReservationCreateSerializer
         return AdminReservationReadSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                reservation = serializer.save()
+                # Same queryset as list/retrieve (stable joins); lightweight serializer avoids nested Room 500s.
+                reservation = self.get_queryset().get(pk=reservation.pk)
+                read = AdminReservationCreateResponseSerializer(reservation, context={"request": request})
+                payload = read.data
+        except IntegrityError as exc:
+            return _api_response(
+                success=False,
+                data=None,
+                message=str(exc) or "Could not create reservation (database constraint).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            logger.exception("Admin reservation create failed: %s", exc)
+            detail = str(exc) if settings.DEBUG else "Could not create the reservation. Please try again or contact support."
+            return _api_response(
+                success=False,
+                data=None,
+                message=detail,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        else:
+            try:
+                from apps.emails.tasks import send_booking_confirmation, send_guest_booking_confirmation
+
+                if reservation.is_guest:
+                    send_guest_booking_confirmation.delay(reservation.id)
+                else:
+                    send_booking_confirmation.delay(reservation.id)
+            except Exception:
+                logger.warning("admin_reservation_create_email_schedule_failed", exc_info=True)
+        return _api_response(
+            success=True,
+            data=payload,
+            message="Reservation created.",
+            status_code=status.HTTP_201_CREATED,
+        )
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -183,20 +233,72 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
         instance = self.get_object()
         return _api_response(success=True, data=AdminReservationReadSerializer(instance).data)
 
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = AdminReservationUpdateSerializer(
+            instance,
+            data=request.data,
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                booking = serializer.save()
+                booking = self.get_queryset().get(pk=booking.pk)
+        except serializers.ValidationError:
+            raise
+        except Exception as exc:
+            logger.exception("Admin reservation update failed: %s", exc)
+            detail = str(exc) if settings.DEBUG else "Could not update the reservation."
+            return _api_response(success=False, data=None, message=detail, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        if getattr(settings, "EMAIL_NOTIFY_BOOKING_UPDATES", True):
+            try:
+                from apps.emails.tasks import send_booking_updated
+
+                send_booking_updated.delay(booking.id, "")
+            except Exception:
+                logger.warning("admin_reservation_update_email_schedule_failed", exc_info=True)
+        return _api_response(
+            success=True,
+            data=AdminReservationReadSerializer(booking, context={"request": request}).data,
+            message="Reservation updated.",
+        )
+
+    def update(self, request, *args, **kwargs):
+        """PUT behaves like PATCH (partial update)."""
+        kwargs["partial"] = True
+        return self.partial_update(request, *args, **kwargs)
+
     @action(detail=True, methods=["put"], url_path="status")
     def update_status(self, request, id=None):
         booking = self.get_object()
         ser = BookingStatusUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         st = ser.validated_data["_resolved_status"]
+        was_confirmed = bool(booking.confirmed)
         if st == "cancelled":
             booking.canceled = True
             booking.cancelation_date = timezone.now()
             booking.save(update_fields=["canceled", "cancelation_date"])
+            try:
+                refund_info = CancellationSerializer.get_refund_for_reservation(booking)
+                from apps.emails.tasks import send_booking_cancellation
+
+                send_booking_cancellation.delay(booking.id, float(refund_info.get("refund_amount") or 0))
+            except Exception:
+                logger.warning("admin_status_cancel_email_failed", exc_info=True)
         elif st == "confirmed":
             booking.confirmed = True
             booking.confirmation_date = timezone.now()
             booking.save(update_fields=["confirmed", "confirmation_date"])
+            if not was_confirmed:
+                try:
+                    from apps.emails.tasks import send_booking_confirmed
+
+                    send_booking_confirmed.delay(booking.id)
+                except Exception:
+                    logger.warning("admin_status_confirm_email_failed", exc_info=True)
         elif st == "completed":
             booking.confirmed = True
             booking.save(update_fields=["confirmed"])
@@ -232,11 +334,19 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
                 message="Reservation is canceled.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
+        already = bool(booking.confirmed)
         booking.confirmed = True
         if not booking.confirmation_date:
             booking.confirmation_date = timezone.now()
         booking.save(update_fields=["confirmed", "confirmation_date"])
         booking.refresh_from_db()
+        if not already:
+            try:
+                from apps.emails.tasks import send_booking_confirmed
+
+                send_booking_confirmed.delay(booking.id)
+            except Exception:
+                logger.warning("admin_staff_confirm_email_failed", exc_info=True)
         return _api_response(
             success=True,
             data=AdminReservationReadSerializer(booking).data,
@@ -248,7 +358,7 @@ class AdminBookingViewSet(viewsets.ReadOnlyModelViewSet):
         booking = self.get_object()
         if booking.canceled:
             return _api_response(success=False, data=None, message="Reservation is already canceled.", status_code=status.HTTP_400_BAD_REQUEST)
-        refund_info = CancellationSerializer.get_refund_for_booking(booking)
+        refund_info = CancellationSerializer.get_refund_for_reservation(booking)
         payment = Payment.objects.filter(booking=booking, status="success").order_by("-created_at").first()
         if not payment:
             return _api_response(success=False, data=None, message="No successful payment found.", status_code=status.HTTP_400_BAD_REQUEST)
@@ -920,6 +1030,12 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             .prefetch_related("images")
             .get(pk=room.pk)
         )
+        try:
+            from apps.emails.tasks import send_internal_room_catalog
+
+            send_internal_room_catalog.delay(room.pk, "created")
+        except Exception:
+            logger.warning("admin_room_created_internal_email_failed", exc_info=True)
         return _api_response(
             success=True,
             data=RoomDetailSerializer(room).data,
@@ -930,6 +1046,10 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        instance = Room.objects.select_related("room_type", "room_status", "building").get(pk=instance.pk)
+        from apps.rooms.internal_alerts import room_catalog_diff_lines, room_catalog_snapshot
+
+        before = room_catalog_snapshot(instance)
         ser = RoomCreateUpdateSerializer(instance, data=request.data, partial=partial)
         if not ser.is_valid():
             return _api_response(
@@ -944,6 +1064,15 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             .prefetch_related("images")
             .get(pk=room.pk)
         )
+        if getattr(settings, "EMAIL_INTERNAL_ROOM_UPDATES", True):
+            lines = room_catalog_diff_lines(before, room_catalog_snapshot(room))
+            if lines:
+                try:
+                    from apps.emails.tasks import send_internal_room_catalog
+
+                    send_internal_room_catalog.delay(room.pk, "updated", "\n".join(lines))
+                except Exception:
+                    logger.warning("admin_room_updated_internal_email_failed", exc_info=True)
         return _api_response(success=True, data=RoomDetailSerializer(room).data, message="Room updated.")
 
     def destroy(self, request, *args, **kwargs):
@@ -1981,3 +2110,41 @@ class AdminSettingsViewSet(viewsets.ViewSet):
         if "email_templates" in ser.validated_data:
             cache.set(ADMIN_SETTINGS_CACHE_PREFIX + "email_templates", ser.validated_data["email_templates"], ADMIN_SETTINGS_TTL)
         return self.list(request)
+
+
+class AdminCommunicationsViewSet(viewsets.GenericViewSet):
+    """
+    Super-admin only: broadcast product / maintenance email to customers who opted in
+    (`User.product_announcement_opt_in`, customer role only).
+    POST /api/admin/communications/product-announcement/
+    """
+
+    queryset = User.objects.none()
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    @action(detail=False, methods=["post"], url_path="product-announcement")
+    def product_announcement(self, request):
+        ser = ProductAnnouncementBroadcastSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            from apps.emails.tasks import broadcast_product_announcement
+
+            broadcast_product_announcement.delay(
+                ser.validated_data["subject"],
+                ser.validated_data["message"],
+                ser.validated_data.get("headline") or "",
+            )
+        except Exception as exc:
+            logger.exception("product_announcement_queue_failed: %s", exc)
+            return _api_response(
+                success=False,
+                data=None,
+                message="Could not queue broadcast. Ensure Celery is running.",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return _api_response(
+            success=True,
+            data={"queued": True},
+            message="Broadcast queued to opted-in customers. Check Celery worker logs.",
+            status_code=status.HTTP_202_ACCEPTED,
+        )

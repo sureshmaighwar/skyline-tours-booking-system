@@ -348,6 +348,11 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
     agree_to_terms = serializers.BooleanField(required=False, default=True)
     newsletter_subscription = serializers.BooleanField(required=False, default=True)
     newsletter_subscribed = serializers.BooleanField(required=False)
+    product_announcement_opt_in = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Opt in to rare product / maintenance emails (registered customers only; stored on user).",
+    )
 
     class Meta:
         model = Reservation
@@ -369,6 +374,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             "agree_to_terms",
             "newsletter_subscription",
             "newsletter_subscribed",
+            "product_announcement_opt_in",
         ]
 
     def validate(self, attrs):
@@ -543,6 +549,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
                 last_name=g_last,
                 phone=guest_phone or "",
                 role=UserRole.CUSTOMER,
+                product_announcement_opt_in=prod_ann,
             )
         else:
             if not guest_email:
@@ -584,6 +591,8 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
                 reservation.pk,
                 guest_email,
             )
+        if prod_ann and user and not is_guest_booking:
+            User.objects.filter(pk=user.pk).update(product_announcement_opt_in=True)
         return reservation
 
 
@@ -648,6 +657,11 @@ class CancellationPolicySerializer(serializers.Serializer):
         else:
             note = "No refund (cancelled less than 24 hours before check-in)."
         return {"refund_percentage": float(pct * 100), "refund_amount": amount, "policy_note": note}
+
+    @staticmethod
+    def get_refund_for_booking(booking):
+        """Alias for admin / legacy callers (same as get_refund_for_reservation)."""
+        return CancellationPolicySerializer.get_refund_for_reservation(booking)
 
 
 # Backward compatibility

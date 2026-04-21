@@ -1,7 +1,8 @@
 """
 Admin dashboard filters - reservations, rooms, customers.
 """
-from django.db.models import F, Q
+from django.db.models import CharField, F, Q
+from django.db.models.functions import Cast
 from django_filters import rest_framework as rf
 
 from apps.bookings.models import Booking, PaymentStatus
@@ -83,26 +84,52 @@ class AdminBookingFilter(rf.FilterSet):
         return qs.exclude(Q(ota_source__isnull=True) | Q(ota_source=""))
 
     def filter_search(self, qs, name, value):
+        """
+        Single-pass search across reservation, user, room, platform, notes (guest JSON), and dates.
+        Uses icontains so any substring (e.g. one letter, part of phone, email, passport in notes) matches.
+        """
         if not value:
             return qs
         v = value.strip()
+        if not v:
+            return qs
+
+        # Exact reference: RES-00005171 → id 5171
         if v.upper().startswith("RES-"):
-            digits = v.split("-", 1)[-1].lstrip("0") or "0"
+            tail = v.split("-", 1)[-1].strip()
+            digits = tail.lstrip("0") or "0"
             if digits.isdigit():
-                return qs.filter(id=int(digits))
-        if v.isdigit():
-            return qs.filter(Q(id=int(v)) | Q(room__room_number__icontains=v))
+                try:
+                    return qs.filter(id=int(digits))
+                except (ValueError, OverflowError):
+                    pass
+
+        qs = qs.annotate(
+            _search_id_text=Cast("id", output_field=CharField(max_length=32)),
+            _search_check_in_text=Cast("check_in", output_field=CharField(max_length=32)),
+            _search_check_out_text=Cast("check_out", output_field=CharField(max_length=32)),
+        )
+
         return qs.filter(
             Q(user__email__icontains=v)
             | Q(user__username__icontains=v)
             | Q(user__first_name__icontains=v)
             | Q(user__last_name__icontains=v)
+            | Q(user__phone__icontains=v)
             | Q(ota_source__icontains=v)
             | Q(ota_reservation_id__icontains=v)
             | Q(notes__icontains=v)
             | Q(room__room_number__icontains=v)
             | Q(room__room_name__icontains=v)
-        )
+            | Q(room__room_type__type__icontains=v)
+            | Q(platform__name__icontains=v)
+            | Q(confirmed_by__icontains=v)
+            | Q(held_by__icontains=v)
+            | Q(canceled_by__icontains=v)
+            | Q(_search_id_text__icontains=v)
+            | Q(_search_check_in_text__icontains=v)
+            | Q(_search_check_out_text__icontains=v)
+        ).distinct()
 
 
 class AdminRoomFilter(rf.FilterSet):

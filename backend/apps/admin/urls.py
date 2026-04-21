@@ -19,6 +19,11 @@ router.register(r"employees", views.AdminEmployeeViewSet, basename="admin-employ
 router.register(r"reports", views.AdminReportViewSet, basename="admin-reports")
 router.register(r"system-health", views.AdminSystemHealthViewSet, basename="admin-system-health")
 router.register(r"settings", views.AdminSettingsViewSet, basename="admin-settings")
+router.register(
+    r"communications",
+    views.AdminCommunicationsViewSet,
+    basename="admin-communications",
+)
 router.register(r"door-locks", AdminDoorLockViewSet, basename="admin-door-locks")
 router.register(
     r"cardlock-sync-events",

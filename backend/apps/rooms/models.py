@@ -121,12 +121,13 @@ class Room(models.Model):
             return self.room_status.status
         return "available"
 
-    def is_available_for(self, check_in, check_out):
+    def is_available_for(self, check_in, check_out, exclude_reservation_id=None):
+        """If *exclude_reservation_id* is set, ignore that reservation (e.g. admin editing dates)."""
         from apps.bookings.models import Reservation
 
         if (self.status or "").lower() == "maintenance":
             return False
-        overlap = Reservation.objects.filter(
+        qs = Reservation.objects.filter(
             room=self,
             canceled=False,
         ).filter(
@@ -134,8 +135,10 @@ class Room(models.Model):
             check_out__gt=check_in,
         ).exclude(
             hold=True,
-        ).exists()
-        return not overlap
+        )
+        if exclude_reservation_id is not None:
+            qs = qs.exclude(pk=exclude_reservation_id)
+        return not qs.exists()
 
 
 class RoomImage(models.Model):
