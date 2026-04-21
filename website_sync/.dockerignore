@@ -1,0 +1,7 @@
+__pycache__
+*.pyc
+.git
+config.json
+state.json
+csv_out
+*.md

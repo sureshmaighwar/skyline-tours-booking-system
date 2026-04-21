@@ -1,0 +1,21 @@
+{
+  "hotel_id": "HOTEL-001",
+  "device_id": "RECEPTION-PC-1",
+  "source_name": "cardlock-d801",
+  "database_path": "D:/D801 Smart Locks System/CardLock.mdb",
+  "db_password": "pradlock",
+  "db_driver": "Microsoft Access Driver (*.mdb, *.accdb)",
+  "state_file": "D:/D801 Smart Locks System/website_sync/state.json",
+  "output_mode": "api",
+  "csv_output_dir": "D:/D801 Smart Locks System/website_sync/csv_out",
+  "poll_interval_seconds": 10,
+  "request_timeout_seconds": 15,
+  "verify_tls": true,
+  "api": {
+    "base_url": "http://localhost:8000",
+    "events_endpoint": "/api/integrations/cardlock/events/",
+    "headers": {
+      "X-Cardlock-Ingest-Key": "SAME_AS_CARDLOCK_INGEST_SECRET_IN_SKYLINE_BOOKING_.env"
+    }
+  }
+}
