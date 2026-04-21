@@ -1,0 +1,7 @@
+# Linux/Docker image (no Windows DPAPI). On Windows dev machines keep using requirements.txt + pywin32.
+beautifulsoup4
+python-dotenv
+requests
+browser-cookie3
+cryptography
+playwright
