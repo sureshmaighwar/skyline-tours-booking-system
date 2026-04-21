@@ -509,6 +509,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
         newsletter_subscribed = (
             sub_explicit if sub_explicit is not None else validated_data.pop("newsletter_subscription", True)
         )
+        prod_ann = bool(validated_data.pop("product_announcement_opt_in", False))
         _ = agree_to_terms
         room = validated_data.pop("room")
         check_in = validated_data.pop("check_in")

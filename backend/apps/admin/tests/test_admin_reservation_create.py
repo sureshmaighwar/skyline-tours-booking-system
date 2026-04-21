@@ -26,7 +26,7 @@ def test_admin_create_reservation(receptionist_client):
         "guest_first_name": "Walk",
         "guest_last_name": "In",
         "guest_email": "walkin_test@example.com",
-        "guest_phone": "+20101234567890",
+        "guest_phone": "+201234567890",
         "guest_id_number": "AB1234567",
         "payment_method": "Cash",
         "mark_fully_paid": True,

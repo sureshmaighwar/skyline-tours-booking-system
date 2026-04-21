@@ -8,7 +8,9 @@ Roles (``UserRole``)::
 
     super_admin   — full ``/api/`` access
     manager       — rooms, reservations, transactions, locks, maintenance, admin/reports
-    receptionist  — reservations, locks (check-in/out), supporting read APIs
+    receptionist  — reservations, locks (check-in/out), supporting read APIs;
+                    admin booking routes only under ``/api/admin/reservations/`` and
+                    ``/api/admin/bookings/`` (not ``/api/admin/stats/`` etc. — those stay manager+)
     customer      — browse rooms, own reservations/transactions/locks as views allow
     staff         — maintenance workflows
     housekeeping  — room listings/status (rooms API)
@@ -82,6 +84,9 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
                 "/api/locks/",
                 "/api/contact/",
                 "/api/faqs/",
+                # Admin reservation/booking CRUD (same ViewSet as manager); not full /api/admin/ (see stats test).
+                "/api/admin/reservations",
+                "/api/admin/bookings",
             }
         ),
         UserRole.CUSTOMER.value: frozenset(

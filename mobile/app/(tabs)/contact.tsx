@@ -40,7 +40,7 @@ const DEFAULT_FAQS: FaqItem[] = [
 
 const SUBJECT_KEYS = ["general", "booking", "payment", "maintenance", "complaint", "other"] as const;
 
-const WHATSAPP_NUMBER = "1234567890";
+const WHATSAPP_NUMBER = "+201221232504";
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 const MIN_TOUCH = 44;
 const SOCIAL_LINKS = [
@@ -146,7 +146,7 @@ export default function ContactScreen() {
 
   const openChat = useCallback(() => {
     // Placeholder: open Tawk.to or similar when configured
-    Linking.openURL(`mailto:support@stayline.com?subject=${encodeURIComponent(t("contact.title"))}`).catch(() => {});
+    Linking.openURL(`mailto:info@skylineegypttours.com?subject=${encodeURIComponent(t("contact.title"))}`).catch(() => {});
   }, [t]);
 
   return (
@@ -182,10 +182,10 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="map-marker" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.address")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>123 Stayline Street, City, Country</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>Rock Residence, 8 El Forsen Building-Ankara Street-Sheraton-Heliopolis, Cairo Governorate 1179</Text>
               </View>
               <Pressable
-                onPress={() => Linking.openURL("tel:+1234567890")}
+                onPress={() => Linking.openURL("tel:+20 122 1232504")}
                 hitSlop={HIT_SLOP}
                 style={({ pressed }) => [
                   styles.contactItemCard,
@@ -199,10 +199,10 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="phone" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.phone")}</Text>
-                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>+1 234 567 890</Text>
+                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>+20 122 1232504</Text>
               </Pressable>
               <Pressable
-                onPress={() => Linking.openURL("mailto:support@stayline.com")}
+                onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")}
                 hitSlop={HIT_SLOP}
                 style={({ pressed }) => [
                   styles.contactItemCard,
@@ -216,21 +216,21 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="email-outline" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.email")}</Text>
-                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>support@stayline.com</Text>
+                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>info@skylineegypttours.com</Text>
               </Pressable>
               <View style={[styles.contactItemCard, styles.contactItemCardWide, isRTL && styles.contactItemCardRTL]}>
                 <View style={styles.contactItemIconWrap}>
                   <MaterialCommunityIcons name="clock-outline" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.business_hours")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>Mon–Fri 9:00–18:00</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>Sunday–Thursday: 9:00–18:00</Text>
               </View>
               <View style={[styles.contactItemCard, styles.contactItemCardWide, isRTL && styles.contactItemCardRTL]}>
                 <View style={[styles.contactItemIconWrap, styles.contactItemIconEmergency]}>
                   <MaterialCommunityIcons name="phone-alert" size={24} color="#fff" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.emergency")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>+1 234 567 891</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>+20 122 1232504</Text>
               </View>
             </View>
           </View>

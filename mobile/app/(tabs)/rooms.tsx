@@ -248,7 +248,7 @@ export default function RoomsScreen() {
             variant="primary"
             className="mt-4"
           />
-          <Pressable onPress={() => Linking.openURL("mailto:support@stayline.com")} style={styles.contactLink}>
+          <Pressable onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")} style={styles.contactLink}>
             <Text style={styles.contactLinkText}>{t("rooms.contact_support")}</Text>
           </Pressable>
         </View>

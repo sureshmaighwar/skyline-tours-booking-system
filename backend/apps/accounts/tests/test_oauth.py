@@ -23,7 +23,7 @@ def _strong_password():
     GOOGLE_OAUTH_CLIENT_ID="test-google-client-id.apps.googleusercontent.com",
     SOCIAL_AUTH_GOOGLE_OAUTH2_KEY="test-google-client-id.apps.googleusercontent.com",
     SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET="secret",
-    SOCIAL_AUTH_FACEBOOK_KEY="1234567890",
+    SOCIAL_AUTH_FACEBOOK_KEY="+201221232504",
     SOCIAL_AUTH_FACEBOOK_SECRET="fbsecret",
 )
 class GoogleOAuthApiTests(TestCase):
@@ -130,7 +130,7 @@ class GoogleOAuthApiTests(TestCase):
 
 
 @override_settings(
-    SOCIAL_AUTH_FACEBOOK_KEY="1234567890",
+    SOCIAL_AUTH_FACEBOOK_KEY="+201221232504",
     SOCIAL_AUTH_FACEBOOK_SECRET="fbsecret",
 )
 class FacebookOAuthApiTests(TestCase):

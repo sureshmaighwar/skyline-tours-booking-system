@@ -123,14 +123,14 @@ export function Footer() {
         <View style={colStyle}>
           <Text style={styles.colTitle}>{t("home.footer.contact")}</Text>
           <Pressable
-            onPress={() => Linking.openURL("tel:+15551234567")}
+            onPress={() => Linking.openURL("tel:+20 122 1232504")}
             style={[styles.contactRow, isRTL && styles.contactRowRTL]}
           >
             <MaterialCommunityIcons name="phone-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
             <Text style={styles.contactText}>{t("home.footer.phone")}</Text>
           </Pressable>
           <Pressable
-            onPress={() => Linking.openURL("mailto:hello@stayline.com")}
+            onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")}
             style={[styles.contactRow, isRTL && styles.contactRowRTL]}
           >
             <MaterialCommunityIcons name="email-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
