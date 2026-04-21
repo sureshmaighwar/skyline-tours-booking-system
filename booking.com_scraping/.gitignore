@@ -6,3 +6,6 @@
 client_secret*.json
 output/
 .booking_browser_profile/
+
+# Downloaded extranet / reservation HTML snapshots (local debugging)
+*.html
