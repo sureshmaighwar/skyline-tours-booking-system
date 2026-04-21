@@ -9,6 +9,8 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | Document | Description |
 |----------|-------------|
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | **Start here** — where to find each doc (single reference) |
+| [MONOREPO_AND_EXTERNAL_MODULES.md](MONOREPO_AND_EXTERNAL_MODULES.md) | Git root, sibling `website_sync` / `booking.com_scraping`, backend apps, integration flow |
+| [WORKTREE_CHANGE_INVENTORY_2026-04-14.md](WORKTREE_CHANGE_INVENTORY_2026-04-14.md) | Reference categories for pending changes (commit planning) |
 | [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) | March 2026 updates: OAuth, CORS, migrations, demo seed |
 | [COMMIT_MANIFEST_2026-04-14.md](COMMIT_MANIFEST_2026-04-14.md) | April 2026: GitHub push checklist, **file-by-file commit body** (`COMMIT_BODY_OTA_2026.txt`), Option B multi-commit |
 | [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) | Area-by-area map of what changed (backend, mobile, docs) |

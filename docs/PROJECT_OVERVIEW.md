@@ -132,4 +132,17 @@ Reusable TypeScript used by **mobile** (and future web if added): **types/**, **
 
 ---
 
+## 8. External and sibling tools (optional)
+
+Some deployments keep **CardLock** and **Booking.com** helpers **next to** `skyline_booking/` on disk (not necessarily in the same Git remote):
+
+| Folder | Role |
+|--------|------|
+| **website_sync/** | Python agent: read `CardLock.mdb`, POST events to Stayline CardLock ingest |
+| **booking.com_scraping/** | Gmail + extranet workflow; optional POST to Booking ingest |
+
+Authoritative overview: [MONOREPO_AND_EXTERNAL_MODULES.md](MONOREPO_AND_EXTERNAL_MODULES.md). Stayline integration: [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md), [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md), [DOOR_LOCK_AUTO_SYNC.md](DOOR_LOCK_AUTO_SYNC.md).
+
+---
+
 *For file tree and URLs see [FILE_STRUCTURE.md](FILE_STRUCTURE.md). For API details see [API_REFERENCE.md](API_REFERENCE.md) and [backend/docs/API_TESTING_THUNDER_CLIENT.md](../backend/docs/API_TESTING_THUNDER_CLIENT.md).*

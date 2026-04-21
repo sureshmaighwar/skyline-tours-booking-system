@@ -12,6 +12,8 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **.env.example** | Template for `.env` (Django, Postgres, Redis, Celery, CORS/CSRF for Expo web, OAuth, email, optional locks/payments) |
 | **docs/CHANGELOG_2026-03.md** | March 2026 release highlights, upgrade steps, links to migration and Redis docs |
 | **docs/COMMIT_MANIFEST_2026-04-14.md** | GitHub push: per-area commit body, `git commit -F docs/COMMIT_BODY_OTA_2026.txt`, `push_to_github.bat`, path-with-apostrophe note |
+| **docs/MONOREPO_AND_EXTERNAL_MODULES.md** | **Monorepo layout:** Git root, `skyline_booking` vs sibling `website_sync` / `booking.com_scraping`, backend app list, integration flow |
+| **docs/WORKTREE_CHANGE_INVENTORY_2026-04-14.md** | Reference categories for uncommitted changes (plan commits); use with `git status` |
 | **docs/COMMIT_MANIFEST_2026-03-30.md** | Area-by-area explanation of backend, mobile, and docs (companion to Git history) |
 | **docs/BOOKING_COM_SCRAPER_INTEGRATION.md** | How `booking.com_scraping` works and how to map guest/reservation data into Stayline DB and UI |
 | **docs/AUTO_SYNC_QUICKSTART.md** | Copy-paste auto-sync: env, scripts, Celery or Windows Task Scheduler, Docker overlay |
@@ -26,7 +28,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 |------|---------|
 | **docs/README.md** | Index of all documentation (this folder, backend, mobile, shared); includes auto-sync quick start & monitoring |
 | **docs/DOCUMENTATION_MAP.md** | This file — where to find each doc |
-| **docs/PROJECT_OVERVIEW.md** | Module-by-module analysis: backend config & apps, mobile, shared, data flow |
+| **docs/PROJECT_OVERVIEW.md** | Module-by-module analysis: backend config & apps, mobile, shared, data flow, external tools |
 | **docs/FILE_STRUCTURE.md** | Full file tree and URL mount points |
 | **docs/ARCHITECTURE.md** | System design, backend apps, data flow, tech stack |
 | **docs/API_REFERENCE.md** | REST API endpoints (auth, rooms, bookings, locks, payments, maintenance, admin) |
@@ -104,6 +106,7 @@ If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its c
 | Need | Document |
 |------|----------|
 | **Full project guide (APIs, auth, DB, mobile, design)** | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) |
+| **Monorepo + CardLock / Booking tools** | [MONOREPO_AND_EXTERNAL_MODULES.md](MONOREPO_AND_EXTERNAL_MODULES.md) |
 | **Docker, Redis, Celery, GitHub Actions** | [OPERATIONS_AND_CI_CD.md](OPERATIONS_AND_CI_CD.md) |
 | **What changed (area-by-area, Mar 2026)** | [COMMIT_MANIFEST_2026-03-30.md](COMMIT_MANIFEST_2026-03-30.md) · [CHANGELOG_2026-03.md](CHANGELOG_2026-03.md) |
 | **Push this repo to GitHub** | [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md) (includes March 2026 release commands) |

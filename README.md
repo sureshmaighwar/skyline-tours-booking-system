@@ -86,6 +86,7 @@ npm run web             # Web (Expo)
 | [📋 DOCUMENTATION_MAP](docs/DOCUMENTATION_MAP.md) | **Start here** — where to find each doc |
 | [📂 FILE_STRUCTURE](docs/FILE_STRUCTURE.md) | File tree and URL mount points |
 | [📖 PROJECT_OVERVIEW](docs/PROJECT_OVERVIEW.md) | Module-by-module analysis |
+| [🧩 Monorepo & external modules](docs/MONOREPO_AND_EXTERNAL_MODULES.md) | Git root, `website_sync`, `booking.com_scraping`, integration map |
 | [🏛️ ARCHITECTURE](docs/ARCHITECTURE.md) | System design, data flow, app roles |
 | [🔌 API_REFERENCE](docs/API_REFERENCE.md) | REST endpoints (auth, rooms, bookings, locks, payments, maintenance) |
 | [📥 INSTALLATION_GUIDE](docs/INSTALLATION_GUIDE.md) | Step-by-step setup (Python, Postgres, Redis, Node, Docker) |
