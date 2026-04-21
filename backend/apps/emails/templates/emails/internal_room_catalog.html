@@ -1,0 +1,21 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Room catalog – {{ event }}{% endblock %}
+{% block content %}
+<h1>Internal: room {{ event }}</h1>
+<p>This is an automated notice for your operations team.</p>
+<table class="info">
+  <tr><td>Event</td><td>{{ event }}</td></tr>
+  <tr><td>Room number</td><td>{{ room_number }}</td></tr>
+  {% if room_name %}<tr><td>Name</td><td>{{ room_name }}</td></tr>{% endif %}
+  {% if room_type %}<tr><td>Type</td><td>{{ room_type }}</td></tr>{% endif %}
+  <tr><td>Floor</td><td>{{ floor_number }}</td></tr>
+  {% if rate %}<tr><td>Website rate / night</td><td>{{ rate }}</td></tr>{% endif %}
+</table>
+{% if change_summary %}
+<div class="highlight"><strong>Changes</strong><br>{{ change_summary|linebreaksbr }}</div>
+{% endif %}
+{% if frontend_url %}
+<p><a href="{{ frontend_url }}">Open admin / site</a></p>
+{% endif %}
+<p>— {{ hotel_name }} system</p>
+{% endblock %}

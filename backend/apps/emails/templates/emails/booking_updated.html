@@ -1,0 +1,26 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Reservation updated – {{ booking_reference }}{% endblock %}
+{% block content %}
+<h1>Your reservation was updated</h1>
+<p>Hi {{ user_name }},</p>
+<p>We have updated your stay details for reference <strong>{{ booking_reference }}</strong>. Please review the summary below. If anything looks wrong, contact us right away and we will fix it.</p>
+{% if change_summary %}
+<div class="highlight">{{ change_summary|linebreaksbr }}</div>
+{% endif %}
+<table class="info">
+  <tr><td>Reference</td><td>{{ booking_reference }}</td></tr>
+  <tr><td>Room</td><td>{{ room_number }}{% if room_name %} — {{ room_name }}{% endif %} {% if room_type %}({{ room_type }}){% endif %}</td></tr>
+  <tr><td>Check-in</td><td>{{ check_in_date }}</td></tr>
+  <tr><td>Check-out</td><td>{{ check_out_date }}</td></tr>
+  <tr><td>Nights</td><td>{{ nights }}</td></tr>
+  <tr><td>Guests</td><td>{{ guest_count }}</td></tr>
+  <tr><td>Total</td><td>{{ total_price }}</td></tr>
+  <tr><td>Payment</td><td>{{ payment_status }}</td></tr>
+  <tr><td>Confirmed</td><td>{% if confirmed %}Yes{% else %}Pending{% endif %}</td></tr>
+</table>
+{% if cancellation_policy_url %}
+<p><a href="{{ cancellation_policy_url }}">Cancellation policy</a></p>
+{% endif %}
+<p>We’re glad you’re staying with {{ hotel_name }}.</p>
+<p>Best regards,<br>The {{ hotel_name }} Team</p>
+{% endblock %}

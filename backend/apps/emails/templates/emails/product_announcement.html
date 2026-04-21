@@ -1,0 +1,10 @@
+{% extends "emails/base_email.html" %}
+{% block title %}{{ email_headline }} – {{ hotel_name }}{% endblock %}
+{% block content %}
+<h1>{{ email_headline }}</h1>
+<p>Hello,</p>
+<div class="highlight" style="margin-bottom:20px;">{{ body_text|linebreaksbr }}</div>
+<p style="font-size:14px;color:#4b5563;">You are receiving this because you opted in to occasional updates from {{ hotel_name }} in your account or at booking. These messages are separate from booking confirmations and receipts.</p>
+<p style="font-size:14px;color:#4b5563;">To stop these emails, turn off <strong>product / maintenance updates</strong> in your app profile (account settings), or contact us at <a href="mailto:{{ hotel_contact }}" style="color:#1e40af;">{{ hotel_contact }}</a>.</p>
+<p>Thank you,<br><strong>{{ hotel_name }}</strong></p>
+{% endblock %}

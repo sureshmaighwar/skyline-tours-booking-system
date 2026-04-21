@@ -60,6 +60,90 @@ class TestEmailTemplates:
         assert "Reset" in html
         assert "https://app.example.com/reset" in html
 
+    def test_contact_acknowledgment_html(self):
+        html, _ = _render_template(
+            "contact_acknowledgment.html",
+            {"name": "Ahmed", "subject": "General inquiry"},
+        )
+        assert "Ahmed" in html
+        assert "General inquiry" in html
+        assert "received" in html.lower()
+
+    def test_booking_updated_html(self):
+        html, _ = _render_template(
+            "booking_updated.html",
+            {
+                "user_name": "Sam",
+                "booking_reference": "RES-00000001",
+                "room_number": "12",
+                "room_type": "Deluxe",
+                "check_in_date": "2025-06-01",
+                "check_out_date": "2025-06-04",
+                "nights": 3,
+                "guest_count": 2,
+                "total_price": "450.00",
+                "payment_status": "Paid",
+                "confirmed": True,
+                "change_summary": "Dates adjusted by our team.",
+            },
+        )
+        assert "RES-00000001" in html
+        assert "updated" in html.lower()
+
+    def test_booking_confirmed_html(self):
+        html, _ = _render_template(
+            "booking_confirmed.html",
+            {
+                "user_name": "Sam",
+                "booking_reference": "RES-00000002",
+                "room_number": "5",
+                "check_in_date": "2025-07-01",
+                "check_out_date": "2025-07-03",
+                "guest_count": 1,
+                "nights": 2,
+                "total_price": "200.00",
+                "payment_status": "Pending",
+            },
+        )
+        assert "confirmed" in html.lower()
+        assert "RES-00000002" in html
+
+    def test_email_verification_html(self):
+        html, _ = _render_template(
+            "email_verification.html",
+            {"user_name": "Pat", "verify_url": "https://app.example.com/verify?token=abc"},
+        )
+        assert "verify" in html.lower()
+        assert "https://app.example.com/verify?token=abc" in html
+
+    def test_internal_room_catalog_html(self):
+        html, _ = _render_template(
+            "internal_room_catalog.html",
+            {
+                "event": "created",
+                "room_number": "101",
+                "room_name": "Nile View",
+                "room_type": "Suite",
+                "floor_number": 3,
+                "rate": "120.00",
+                "frontend_url": "https://app.example.com",
+                "change_summary": "",
+            },
+        )
+        assert "101" in html
+        assert "created" in html.lower()
+
+    def test_product_announcement_html(self):
+        html, _ = _render_template(
+            "product_announcement.html",
+            {
+                "email_headline": "Scheduled maintenance",
+                "body_text": "We will upgrade our systems on Sunday 02:00–04:00 UTC.",
+            },
+        )
+        assert "maintenance" in html.lower()
+        assert "Sunday" in html
+
     def test_booking_cancellation_html(self):
         html, _ = _render_template(
             "booking_cancellation.html",

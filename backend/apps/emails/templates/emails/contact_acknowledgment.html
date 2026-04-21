@@ -1,0 +1,9 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Message received – {{ hotel_name }}{% endblock %}
+{% block content %}
+<h1>Thank you, {{ name }}</h1>
+<p>We have received your message regarding <strong>{{ subject }}</strong>.</p>
+<p>Our team will review it and get back to you as soon as possible, usually within one business day.</p>
+<p>If your request is urgent, you can also reach us at <a href="mailto:{{ hotel_contact }}" style="color:#1e40af;">{{ hotel_contact }}</a>.</p>
+<p>Warm regards,<br><strong>{{ hotel_name }}</strong></p>
+{% endblock %}
