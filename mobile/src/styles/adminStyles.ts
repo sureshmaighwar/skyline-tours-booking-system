@@ -14,6 +14,9 @@ const cardShadow =
 export const adminStyles = StyleSheet.create({
   screen: {
     flex: 1,
+    width: "100%",
+    maxWidth: "100%",
+    alignSelf: "stretch",
     backgroundColor: colors.gray50,
   },
   scrollContent: {

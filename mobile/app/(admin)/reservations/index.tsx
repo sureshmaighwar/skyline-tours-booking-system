@@ -24,6 +24,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AdvancedFilters } from "@/components/admin/reservations/AdvancedFilters";
 import { AdvancedSearchModal } from "@/components/admin/reservations/AdvancedSearchModal";
 import { ExportReservationsModal } from "@/components/admin/reservations/ExportReservationsModal";
+import { NewReservationModal } from "@/components/admin/reservations/NewReservationModal";
+import { EditReservationModal } from "@/components/admin/reservations/EditReservationModal";
 import { ReservationCard } from "@/components/admin/reservations/ReservationCard";
 import { ReservationCardSkeleton } from "@/components/admin/reservations/ReservationCardSkeleton";
 import { ReservationsBulkBar } from "@/components/admin/reservations/ReservationsBulkBar";
@@ -31,7 +33,7 @@ import { ReservationsEmptyState } from "@/components/admin/reservations/Reservat
 import { ReservationsFiltersPanel } from "@/components/admin/reservations/ReservationsFiltersPanel";
 import { ReservationsPagination } from "@/components/admin/reservations/ReservationsPagination";
 import { ReservationsSearchBar } from "@/components/admin/reservations/ReservationsSearchBar";
-import { Button } from "@/components/ui";
+import { Button, ConfirmDialog } from "@/components/ui";
 import { colors, spacing, typography } from "@/components/ui/theme";
 import {
   type AdminReservation,
@@ -44,6 +46,7 @@ import {
 import { useReservationFilters } from "@/hooks/useReservationFilters";
 import { useReservations } from "@/hooks/useReservations";
 import { adminStyles } from "@/styles/adminStyles";
+import { edgePaddingX } from "@/styles/responsive";
 import {
   filtersToExportQuery,
   filtersToListParams,
@@ -73,6 +76,8 @@ export default function AdminReservationsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { width: windowWidth } = useWindowDimensions();
+  const padX = edgePaddingX(windowWidth);
+  const stackHero = windowWidth < 520;
   const numColumns = gridColumnsForWidth(windowWidth);
   const useGrid = numColumns > 1;
   const isRTL = I18nManager.isRTL;
@@ -85,9 +90,13 @@ export default function AdminReservationsScreen() {
   const [pageSize, setPageSize] = useState(20);
   const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [newReservationOpen, setNewReservationOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [editTarget, setEditTarget] = useState<AdminReservation | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<AdminReservation | null>(null);
+  const [bulkCancelOpen, setBulkCancelOpen] = useState(false);
 
   const patchFilters = useCallback(
     (patch: Partial<ReservationListFilterState>) => {
@@ -228,32 +237,23 @@ export default function AdminReservationsScreen() {
     }
   };
 
-  const bulkCancel = () => {
+  const runBulkCancel = async () => {
     const ids = [...selectedIds];
-    Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("reservations.action_cancel"),
-        style: "destructive",
-        onPress: async () => {
-          setBulkBusy(true);
-          try {
-            for (const id of ids) {
-              const row = rows.find((r) => r.id === id);
-              if (row && !row.canceled) {
-                await updateAdminReservationStatus(String(id), "cancelled");
-              }
-            }
-            invalidate();
-            setSelectedIds(new Set());
-          } catch (e) {
-            Alert.alert(t("errors.server_error"), getErrorMessage(e));
-          } finally {
-            setBulkBusy(false);
-          }
-        },
-      },
-    ]);
+    setBulkBusy(true);
+    try {
+      for (const id of ids) {
+        const row = rows.find((r) => r.id === id);
+        if (row && !row.canceled) {
+          await updateAdminReservationStatus(String(id), "cancelled");
+        }
+      }
+      invalidate();
+      setSelectedIds(new Set());
+    } catch (e) {
+      Alert.alert(t("errors.server_error"), getErrorMessage(e));
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const printList = () => {
@@ -270,8 +270,17 @@ export default function AdminReservationsScreen() {
   const listHeader = (
     <View style={styles.headerBlock}>
       <SafeAreaView edges={["top"]} style={{ backgroundColor: colors.gray50 }}>
-        <View style={[styles.topBar, { flexDirection: rowDir }]}>
-          <View style={{ flex: 1 }}>
+        <View
+          style={[
+            styles.topBar,
+            {
+              flexDirection: stackHero ? "column" : rowDir,
+              alignItems: stackHero ? "stretch" : "center",
+              paddingHorizontal: padX,
+            },
+          ]}
+        >
+          <View style={[styles.titleCol, stackHero && styles.titleColStacked]}>
             <Text style={styles.screenTitle}>{t("admin.reservations", { defaultValue: "Reservations" })}</Text>
             {lastUpdatedText ? (
               <Text style={styles.meta}>
@@ -279,24 +288,36 @@ export default function AdminReservationsScreen() {
               </Text>
             ) : null}
           </View>
-          <Pressable onPress={() => refetch()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={t("common.refresh")}>
-            <MaterialCommunityIcons name="refresh" size={22} color={colors.primary} />
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setSelectionMode((m) => !m);
-              setSelectedIds(new Set());
-            }}
-            style={styles.iconBtn}
-            accessibilityRole="button"
+          <View style={[styles.heroActions, { flexDirection: rowDir }, stackHero && styles.heroActionsStacked]}
           >
-            <MaterialCommunityIcons name={selectionMode ? "close" : "checkbox-multiple-marked-outline"} size={22} color={colors.primary} />
-          </Pressable>
+            <Pressable
+              onPress={() => setNewReservationOpen(true)}
+              style={styles.newResBtn}
+              accessibilityRole="button"
+              accessibilityLabel={labelFor("reservations.new_reservation_cta", "New reservation")}
+            >
+              <MaterialCommunityIcons name="plus-circle-outline" size={20} color={colors.white} />
+              <Text style={styles.newResBtnText}>{labelFor("reservations.new_reservation_cta", "New reservation")}</Text>
+            </Pressable>
+            <Pressable onPress={() => refetch()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={t("common.refresh")}>
+              <MaterialCommunityIcons name="refresh" size={22} color={colors.primary} />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setSelectionMode((m) => !m);
+                setSelectedIds(new Set());
+              }}
+              style={styles.iconBtn}
+              accessibilityRole="button"
+            >
+              <MaterialCommunityIcons name={selectionMode ? "close" : "checkbox-multiple-marked-outline"} size={22} color={colors.primary} />
+            </Pressable>
+          </View>
         </View>
       </SafeAreaView>
 
       {selectionMode ? (
-        <View style={[styles.selectRow, { flexDirection: rowDir }]}>
+        <View style={[styles.selectRow, { flexDirection: rowDir, paddingHorizontal: padX }]}>
           <Pressable onPress={selectAllOnPage}>
             <Text style={styles.link}>{labelFor("reservations.select_page", "Select all on page")}</Text>
           </Pressable>
@@ -307,7 +328,7 @@ export default function AdminReservationsScreen() {
         count={selectedIds.size}
         onExportSelected={exportSelectedCsv}
         onConfirmSelected={bulkConfirm}
-        onCancelSelected={bulkCancel}
+        onCancelSelected={() => setBulkCancelOpen(true)}
         onClearSelection={() => setSelectedIds(new Set())}
         busy={bulkBusy}
         labelFor={labelFor}
@@ -337,7 +358,7 @@ export default function AdminReservationsScreen() {
         labelFor={labelFor}
       />
 
-      <View style={[styles.actionsRow, { flexDirection: rowDir }]}>
+      <View style={[styles.actionsRow, { flexDirection: rowDir, paddingHorizontal: padX }]}>
         <Button title={labelFor("reservations.export", "Export")} variant="outline" size="sm" onPress={() => setExportOpen(true)} />
         <Pressable onPress={printList} style={styles.printBtn} accessibilityRole="button" accessibilityLabel={t("common.print", "Print")}>
           <MaterialCommunityIcons name="printer-outline" size={22} color={colors.gray800} />
@@ -402,13 +423,13 @@ export default function AdminReservationsScreen() {
         numColumns={numColumns}
         keyExtractor={(item) => (isSkeletonRow(item) ? item.__skeleton : String(item.id))}
         columnWrapperStyle={useGrid ? styles.gridRow : undefined}
-        contentContainerStyle={adminStyles.scrollContent}
+            contentContainerStyle={[adminStyles.scrollContent, { paddingHorizontal: padX }]}
         ListHeaderComponent={listHeader}
         ListFooterComponent={listFooter}
-        refreshControl={
-          <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} colors={[colors.primary]} />
-        }
-        ListEmptyComponent={
+            refreshControl={
+              <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} colors={[colors.primary]} />
+            }
+            ListEmptyComponent={
           showSkeleton ? null : (
             <ReservationsEmptyState
               variant={emptyNoFilters ? "empty" : "no_results"}
@@ -439,19 +460,10 @@ export default function AdminReservationsScreen() {
                 selectionMode={selectionMode}
                 onToggleSelect={() => toggleSelect(r.id)}
                 onView={() => openDetail(r.id)}
-                onEdit={() => openDetail(r.id)}
+                onEdit={() => setEditTarget(r)}
                 onConfirm={() => confirmMutation.mutate(String(r.id))}
                 onReleaseHold={() => releaseMutation.mutate(String(r.id))}
-                onCancel={() => {
-                  Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
-                    { text: t("common.cancel"), style: "cancel" },
-                    {
-                      text: t("reservations.action_cancel"),
-                      style: "destructive",
-                      onPress: () => statusMutation.mutate({ id: String(r.id), st: "cancelled" }),
-                    },
-                  ]);
-                }}
+                onCancel={() => setCancelTarget(r)}
                 confirmPending={confirmMutation.isPending}
                 releasePending={releaseMutation.isPending}
                 labelFor={labelFor}
@@ -474,6 +486,52 @@ export default function AdminReservationsScreen() {
         onExport={(fmt) => void onExport(fmt)}
         labelFor={labelFor}
       />
+      <NewReservationModal
+        visible={newReservationOpen}
+        onClose={() => setNewReservationOpen(false)}
+        onCreated={() => {
+          invalidate();
+          Alert.alert(labelFor("common.success", "Success"), labelFor("reservations.new_success", "Reservation created"));
+        }}
+        labelFor={labelFor}
+      />
+      <EditReservationModal
+        visible={editTarget != null}
+        reservation={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => {
+          invalidate();
+          setEditTarget(null);
+          Alert.alert(labelFor("common.success", "Success"), labelFor("reservations.edit_success", "Reservation updated"));
+        }}
+        labelFor={labelFor}
+      />
+      <ConfirmDialog
+        visible={cancelTarget != null}
+        title={t("reservations.cancel_confirm_title")}
+        message={t("reservations.cancel_confirm_body")}
+        confirmLabel={t("reservations.action_cancel")}
+        cancelLabel={t("common.cancel")}
+        variant="danger"
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={() => {
+          if (cancelTarget) statusMutation.mutate({ id: String(cancelTarget.id), st: "cancelled" });
+          setCancelTarget(null);
+        }}
+      />
+      <ConfirmDialog
+        visible={bulkCancelOpen}
+        title={t("reservations.cancel_confirm_title")}
+        message={t("reservations.cancel_confirm_body")}
+        confirmLabel={t("reservations.action_cancel")}
+        cancelLabel={t("common.cancel")}
+        variant="danger"
+        onCancel={() => setBulkCancelOpen(false)}
+        onConfirm={() => {
+          setBulkCancelOpen(false);
+          void runBulkCancel();
+        }}
+      />
     </View>
   );
 }
@@ -491,15 +549,39 @@ const styles = StyleSheet.create({
   },
   headerBlock: { marginBottom: spacing[1] },
   topBar: {
-    alignItems: "center",
-    paddingHorizontal: spacing[4],
+    flexWrap: "wrap",
     paddingBottom: spacing[2],
     gap: spacing[2],
   },
-  screenTitle: { ...typography["2xl"], fontWeight: "800", color: colors.primary },
+  titleCol: { flex: 1, minWidth: 0 },
+  titleColStacked: { width: "100%", flex: undefined },
+  heroActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    flexShrink: 0,
+  },
+  heroActionsStacked: {
+    alignSelf: "stretch",
+    justifyContent: "flex-start",
+  },
+  screenTitle: { ...typography["2xl"], fontWeight: "800", color: colors.primary, flexShrink: 1 },
   meta: { ...typography.xs, color: colors.gray600, marginTop: 2 },
+  newResBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[2],
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[3],
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.primaryDark,
+  },
+  newResBtnText: { ...typography.sm, color: colors.white, fontWeight: "800" },
   iconBtn: { padding: spacing[2] },
-  selectRow: { paddingHorizontal: spacing[4], marginBottom: spacing[2] },
+  selectRow: { marginBottom: spacing[2] },
   link: { ...typography.sm, color: colors.primary, fontWeight: "700" },
   actionsRow: { flexWrap: "wrap", gap: spacing[2], alignItems: "center", marginBottom: spacing[2] },
   printBtn: {

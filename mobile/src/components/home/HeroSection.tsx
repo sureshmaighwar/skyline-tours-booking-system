@@ -29,11 +29,11 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { Button, DatePicker, FadeInViewDelayed, SlideUpViewDelayed } from "@/components/ui";
+import { brandLogoHorizontal } from "@/constants/brandAssets";
 import { useRoomsFiltersStore } from "@/store/roomsStore";
 
 const HERO_IMAGE =
   "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=2070&auto=format&fit=crop";
-const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 function HeroAmbientOrbs() {
   const pulse = useSharedValue(0);
@@ -121,7 +121,7 @@ export function HeroSection() {
 
         <View style={[styles.logoRow, isRTL && styles.logoRowRTL]}>
           <View style={styles.logoCard}>
-            <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="contain" />
+            <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
           </View>
         </View>
 

@@ -1,5 +1,15 @@
-import React, { useState } from "react";
-import { View, Text, Pressable, StyleSheet, Linking, Alert, Platform, I18nManager } from "react-native";
+import React, { useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Linking,
+  Alert,
+  Platform,
+  I18nManager,
+  Modal,
+} from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { differenceInCalendarDays, parseISO, isValid } from "date-fns";
 
@@ -57,10 +67,13 @@ export function ReservationCard({
   labelFor,
   variant = "default",
 }: ReservationCardProps) {
-  const [pressed, setPressed] = useState(false);
+  /** Web: outer Pressable was swallowing clicks on inner buttons; use View + optional hover. */
+  const [webHover, setWebHover] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
   const grid = variant === "grid";
   const rtl = I18nManager.isRTL;
   const rowDir = rtl ? "row-reverse" : "row";
+  const closeOverflow = useCallback(() => setOverflowOpen(false), []);
 
   const checkIn = item.check_in_date ?? item.check_in;
   const checkOut = item.check_out_date ?? item.check_out;
@@ -83,26 +96,67 @@ export function ReservationCard({
   const payRaw = item.payment_status ?? "";
   const { variant: payVar, key: payKey } = mapPaymentStatusToBadge(payRaw);
 
-  const openMore = () => {
-    const buttons: { text: string; onPress?: () => void; style?: "cancel" | "destructive" }[] = [
-      { text: labelFor("reservations.action_view", "View details"), onPress: onView },
-      { text: labelFor("common.edit", "Edit"), onPress: onEdit },
+  const overflowActions = useCallback(() => {
+    const rows: { key: string; label: string; onPress: () => void; danger?: boolean }[] = [
+      { key: "view", label: labelFor("reservations.action_view", "View details"), onPress: onView },
     ];
-    if (item.hold && !item.canceled) {
-      buttons.push({ text: labelFor("reservations.release_hold", "Release hold"), onPress: onReleaseHold });
-    }
-    if (!item.confirmed && !item.canceled) {
-      buttons.push({ text: labelFor("reservations.action_confirm", "Confirm"), onPress: onConfirm });
-    }
     if (!item.canceled) {
-      buttons.push({
-        text: labelFor("reservations.action_cancel", "Cancel"),
-        style: "destructive",
-        onPress: onCancel,
+      rows.push({ key: "edit", label: labelFor("common.edit", "Edit"), onPress: onEdit });
+    }
+    if (item.hold && !item.canceled) {
+      rows.push({
+        key: "release",
+        label: labelFor("reservations.release_hold", "Release hold"),
+        onPress: onReleaseHold,
       });
     }
+    if (!item.confirmed && !item.canceled) {
+      rows.push({
+        key: "confirm",
+        label: labelFor("reservations.action_confirm", "Confirm"),
+        onPress: onConfirm,
+      });
+    }
+    if (!item.canceled) {
+      rows.push({
+        key: "cancel",
+        label: labelFor("reservations.action_cancel", "Cancel reservation"),
+        onPress: onCancel,
+        danger: true,
+      });
+    }
+    return rows;
+  }, [
+    item.canceled,
+    item.confirmed,
+    item.hold,
+    onEdit,
+    labelFor,
+    onCancel,
+    onConfirm,
+    onReleaseHold,
+    onView,
+  ]);
+
+  const openMore = () => {
+    if (Platform.OS === "web") {
+      setOverflowOpen(true);
+      return;
+    }
+    const buttons: { text: string; onPress?: () => void; style?: "cancel" | "destructive" }[] = overflowActions().map(
+      (r) => ({
+        text: r.label,
+        onPress: r.onPress,
+        style: r.danger ? "destructive" : undefined,
+      })
+    );
     buttons.push({ text: labelFor("common.close", "Close"), style: "cancel" });
     Alert.alert(refLabel, undefined, buttons);
+  };
+
+  const runOverflow = (fn: () => void) => {
+    closeOverflow();
+    fn();
   };
 
   const body = (
@@ -202,21 +256,63 @@ export function ReservationCard({
       </View>
 
       <View style={[styles.actions, grid && styles.actionsGrid]}>
-        <Button title={labelFor("reservations.view_details", "View")} onPress={onView} size="sm" style={grid ? { flex: 1 } : undefined} />
+        <Button
+          title={labelFor("reservations.view_details", "View")}
+          onPress={(e) => {
+            e?.stopPropagation?.();
+            onView();
+          }}
+          size="sm"
+          style={grid ? { flex: 1 } : undefined}
+        />
         {!grid ? (
           <>
-            <Button title={labelFor("common.edit", "Edit")} variant="outline" onPress={onEdit} size="sm" />
             {!item.canceled ? (
-              <Button title={labelFor("reservations.action_cancel", "Cancel")} variant="danger" onPress={onCancel} size="sm" />
+              <Button
+                title={labelFor("common.edit", "Edit")}
+                variant="outline"
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onEdit();
+                }}
+                size="sm"
+              />
+            ) : null}
+            {!item.canceled ? (
+              <Button
+                title={labelFor("reservations.action_cancel", "Cancel")}
+                variant="danger"
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onCancel();
+                }}
+                size="sm"
+              />
             ) : null}
           </>
         ) : (
           <View style={[styles.actionsGridIcons, { flexDirection: rowDir }]}>
-            <Pressable onPress={onEdit} style={styles.iconAct} accessibilityLabel={labelFor("common.edit", "Edit")}>
-              <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.primary} />
-            </Pressable>
             {!item.canceled ? (
-              <Pressable onPress={onCancel} style={styles.iconAct} accessibilityLabel={labelFor("reservations.action_cancel", "Cancel")}>
+              <Pressable
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onEdit();
+                }}
+                style={styles.iconAct}
+                accessibilityLabel={labelFor("common.edit", "Edit")}
+              >
+                <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.primary} />
+              </Pressable>
+            ) : null}
+            {!item.canceled ? (
+              <Pressable
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onCancel();
+                }}
+                style={styles.iconAct}
+                accessibilityLabel={labelFor("reservations.action_cancel", "Cancel")}
+              >
                 <MaterialCommunityIcons name="close-circle-outline" size={20} color={colors.error} />
               </Pressable>
             ) : null}
@@ -226,19 +322,52 @@ export function ReservationCard({
     </View>
   );
 
+  const webHoverProps =
+    Platform.OS === "web"
+      ? ({
+          onMouseEnter: () => setWebHover(true),
+          onMouseLeave: () => setWebHover(false),
+        } as Record<string, unknown>)
+      : {};
+
   return (
-    <Pressable
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
-      style={({ pressed: layoutPressed }) => [
+    <View
+      {...webHoverProps}
+      style={[
         styles.card,
         grid && styles.cardGrid,
-        (pressed || layoutPressed) && styles.cardHover,
+        webHover && styles.cardHover,
         selected && styles.cardSelected,
       ]}
     >
       {grid ? <View style={styles.cardInnerGrid}>{body}</View> : body}
-    </Pressable>
+      {Platform.OS === "web" ? (
+        <Modal visible={overflowOpen} transparent animationType="fade" onRequestClose={closeOverflow}>
+          <View style={styles.overflowOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={closeOverflow} accessibilityRole="button" />
+            <View style={styles.overflowSheet} accessibilityViewIsModal>
+              <Text style={styles.overflowTitle} numberOfLines={2}>
+                {refLabel}
+              </Text>
+              <Text style={styles.overflowSubtitle}>{labelFor("reservations.overflow_subtitle", "Actions")}</Text>
+              {overflowActions().map((row) => (
+                <Pressable
+                  key={row.key}
+                  onPress={() => runOverflow(row.onPress)}
+                  style={({ pressed }) => [styles.overflowRow, pressed && styles.overflowRowPressed]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.overflowRowText, row.danger && styles.overflowRowDanger]}>{row.label}</Text>
+                </Pressable>
+              ))}
+              <Pressable onPress={closeOverflow} style={styles.overflowClose}>
+                <Text style={styles.overflowCloseText}>{labelFor("common.close", "Close")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </View>
   );
 }
 
@@ -314,4 +443,53 @@ const styles = StyleSheet.create({
   actionsGrid: { alignItems: "center", gap: spacing[2], marginTop: "auto" },
   actionsGridIcons: { gap: spacing[1], alignItems: "center" },
   iconAct: { padding: spacing[2], borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
+  overflowOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing[4],
+  },
+  overflowSheet: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    paddingVertical: spacing[2],
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === "web" ? ({ boxShadow: "0 20px 50px rgba(15,23,42,0.25)" } as object) : {}),
+    zIndex: 2,
+  },
+  overflowTitle: {
+    ...typography.sm,
+    fontWeight: "800",
+    color: colors.gray900,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[2],
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  overflowSubtitle: {
+    ...typography.xs,
+    color: colors.gray500,
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[2],
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  overflowRow: {
+    paddingVertical: spacing[3],
+    paddingHorizontal: spacing[4],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  overflowRowPressed: { backgroundColor: colors.gray50 },
+  overflowRowText: { ...typography.base, fontWeight: "600", color: colors.gray900 },
+  overflowRowDanger: { color: colors.error },
+  overflowClose: {
+    marginTop: spacing[1],
+    paddingVertical: spacing[3],
+    alignItems: "center",
+  },
+  overflowCloseText: { ...typography.sm, fontWeight: "700", color: colors.primary },
 });

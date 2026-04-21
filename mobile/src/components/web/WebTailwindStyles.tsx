@@ -20,8 +20,8 @@ const FALLBACK_CSS = `
     --color-accent-light:#f472b6;
   }
   *,*::before,*::after{box-sizing:border-box;}
-  html,body,#root{height:100%;margin:0;}
-  body{font-family:System,Inter,Poppins,sans-serif;-webkit-font-smoothing:antialiased;}
+  html,body,#root{height:100%;width:100%;max-width:100%;margin:0;}
+  body{font-family:System,Inter,Poppins,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
 
   .flex-1{flex:1 1 0%}.flex-2{flex:2 1 0%}.flex-row{flex-direction:row}.flex-col{flex-direction:column}
   .flex-wrap{flex-wrap:wrap}.flex-shrink-0{flex-shrink:0}

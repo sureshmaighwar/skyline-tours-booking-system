@@ -154,6 +154,10 @@ export function getErrorMessage(error: any): string {
   }
   if (validationMsg) return validationMsg;
 
+  if (status >= 500 && typeof message === "string" && message.trim()) {
+    return message.trim();
+  }
+
   return t(STATUS_KEY_MAP[status] || "errors.server_error");
 }
 

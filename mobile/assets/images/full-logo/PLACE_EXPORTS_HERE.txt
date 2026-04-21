@@ -1,0 +1,4 @@
+Copy from your Stayline logo export package (see ../README.txt):
+- stayline-logo-horizontal-600w.png — recommended for app header (also set as ../logo.png for Metro)
+- stayline-logo-horizontal-400w.png — compact layouts
+- stayline-logo-square-512x512.png — splash / profile tiles

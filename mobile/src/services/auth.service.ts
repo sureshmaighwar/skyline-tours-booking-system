@@ -15,6 +15,7 @@ import {
   scheduleProactiveAccessRefresh,
   clearProactiveRefreshSchedule,
   refreshSessionAccessToken,
+  type StaylineAxiosRequestConfig,
 } from "./api";
 
 export interface LoginResponse {
@@ -95,6 +96,58 @@ export async function clearTokens(): Promise<void> {
   } else {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  }
+}
+
+/**
+ * POST /auth/verify-email/ with token from the email link (AllowAny — no JWT required).
+ * Returns the verified user profile payload.
+ */
+export async function verifyEmailWithToken(token: string): Promise<User> {
+  const trimmed = token.trim();
+  if (!trimmed) {
+    throw new Error("errors.validation_error");
+  }
+  try {
+    const { data } = await api.post<{
+      message?: string;
+      success?: boolean;
+      data?: { user?: User };
+    }>("/auth/verify-email/", { token: trimmed }, {
+      skipAuth: true,
+      timeout: 30_000,
+    } as StaylineAxiosRequestConfig);
+    const user = data?.data?.user;
+    if (!user || typeof user !== "object") {
+      throw new Error("errors.server_error");
+    }
+    return user as User;
+  } catch (err: unknown) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status === 400) {
+      throw new Error("auth.verify_email_invalid_token");
+    }
+    throw new Error(getErrorMessage(err));
+  }
+}
+
+/**
+ * POST /auth/resend-verification/ — queue a new verification email (AllowAny, no JWT).
+ * Backend returns 200 with a generic message even if the email is unknown (privacy).
+ */
+export async function resendVerificationEmail(email: string): Promise<void> {
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed) {
+    throw new Error("errors.validation_error");
+  }
+  try {
+    await api.post<{ success?: boolean; message?: string }>(
+      "/auth/resend-verification/",
+      { email: trimmed },
+      { skipAuth: true, timeout: 30_000 } as StaylineAxiosRequestConfig
+    );
+  } catch (err: unknown) {
+    throw new Error(getErrorMessage(err));
   }
 }
 

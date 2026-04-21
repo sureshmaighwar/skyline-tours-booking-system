@@ -774,7 +774,9 @@ export default function AdminReportsScreen() {
 
 const styles = StyleSheet.create({
   scrollMax: {
-    ...(Platform.OS === "web" ? { maxWidth: 1200, width: "100%", alignSelf: "center" } : {}),
+    width: "100%",
+    maxWidth: "100%",
+    alignSelf: "stretch",
   },
   pageHeader: {
     marginBottom: spacing[5],

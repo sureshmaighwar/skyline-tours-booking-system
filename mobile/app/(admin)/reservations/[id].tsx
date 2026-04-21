@@ -1,7 +1,7 @@
 /**
  * Admin reservation detail — card layout, OTA / Booking.com emphasis, collapsible technical fields.
  */
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -19,7 +19,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 
-import { Button, Badge } from "@/components/ui";
+import { Button, Badge, ConfirmDialog } from "@/components/ui";
+import { EditReservationModal } from "@/components/admin/reservations/EditReservationModal";
 import { colors, spacing, radius, typography } from "@/components/ui/theme";
 import {
   getAdminReservationById,
@@ -166,7 +167,7 @@ function InfoCell({
 }
 
 export default function AdminReservationDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, manage } = useLocalSearchParams<{ id: string; manage?: string }>();
   const router = useRouter();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -177,6 +178,10 @@ export default function AdminReservationDetailScreen() {
   const isRTL = I18nManager.isRTL;
   const rowDir = isRTL ? ("row-reverse" as const) : ("row" as const);
   const [technicalOpen, setTechnicalOpen] = useState(false);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+
+  const labelFor = useCallback((key: string, def: string) => t(key, { defaultValue: def }), [t]);
 
   const { data: r, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ["admin", "reservation", id],
@@ -197,6 +202,10 @@ export default function AdminReservationDetailScreen() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["admin", "reservation", id] });
     queryClient.invalidateQueries({ queryKey: ["admin", "reservations"] });
+  };
+
+  const goToReservationsList = () => {
+    router.replace("/(admin)/reservations");
   };
 
   const statusMutation = useMutation({
@@ -222,6 +231,12 @@ export default function AdminReservationDetailScreen() {
     return r.ota_source === "booking.com" ? "Booking.com" : r.ota_source;
   }, [r?.ota_source]);
 
+  useEffect(() => {
+    if (manage !== "1" || !r || r.canceled) return;
+    setEditOpen(true);
+    router.replace(`/(admin)/reservations/${id}`);
+  }, [manage, r?.id, r?.canceled, id, router]);
+
   if (!id) {
     return (
       <View style={styles.centered}>
@@ -244,7 +259,7 @@ export default function AdminReservationDetailScreen() {
         <MaterialCommunityIcons name="alert-circle-outline" size={48} color={colors.error} />
         <Text style={styles.errorTitle}>{t("admin.reservation_detail.error_load")}</Text>
         <Button title={t("common.retry")} variant="outline" onPress={() => refetch()} style={{ marginTop: 16 }} />
-        <Button title={t("common.back")} variant="outline" onPress={() => router.back()} style={{ marginTop: 8 }} />
+        <Button title={t("common.back")} variant="outline" onPress={goToReservationsList} style={{ marginTop: 8 }} />
       </View>
     );
   }
@@ -287,6 +302,68 @@ export default function AdminReservationDetailScreen() {
   const roomNameDisplay = r.room?.room_name ?? "—";
   const innerTwoCol = width >= 560;
   const payStatusLabel = t(`payment.status_${payRaw}`, { defaultValue: payRaw });
+
+  const totalNum = parseFloat(String(r.total_payment ?? ""));
+  const paidNum = parseFloat(String(r.actually_paid ?? ""));
+  const balanceDue =
+    Number.isFinite(totalNum) && Number.isFinite(paidNum)
+      ? Math.max(0, Math.round((totalNum - paidNum) * 100) / 100)
+      : null;
+
+  const staySummaryCard = (
+    <View style={styles.staySummaryCard}>
+      <View style={[styles.staySummaryHead, { flexDirection: rowDir }]}>
+        <MaterialCommunityIcons name="calendar-range" size={22} color={colors.primary} />
+        <Text style={styles.staySummaryTitle}>
+          {t("admin.reservation_detail.stay_summary", "Stay")}
+        </Text>
+      </View>
+      <View style={[styles.staySummaryGrid, { flexDirection: rowDir }]}>
+        <View style={styles.staySummaryCell}>
+          <Text style={styles.staySummaryLabel}>{t("reservations.field_check_in")}</Text>
+          <Text style={styles.staySummaryValue}>{formatStayDate(String(checkIn), locale)}</Text>
+          <Text style={styles.staySummaryIso} selectable>
+            {String(checkIn)}
+          </Text>
+        </View>
+        <View style={styles.staySummaryCell}>
+          <Text style={styles.staySummaryLabel}>{t("reservations.field_check_out")}</Text>
+          <Text style={styles.staySummaryValue}>{formatStayDate(String(checkOut), locale)}</Text>
+          <Text style={styles.staySummaryIso} selectable>
+            {String(checkOut)}
+          </Text>
+        </View>
+        <View style={styles.staySummaryCell}>
+          <Text style={styles.staySummaryLabel}>{t("admin.reservation_detail.nights")}</Text>
+          <Text style={styles.staySummaryValue}>{nights}</Text>
+        </View>
+      </View>
+      {r.arrival_time ? (
+        <View style={[styles.stayArrivalRow, { flexDirection: rowDir }]}>
+          <MaterialCommunityIcons name="clock-outline" size={18} color={colors.gray600} />
+          <Text style={styles.stayArrivalText}>
+            {t("reservations.new_arrival_time", "Expected arrival")}: {r.arrival_time}
+          </Text>
+        </View>
+      ) : null}
+      {balanceDue != null && balanceDue > 0.004 ? (
+        <View style={styles.stayBalanceBanner}>
+          <Text style={styles.stayBalanceLabel}>{t("admin.reservation_detail.balance_due", "Balance due")}</Text>
+          <Text style={styles.stayBalanceValue}>{formatCurrency(balanceDue)}</Text>
+        </View>
+      ) : balanceDue != null && balanceDue <= 0.004 && totalNum > 0 ? (
+        <View style={[styles.stayBalanceBanner, styles.stayBalancePaid]}>
+          <MaterialCommunityIcons name="check-circle-outline" size={18} color={colors.success} />
+          <Text style={styles.stayBalancePaidText}>{t("admin.reservation_detail.fully_paid_banner", "Fully paid")}</Text>
+        </View>
+      ) : null}
+      {r.manual_payment_method ? (
+        <Text style={styles.stayPayMethod}>
+          {t("reservations.new_payment_method", "Payment method")}: {r.manual_payment_method}
+        </Text>
+      ) : null}
+    </View>
+  );
 
   const bookingDetailsSection = (
     <SectionCard icon="clipboard-text-outline" title={t("admin.reservation_detail.section_booking")}>
@@ -355,6 +432,12 @@ export default function AdminReservationDetailScreen() {
           <InfoCell label={t("reservations.field_actually_paid")} value={formatCurrency(r.actually_paid)} />
         </>
       )}
+      {balanceDue != null ? (
+        <InfoCell
+          label={t("admin.reservation_detail.balance_due", "Balance due")}
+          value={formatCurrency(balanceDue)}
+        />
+      ) : null}
     </SectionCard>
   );
 
@@ -444,13 +527,14 @@ export default function AdminReservationDetailScreen() {
   );
 
   return (
-    <ScrollView
-      style={adminStyles.screen}
-      contentContainerStyle={[adminStyles.scrollContent, styles.scrollInnerMax, { paddingBottom: spacing[10] }]}
-    >
+    <View style={styles.screenRoot}>
+      <ScrollView
+        style={adminStyles.screen}
+        contentContainerStyle={[adminStyles.scrollContent, styles.scrollInnerMax, { paddingBottom: spacing[10] }]}
+      >
       <View style={styles.detailShell}>
       <View style={[styles.topRow, { flexDirection: rowDir }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button">
+        <Pressable onPress={goToReservationsList} style={styles.backBtn} accessibilityRole="button">
           <MaterialCommunityIcons name="arrow-left" size={24} color={colors.primary} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -540,6 +624,8 @@ export default function AdminReservationDetailScreen() {
         </View>
       </View>
 
+      {staySummaryCard}
+
       {isXlWide ? (
         <View style={[styles.detailColumns, { flexDirection: rowDir }]}>
           <View style={styles.detailCol}>
@@ -583,6 +669,16 @@ export default function AdminReservationDetailScreen() {
             <InfoCell compact wide={isWide} label={t("reservations.field_hold")} value={String(r.hold)} />
             <InfoCell compact wide={isWide} label={t("reservations.field_holding_date")} value={r.holding_date ?? "—"} />
             <InfoCell compact wide={isWide} label={t("reservations.field_held_by")} value={r.held_by ?? "—"} />
+            {!r.hold ? (
+              <View style={styles.technicalFull}>
+                <Text style={styles.holdHint}>
+                  {t(
+                    "admin.reservation_detail.hold_fields_hint",
+                    "Hold date and “Held by” appear only when this reservation is on hold."
+                  )}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.technicalFull}>
               <InfoCell compact label={t("reservations.field_cancelation_reason")} value={r.cancelation_reason ?? "—"} multiline />
             </View>
@@ -591,6 +687,13 @@ export default function AdminReservationDetailScreen() {
       ) : null}
 
       <View style={[styles.actions, { flexDirection: rowDir }]}>
+        {!r.canceled && (
+          <Button
+            title={t("common.edit", "Edit")}
+            variant="outline"
+            onPress={() => setEditOpen(true)}
+          />
+        )}
         {!r.confirmed && !r.canceled && (
           <Button
             title={t("reservations.action_confirm")}
@@ -610,32 +713,91 @@ export default function AdminReservationDetailScreen() {
           <Button
             title={t("reservations.action_cancel")}
             variant="danger"
-            onPress={() => {
-              Alert.alert(t("reservations.cancel_confirm_title"), t("reservations.cancel_confirm_body"), [
-                { text: t("common.cancel"), style: "cancel" },
-                {
-                  text: t("reservations.action_cancel"),
-                  style: "destructive",
-                  onPress: () => statusMutation.mutate("cancelled"),
-                },
-              ]);
-            }}
+            onPress={() => setCancelConfirmOpen(true)}
             isLoading={statusMutation.isPending}
           />
         )}
         <Button title={t("admin.reservation_detail.refresh_data")} variant="outline" onPress={() => refetch()} />
       </View>
       </View>
-    </ScrollView>
+      </ScrollView>
+      <EditReservationModal
+      visible={editOpen}
+      reservation={r}
+      onClose={() => setEditOpen(false)}
+      onSaved={() => {
+        invalidate();
+        setEditOpen(false);
+        Alert.alert(labelFor("common.success", "Success"), labelFor("reservations.edit_success", "Reservation updated"));
+      }}
+      labelFor={labelFor}
+    />
+    <ConfirmDialog
+      visible={cancelConfirmOpen}
+      title={t("reservations.cancel_confirm_title")}
+      message={t("reservations.cancel_confirm_body")}
+      confirmLabel={t("reservations.action_cancel")}
+      cancelLabel={t("common.cancel")}
+      variant="danger"
+      onCancel={() => setCancelConfirmOpen(false)}
+      onConfirm={() => {
+        setCancelConfirmOpen(false);
+        statusMutation.mutate("cancelled");
+      }}
+    />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, width: "100%", alignSelf: "stretch" },
   scrollInnerMax: {
     maxWidth: 1180,
     width: "100%",
     alignSelf: "center",
   },
+  staySummaryCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    marginBottom: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  staySummaryHead: { alignItems: "center", gap: spacing[2], marginBottom: spacing[3] },
+  staySummaryTitle: { ...typography.lg, fontWeight: "800", color: colors.gray900 },
+  staySummaryGrid: { flexWrap: "wrap", gap: spacing[3], justifyContent: "space-between" },
+  staySummaryCell: { flex: 1, minWidth: 100 },
+  staySummaryLabel: { ...typography.xs, fontWeight: "700", color: colors.gray500, marginBottom: 4 },
+  staySummaryValue: { ...typography.base, fontWeight: "700", color: colors.gray900 },
+  staySummaryIso: { ...typography.xs, color: colors.gray500, marginTop: 2 },
+  stayArrivalRow: { alignItems: "center", gap: spacing[2], marginTop: spacing[2] },
+  stayArrivalText: { ...typography.sm, color: colors.gray700, flex: 1 },
+  stayBalanceBanner: {
+    marginTop: spacing[3],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    backgroundColor: "rgba(234, 179, 8, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(202, 138, 4, 0.45)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing[2],
+  },
+  stayBalanceLabel: { ...typography.sm, fontWeight: "700", color: colors.gray800 },
+  stayBalanceValue: { ...typography.lg, fontWeight: "800", color: colors.gray900 },
+  stayBalancePaid: {
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    borderColor: "rgba(16, 185, 129, 0.4)",
+    gap: spacing[2],
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  stayBalancePaidText: { ...typography.sm, fontWeight: "700", color: colors.gray800 },
+  stayPayMethod: { ...typography.sm, color: colors.gray600, marginTop: spacing[2] },
+  holdHint: { ...typography.xs, color: colors.gray500, fontStyle: "italic", marginBottom: spacing[2] },
   detailShell: {
     width: "100%",
   },
@@ -651,6 +813,18 @@ const styles = StyleSheet.create({
   },
   centered: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing[6] },
   errorTitle: { ...typography.base, marginTop: spacing[3], color: colors.gray700, textAlign: "center" },
+  manageBanner: {
+    alignItems: "flex-start",
+    gap: spacing[2],
+    padding: spacing[3],
+    marginBottom: spacing[3],
+    borderRadius: radius.md,
+    backgroundColor: "#eff6ff",
+    borderWidth: 1,
+    borderColor: "rgba(37, 99, 235, 0.25)",
+  },
+  manageBannerText: { ...typography.sm, color: colors.gray800, flex: 1, lineHeight: 20 },
+  manageBannerDismiss: { ...typography.sm, fontWeight: "700", color: colors.primary },
   topRow: { alignItems: "center", marginBottom: spacing[4], gap: spacing[2] },
   backBtn: { padding: spacing[2] },
   iconPill: {

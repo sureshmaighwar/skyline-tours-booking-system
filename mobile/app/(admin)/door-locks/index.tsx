@@ -39,6 +39,7 @@ import {
   type CardLockSyncEvent,
 } from "@/services/door-locks.service";
 import { adminStyles } from "@/styles/adminStyles";
+import { edgePaddingX } from "@/styles/responsive";
 import { useAuthStoreHydrated } from "@/hooks/useAuthStoreHydrated";
 import { useAuthStore } from "@/store/authStore";
 import {
@@ -95,6 +96,7 @@ export default function AdminDoorLocksScreen() {
   const isRTL = I18nManager.isRTL;
   const { width } = useWindowDimensions();
   const compact = width < 380;
+  const padX = edgePaddingX(width);
   const isWide = width >= 768;
   const showSplit = width >= SPLIT_BREAKPOINT;
   const slabWide = width >= SLAB_WIDE_BREAKPOINT;
@@ -176,6 +178,15 @@ export default function AdminDoorLocksScreen() {
 
   const showLocksError = locksIsError && locksError != null && !isCancelledError(locksError);
 
+  const lockListErrorText =
+    locksError == null
+      ? ""
+      : axios.isAxiosError(locksError) && locksError.response?.status === 401
+        ? t("admin.door_locks.session_expired", { defaultValue: "Session expired. Sign in again." })
+        : axios.isAxiosError(locksError) && locksError.response?.status === 403
+          ? t("admin.door_locks.forbidden")
+          : getErrorMessage(locksError);
+
   const onRefresh = useCallback(() => {
     void refetchStats();
     void refetchLocks();
@@ -206,6 +217,7 @@ export default function AdminDoorLocksScreen() {
     onRetrySync: () => {
       void refetchSync();
     },
+    verticalSyncCards: width < 440,
   };
 
   const listHeader = useMemo(
@@ -214,11 +226,11 @@ export default function AdminDoorLocksScreen() {
         <Text style={styles.sectionKicker}>
           {t("admin.door_locks.section_locks", { defaultValue: "Locks on your property" })}
         </Text>
-        <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} />
+        <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} narrow={width < 480} />
         <SyncFeedSection {...syncSectionProps} />
       </View>
     ),
-    [syncEvents, t, navigateToRooms, queriesEnabled, syncIsError, syncError, syncFetching, refetchSync]
+    [syncEvents, t, navigateToRooms, queriesEnabled, syncIsError, syncError, syncFetching, refetchSync, width]
   );
 
   const corridorHeader = useMemo(
@@ -427,8 +439,16 @@ export default function AdminDoorLocksScreen() {
         </Pressable>
       </View>
       <View style={[styles.statPillStrip, (isWide || showSplit) && styles.statPillStripWide, compact && !showSplit && styles.statPillStripCompact, showSplit && styles.statPillStripSidebar]}>
-        {statItems.map((s) => (
-          <FadeInViewDelayed key={s.label} delayMs={s.delay} style={[styles.statPillWrap, showSplit && styles.statPillWrapSidebar]}>
+        {statItems.map((s, index) => (
+          <FadeInViewDelayed
+            key={s.label}
+            delayMs={s.delay}
+            style={[
+              styles.statPillWrap,
+              showSplit && styles.statPillWrapSidebar,
+              !showSplit && width < 560 && index === statItems.length - 1 && styles.statPillWrapLastRow,
+            ]}
+          >
             <View style={[styles.statPill, showSplit && styles.statPillSm]}>
               <MaterialCommunityIcons name={s.icon} size={showSplit ? 14 : 16} color={s.color} />
               <Text style={[styles.statPillValue, showSplit && styles.statPillValueSm]}>{s.value}</Text>
@@ -466,13 +486,7 @@ export default function AdminDoorLocksScreen() {
   const locksErrorEl = (
     <View style={[styles.centered, showSplit && styles.centeredMain]}>
       <MaterialCommunityIcons name="shield-alert-outline" size={40} color={colors.error} />
-      <Text style={styles.errText}>
-        {axios.isAxiosError(locksError) && locksError.response?.status === 401
-          ? t("admin.door_locks.session_expired", { defaultValue: "Session expired. Sign in again." })
-          : axios.isAxiosError(locksError) && locksError.response?.status === 403
-            ? t("admin.door_locks.forbidden")
-            : getErrorMessage(locksError)}
-      </Text>
+      <Text style={styles.errText}>{lockListErrorText}</Text>
     </View>
   );
 
@@ -482,35 +496,86 @@ export default function AdminDoorLocksScreen() {
     </View>
   );
 
-  const locksListEl = (
+  const emptyLocksBody = (
+    <View style={styles.emptyWrap}>
+      <View style={styles.emptyIconCircle}>
+        <MaterialCommunityIcons name="shield-lock-outline" size={36} color="#94a3b8" />
+      </View>
+      <Text style={styles.empty}>
+        {(stats?.total_locks ?? 0) === 0 && !search.trim()
+          ? t("admin.door_locks.empty_no_locks", {
+              defaultValue:
+                "No door locks yet. Add rooms in Stayline, then run website_sync so RoomNo matches each room number, or create locks in Django admin.",
+            })
+          : t("admin.door_locks.empty", { defaultValue: "No locks match your filters." })}
+      </Text>
+    </View>
+  );
+
+  /** Wide split layout: virtualized list beside sidebar. */
+  const locksListSplitEl = (
     <FlatList
       data={locks}
       keyExtractor={(item) => String(item.id)}
       renderItem={renderLock}
-      ListHeaderComponent={showSplit ? corridorHeader : listHeader}
-      contentContainerStyle={showSplit ? styles.listContentSplit : styles.listContent}
-      style={showSplit ? styles.flatListSplit : undefined}
+      ListHeaderComponent={corridorHeader}
+      contentContainerStyle={styles.listContentSplit}
+      style={styles.flatListSplit}
+      keyboardShouldPersistTaps="handled"
+      removeClippedSubviews={Platform.OS !== "web"}
       refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#1e40af" />}
-      ListEmptyComponent={
-        <View style={styles.emptyWrap}>
-          <View style={styles.emptyIconCircle}>
-            <MaterialCommunityIcons name="shield-lock-outline" size={36} color="#94a3b8" />
-          </View>
-          <Text style={styles.empty}>
-            {(stats?.total_locks ?? 0) === 0 && !search.trim()
-              ? t("admin.door_locks.empty_no_locks", {
-                  defaultValue:
-                    "No door locks yet. Add rooms in Stayline, then run website_sync so RoomNo matches each room number, or create locks in Django admin.",
-                })
-              : t("admin.door_locks.empty", { defaultValue: "No locks match your filters." })}
-          </Text>
-        </View>
-      }
+      ListEmptyComponent={emptyLocksBody}
     />
   );
 
+  /**
+   * Narrow / mobile: one vertical ScrollView for hero, search, sync feed, and lock rows so the whole page scrolls
+   * (hero was previously outside the scroll region, which felt “stuck” on short viewports / web).
+   */
+  const locksScrollMobileEl = (
+    <ScrollView
+      style={[styles.locksFlatListMobile, Platform.OS === "web" && styles.locksScrollWeb]}
+      contentContainerStyle={styles.listContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator
+      nestedScrollEnabled
+      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor="#1e40af" />}
+    >
+      {commandDeckEl}
+      {searchFiltersEl}
+      {showLocksError ? (
+        <View style={styles.locksErrorInMainScroll}>
+          <MaterialCommunityIcons name="shield-alert-outline" size={40} color={colors.error} />
+          <Text style={styles.errText}>{lockListErrorText}</Text>
+        </View>
+      ) : (
+        <>
+          {listHeader}
+          {locksLoading && !locks.length ? (
+            <View style={styles.scrollLoading}>
+              <ActivityIndicator size="large" color="#1e40af" />
+            </View>
+          ) : null}
+          {!locksLoading && locks.length === 0 ? emptyLocksBody : null}
+          {locks.map((item, index) => (
+            <View key={String(item.id)} collapsable={false}>
+              {renderLock({ item, index })}
+            </View>
+          ))}
+        </>
+      )}
+    </ScrollView>
+  );
+
   return (
-    <View style={[styles.screen, showSplit && styles.screenSplitRoot, !showSplit && isWide && styles.screenWide]}>
+    <View
+      style={[
+        styles.screen,
+        { paddingHorizontal: padX },
+        showSplit && styles.screenSplitRoot,
+        !showSplit && isWide && styles.screenWide,
+      ]}
+    >
       {showSplit ? (
         <View style={styles.splitRow}>
           <ScrollView
@@ -521,19 +586,15 @@ export default function AdminDoorLocksScreen() {
           >
             {commandDeckEl}
             {searchFiltersEl}
-            <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} />
+            <RoomLinkBanner onNavigateRooms={() => navigateToRooms()} t={t} narrow={width < 480} />
             <SyncFeedSection {...syncSectionProps} />
           </ScrollView>
           <View style={styles.splitMain}>
-            {showLocksError ? locksErrorEl : locksLoading && !locks.length ? locksLoadingEl : locksListEl}
+            {showLocksError ? locksErrorEl : locksLoading && !locks.length ? locksLoadingEl : locksListSplitEl}
           </View>
         </View>
       ) : (
-        <>
-          {commandDeckEl}
-          {searchFiltersEl}
-          {showLocksError ? locksErrorEl : locksLoading && !locks.length ? locksLoadingEl : locksListEl}
-        </>
+        <View style={styles.mainStack}>{locksScrollMobileEl}</View>
       )}
     </View>
   );
@@ -562,31 +623,59 @@ function StatusPill({
 function RoomLinkBanner({
   onNavigateRooms,
   t,
+  narrow,
 }: {
   onNavigateRooms: () => void;
   t: TFunction;
+  narrow?: boolean;
 }) {
+  const roomsBtn = (
+    <Pressable
+      onPress={onNavigateRooms}
+      style={({ pressed }) => [
+        styles.linkBannerBtn,
+        narrow && styles.linkBannerBtnFull,
+        pressed && { opacity: 0.9 },
+      ]}
+    >
+      <MaterialCommunityIcons name="bed-king-outline" size={18} color="#fff" />
+      <Text style={styles.linkBannerBtnText}>{t("admin.door_locks.open_rooms", { defaultValue: "Rooms" })}</Text>
+    </Pressable>
+  );
+
+  const copy = (
+    <>
+      <View style={styles.linkBannerIconWrap}>
+        <MaterialCommunityIcons name="link-variant" size={20} color="#4f46e5" />
+      </View>
+      <View style={styles.linkBannerTextCol}>
+        <Text style={styles.linkBannerTitle}>
+          {t("admin.door_locks.room_link_title", { defaultValue: "Linked to Stayline rooms" })}
+        </Text>
+        <Text style={styles.linkBannerSub}>
+          {t("admin.door_locks.room_link_sub", {
+            defaultValue:
+              "CardLock RoomNo must match each room number. Open Rooms to align numbers, then run website_sync.",
+          })}
+        </Text>
+      </View>
+    </>
+  );
+
   return (
     <FadeInViewDelayed delayMs={0}>
-      <View style={styles.linkBanner}>
-        <View style={styles.linkBannerIconWrap}>
-          <MaterialCommunityIcons name="link-variant" size={20} color="#4f46e5" />
-        </View>
-        <View style={styles.linkBannerTextCol}>
-          <Text style={styles.linkBannerTitle}>
-            {t("admin.door_locks.room_link_title", { defaultValue: "Linked to Stayline rooms" })}
-          </Text>
-          <Text style={styles.linkBannerSub} numberOfLines={2}>
-            {t("admin.door_locks.room_link_sub", {
-              defaultValue:
-                "CardLock RoomNo must match each room number. Open Rooms to align numbers, then run website_sync.",
-            })}
-          </Text>
-        </View>
-        <Pressable onPress={onNavigateRooms} style={({ pressed }) => [styles.linkBannerBtn, pressed && { opacity: 0.9 }]}>
-          <MaterialCommunityIcons name="bed-king-outline" size={18} color="#fff" />
-          <Text style={styles.linkBannerBtnText}>{t("admin.door_locks.open_rooms", { defaultValue: "Rooms" })}</Text>
-        </Pressable>
+      <View style={[styles.linkBanner, narrow && styles.linkBannerStack]}>
+        {narrow ? (
+          <>
+            <View style={styles.linkBannerTop}>{copy}</View>
+            {roomsBtn}
+          </>
+        ) : (
+          <>
+            {copy}
+            {roomsBtn}
+          </>
+        )}
       </View>
     </FadeInViewDelayed>
   );
@@ -601,6 +690,7 @@ function SyncFeedSection({
   syncError,
   syncFetching,
   onRetrySync,
+  verticalSyncCards,
 }: {
   events: CardLockSyncEvent[];
   t: TFunction;
@@ -610,6 +700,7 @@ function SyncFeedSection({
   syncError: unknown;
   syncFetching: boolean;
   onRetrySync: () => void;
+  verticalSyncCards?: boolean;
 }) {
   const [selected, setSelected] = useState<CardLockSyncEvent | null>(null);
   const [feedExpanded, setFeedExpanded] = useState(false);
@@ -728,6 +819,51 @@ function SyncFeedSection({
           </Text>
           <MaterialCommunityIcons name="chevron-right" size={20} color="#7c3aed" />
         </Pressable>
+      ) : verticalSyncCards ? (
+        <View style={styles.syncVerticalList}>
+          {events.map((ev, i) => {
+            const evTone = eventVisualTone(ev.event_type);
+            const preview = summarizePayloadPreview(ev.data as Record<string, unknown>);
+            const evIcon = tableIcon(ev.source_table);
+            return (
+              <FadeInViewDelayed key={ev.id} delayMs={Math.min(i * 50, 300)}>
+                <AnimatedCard onPress={() => setSelected(ev)} style={styles.syncCardWrapVertical}>
+                  <View style={styles.syncCardVertical}>
+                    <View style={[styles.syncCardAccent, { backgroundColor: evTone.fg }]} />
+                    <View style={styles.syncCardHeadBlock}>
+                      <View style={styles.syncCardHeaderRow}>
+                        <MaterialCommunityIcons name={evIcon as any} size={20} color="#1e3a8a" />
+                        <Text style={styles.syncTable} numberOfLines={3}>
+                          {ev.source_table}
+                        </Text>
+                      </View>
+                      <View style={[styles.syncTypeChipInline, { backgroundColor: evTone.bg }]}>
+                        <Text style={[styles.syncTypeChipText, { color: evTone.fg }]} numberOfLines={2}>
+                          {evTone.label}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.syncMeta} numberOfLines={3}>
+                      {humanizeEventType(ev.event_type)} · #{ev.source_key}
+                    </Text>
+                    {preview ? (
+                      <Text style={styles.syncPreview} numberOfLines={4}>
+                        {preview}
+                      </Text>
+                    ) : null}
+                    <View style={styles.syncCardFooter}>
+                      <Text style={styles.syncOpenHint}>
+                        {t("admin.door_locks.open_details", { defaultValue: "Details" })}
+                      </Text>
+                      <MaterialCommunityIcons name="chevron-right" size={18} color="#7c3aed" />
+                    </View>
+                    <Text style={styles.syncTime}>{new Date(ev.created_at).toLocaleString()}</Text>
+                  </View>
+                </AnimatedCard>
+              </FadeInViewDelayed>
+            );
+          })}
+        </View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.syncScroll}>
           {events.map((ev, i) => {
@@ -957,10 +1093,44 @@ const styles = StyleSheet.create({
     flex: 1,
     width: "100%",
     alignSelf: "stretch",
-    paddingHorizontal: spacing[4],
+    minHeight: 0,
     paddingTop: spacing[2],
     backgroundColor: "#e8edf5",
     ...Platform.select({ web: { minHeight: "100%" as unknown as number, maxWidth: "100%" as unknown as number } }),
+  },
+  /** Non-split: hero + filters shrink; FlatList fills rest and scrolls lock cards (avoids clipped rows). */
+  mainStack: {
+    flex: 1,
+    minHeight: 0,
+    width: "100%",
+    alignSelf: "stretch",
+  },
+  locksPanel: {
+    flex: 1,
+    minHeight: 0,
+    width: "100%",
+  },
+  locksFlatListMobile: {
+    flex: 1,
+    minHeight: 0,
+    width: "100%",
+    ...Platform.select({ web: { minHeight: 0 } }),
+  },
+  /** Web: ensure the scroll view participates in flex layout so inner content can scroll. */
+  locksScrollWeb: {
+    ...Platform.select({
+      web: {
+        flex: 1,
+        alignSelf: "stretch",
+        height: "100%" as unknown as number,
+      },
+      default: {},
+    }),
+  },
+  scrollLoading: {
+    paddingVertical: spacing[6],
+    alignItems: "center",
+    justifyContent: "center",
   },
   screenWide: {
     paddingHorizontal: spacing[6],
@@ -1116,6 +1286,13 @@ const styles = StyleSheet.create({
     minWidth: 96,
     maxWidth: "48%" as unknown as number,
   },
+  /** Fifth stat (“Sync today”) spans full width on narrow 2-column grids. */
+  statPillWrapLastRow: {
+    width: "100%",
+    maxWidth: "100%",
+    flexBasis: "100%",
+    flexGrow: 1,
+  },
   statPill: {
     borderRadius: radius.lg,
     paddingVertical: spacing[2],
@@ -1151,7 +1328,17 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: spacing[3],
   },
-  listContent: { paddingBottom: spacing[8], gap: spacing[3] },
+  listContent: {
+    paddingBottom: spacing[10],
+    gap: spacing[3],
+    width: "100%",
+    maxWidth: "100%",
+  },
+  locksErrorInMainScroll: {
+    paddingVertical: spacing[8],
+    alignItems: "center",
+    width: "100%",
+  },
   slabOuter: {
     backgroundColor: colors.white,
     borderRadius: 20,
@@ -1159,6 +1346,8 @@ const styles = StyleSheet.create({
     padding: 0,
     overflow: "hidden",
     marginBottom: spacing[2],
+    maxWidth: "100%",
+    alignSelf: "stretch",
     ...shadows.md,
   },
   slabAccent: {
@@ -1293,6 +1482,17 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: "#c7d2fe",
+    maxWidth: "100%",
+  },
+  linkBannerStack: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
+  linkBannerTop: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    width: "100%",
   },
   linkBannerIconWrap: {
     width: 40,
@@ -1317,6 +1517,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   linkBannerBtnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  linkBannerBtnFull: {
+    alignSelf: "stretch",
+    justifyContent: "center",
+  },
   syncSection: { marginBottom: 18 },
   syncHeaderRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
   syncExpandBtn: {
@@ -1378,6 +1582,36 @@ const styles = StyleSheet.create({
   },
   syncRetryBtnText: { color: colors.white, fontWeight: "800", fontSize: 13 },
   syncScroll: { gap: 12, paddingBottom: 8, paddingRight: 4 },
+  /** Stacked sync cards: no nested ScrollView — parent FlatList scrolls everything. */
+  syncVerticalList: { gap: 12, width: "100%", paddingBottom: 4 },
+  syncCardWrapVertical: {
+    width: "100%",
+    maxWidth: "100%",
+    alignSelf: "stretch",
+    borderRadius: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#312e81",
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.14,
+        shadowRadius: 10,
+      },
+      android: { elevation: 4 },
+      default: {},
+    }),
+  },
+  syncCardVertical: {
+    width: "100%",
+    minWidth: 0,
+    minHeight: 148,
+    padding: 12,
+    paddingTop: 11,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    overflow: "hidden",
+  },
   syncCardWrap: {
     width: 200,
     borderRadius: 16,

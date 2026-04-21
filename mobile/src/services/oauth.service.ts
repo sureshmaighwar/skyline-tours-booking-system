@@ -15,7 +15,38 @@ import { persistOAuthTokens } from "./auth.service";
 
 WebBrowser.maybeCompleteAuthSession();
 
+/** Facebook Login Graph API version (dialog + token exchange expectations). */
+const FACEBOOK_OAUTH_VERSION = "v21.0";
+
 export type OAuthResult = { user: User; access: string; refresh: string };
+
+/**
+ * Facebook returns #error=... on failed OAuth; Expo reports type "success" with params.error.
+ * "App not active" is a Meta dashboard issue (dev mode / testers / Live), not app code.
+ */
+function facebookBrowserOAuthFailureKey(result: AuthSession.AuthSessionResult): string | null {
+  if (result.type === "error") {
+    const params = "params" in result && result.params ? result.params : undefined;
+    const desc = String(params?.error_description ?? "").toLowerCase();
+    if (desc.includes("not active") || desc.includes("not accessible") || desc.includes("app developer")) {
+      return "auth.oauth.facebook_app_inactive";
+    }
+    return "auth.oauth.facebook_error";
+  }
+  if (result.type === "success" && result.params?.error) {
+    const desc = String(result.params.error_description ?? "").toLowerCase();
+    if (
+      desc.includes("not active") ||
+      desc.includes("not accessible") ||
+      desc.includes("cannot login") ||
+      desc.includes("app developer")
+    ) {
+      return "auth.oauth.facebook_app_inactive";
+    }
+    return "auth.oauth.facebook_error";
+  }
+  return null;
+}
 
 function parseAuthResponse(data: unknown): OAuthResult {
   const d = data as {
@@ -156,6 +187,7 @@ export async function loginWithFacebookBrowserOAuth(): Promise<OAuthResult> {
   const redirectUri = AuthSession.makeRedirectUri({
     scheme: "stayline",
     path: "fbredirect",
+    preferLocalhost: true,
   });
 
   const request = new AuthSession.AuthRequest({
@@ -166,13 +198,18 @@ export async function loginWithFacebookBrowserOAuth(): Promise<OAuthResult> {
   });
 
   const discovery = {
-    authorizationEndpoint: "https://www.facebook.com/v18.0/dialog/oauth",
+    authorizationEndpoint: `https://www.facebook.com/${FACEBOOK_OAUTH_VERSION}/dialog/oauth`,
   };
 
   const result = await request.promptAsync(discovery);
 
   if (result.type === "cancel" || result.type === "dismiss") {
     throw new Error("auth.oauth.cancelled");
+  }
+
+  const failKey = facebookBrowserOAuthFailureKey(result);
+  if (failKey) {
+    throw new Error(failKey);
   }
 
   if (result.type !== "success") {

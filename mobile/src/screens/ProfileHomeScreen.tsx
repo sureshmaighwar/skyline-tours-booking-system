@@ -320,7 +320,12 @@ export function ProfileHomeScreen({ variant }: { variant: ProfileHomeVariant }) 
                 </View>
               ) : (
                 <Pressable
-                  onPress={() => router.push("/(auth)/verify-email")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(auth)/verify-email",
+                      params: email ? { email: String(email) } : undefined,
+                    } as any)
+                  }
                   style={({ pressed }) => [s.verifyBadge, s.verifyBadgeMuted, s.verifyCta, pressed && { opacity: 0.88 }]}
                   accessibilityRole="button"
                   accessibilityLabel={t("profile.verify_email_cta")}

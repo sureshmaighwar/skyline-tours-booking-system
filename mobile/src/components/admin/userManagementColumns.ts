@@ -27,14 +27,25 @@ export const EMPLOYEE_TABLE_DATA_COLUMNS: ReportColumnDef[] = [
 export const CUSTOMER_COL_ORDER = ["name", "email", "type", "phone", "joined", "status"] as const;
 export const EMPLOYEE_COL_ORDER = ["name", "email", "type", "phone", "joined", "status"] as const;
 
+/** Fixed column widths for horizontal-scroll table; email uses ellipsis — avoid > ~220 to limit row stretch. */
 export const COL_WIDTH: Record<string, number> = {
-  name: 160,
-  email: 280,
-  type: 130,
-  phone: 120,
-  joined: 112,
-  status: 108,
-  actions: 228,
+  name: 152,
+  email: 200,
+  type: 124,
+  phone: 128,
+  joined: 108,
+  status: 100,
+  actions: 200,
+};
+
+/** Relative flex weights when the table stretches to full viewport width (wide screens). */
+export const COL_FLEX: Record<string, number> = {
+  name: 1.25,
+  email: 2.6,
+  type: 1,
+  phone: 1.1,
+  joined: 0.95,
+  status: 0.85,
 };
 
 const STORAGE_CUSTOMER = "user_mgmt_cols_customers_v1";

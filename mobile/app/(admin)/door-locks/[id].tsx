@@ -127,6 +127,10 @@ export default function AdminDoorLockDetailScreen() {
     void refetchLogs();
   }, [refetch, refetchLogs]);
 
+  const goToDoorLocksList = useCallback(() => {
+    router.replace("/(admin)/door-locks");
+  }, [router]);
+
   const logs = logsData?.results ?? [];
   const offline = lock?.status === "offline" || lock?.status === "error";
 
@@ -160,7 +164,7 @@ export default function AdminDoorLockDetailScreen() {
     return (
       <View style={styles.centered}>
         <Text style={styles.err}>{t("errors.not_found")}</Text>
-        <Button title={t("common.back")} onPress={() => router.back()} variant="outline" className="mt-4" />
+        <Button title={t("common.back")} onPress={goToDoorLocksList} variant="outline" className="mt-4" />
       </View>
     );
   }
@@ -177,7 +181,7 @@ export default function AdminDoorLockDetailScreen() {
     return (
       <View style={styles.centered}>
         <Text style={styles.err}>{t("admin.door_locks.sign_in_hint", { defaultValue: "Sign in to load door locks." })}</Text>
-        <Button title={t("common.back")} onPress={() => router.back()} variant="outline" className="mt-4" />
+        <Button title={t("common.back")} onPress={goToDoorLocksList} variant="outline" className="mt-4" />
       </View>
     );
   }
@@ -192,7 +196,7 @@ export default function AdminDoorLockDetailScreen() {
               ? t("admin.door_locks.forbidden")
               : t("errors.network_error")}
         </Text>
-        <Button title={t("common.back")} onPress={() => router.back()} variant="outline" className="mt-4" />
+        <Button title={t("common.back")} onPress={goToDoorLocksList} variant="outline" className="mt-4" />
       </View>
     );
   }
@@ -216,7 +220,7 @@ export default function AdminDoorLockDetailScreen() {
       refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
     >
       <View style={styles.maxInner}>
-        <Pressable onPress={() => router.back()} style={[styles.backRow, isRTL && styles.rowReverse]}>
+        <Pressable onPress={goToDoorLocksList} style={[styles.backRow, isRTL && styles.rowReverse]}>
           <MaterialCommunityIcons name={isRTL ? "chevron-right" : "chevron-left"} size={24} color={colors.primary} />
           <Text style={styles.backText}>{t("common.back")}</Text>
         </Pressable>

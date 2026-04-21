@@ -190,6 +190,34 @@ export interface AdminReservation {
   guest_last_name?: string | null;
   guest_id_number?: string | null;
   is_guest_booking?: boolean;
+  /** Staff manual entry (guest notes meta) */
+  manual_payment_method?: string | null;
+  arrival_time?: string | null;
+  /** Plain-text guest requests (from notes JSON split); PATCH `special_requests` updates this. */
+  special_requests?: string | null;
+  /** From guest-notes meta; defaults to 1 when absent. */
+  guest_count?: number;
+}
+
+/** POST /admin/reservations/ — staff-created reservation (walk-in / phone). */
+export interface AdminReservationCreateBody {
+  room_id: number;
+  check_in: string;
+  check_out: string;
+  platform_id: number;
+  guest_first_name: string;
+  guest_last_name: string;
+  guest_email?: string;
+  guest_phone: string;
+  guest_id_number: string;
+  check_in_time?: string;
+  payment_method: string;
+  total_payment?: string;
+  actually_paid?: string;
+  mark_fully_paid?: boolean;
+  confirmed?: boolean;
+  special_requests?: string;
+  guest_count?: number;
 }
 
 export interface AdminReservationsParams {
@@ -260,6 +288,48 @@ export async function getAdminReservationById(id: string): Promise<AdminReservat
   const data = unwrap<AdminReservation>(res);
   if (data) return data;
   return (res.data as any)?.data ?? res.data;
+}
+
+export async function createAdminReservation(body: AdminReservationCreateBody): Promise<AdminReservation> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/`, body);
+  const data = unwrap<AdminReservation>(res);
+  if (data) return data;
+  return (res.data as any)?.data ?? res.data;
+}
+
+/** PATCH /admin/reservations/{id}/ — same fields as create, all optional. */
+export interface AdminReservationPatchBody {
+  room_id?: number;
+  platform_id?: number;
+  check_in?: string;
+  check_out?: string;
+  guest_first_name?: string;
+  guest_last_name?: string;
+  guest_email?: string;
+  guest_phone?: string;
+  guest_id_number?: string;
+  guest_count?: number;
+  total_payment?: string;
+  actually_paid?: string;
+  payment_method?: string;
+  check_in_time?: string;
+  special_requests?: string;
+}
+
+export async function patchAdminReservation(id: string, body: AdminReservationPatchBody): Promise<AdminReservation> {
+  const res = await api.patch(`${ADMIN_RESERVATIONS}/${id}/`, body);
+  const data = unwrap<AdminReservation>(res);
+  if (data) return data;
+  return (res.data as any)?.data ?? res.data;
+}
+
+/** Public list under /api/rooms/platforms/ — used for source / OTA pickers. */
+export async function getBookingPlatforms(): Promise<Array<{ id: number; name: string }>> {
+  const res = await api.get("/rooms/platforms/");
+  const raw = unwrap<unknown>(res);
+  if (Array.isArray(raw)) return raw as Array<{ id: number; name: string }>;
+  const o = raw as { results?: Array<{ id: number; name: string }> } | undefined;
+  return o?.results ?? [];
 }
 
 export async function updateAdminReservationStatus(

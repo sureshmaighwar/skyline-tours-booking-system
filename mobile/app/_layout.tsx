@@ -449,5 +449,8 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
+    ...(Platform.OS === "web"
+      ? ({ width: "100%", maxWidth: "100%", minHeight: "100%", alignSelf: "stretch" } as ViewStyle)
+      : null),
   },
 });

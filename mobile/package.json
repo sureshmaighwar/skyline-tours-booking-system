@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "postinstall": "node scripts/ensure-brand-assets.cjs",
     "start": "expo start",
     "android": "node scripts/run-expo-android.cjs",
     "ios": "node scripts/expo-platform-ios.cjs",

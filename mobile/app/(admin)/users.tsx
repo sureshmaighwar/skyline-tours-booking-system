@@ -48,9 +48,11 @@ import {
   getAdminUserTypes,
 } from "@/services/admin.service";
 import { adminStyles } from "@/styles/adminStyles";
+import { edgePaddingX } from "@/styles/responsive";
 import { getErrorMessage } from "@/utils/errorHandler";
 import { ReportColumnGrid } from "@/components/admin/ReportColumnGrid";
 import {
+  COL_FLEX,
   COL_WIDTH,
   CUSTOMER_COL_ORDER,
   CUSTOMER_TABLE_DATA_COLUMNS,
@@ -144,14 +146,121 @@ function TableIconButton({
   );
 }
 
-function TableDataCell({ width, children }: { width: number; children: React.ReactNode }) {
-  return <View style={[styles.tdCell, { width }]}>{children}</View>;
+function TableDataCell({
+  width,
+  colId,
+  fluid,
+  children,
+}: {
+  width: number;
+  colId?: string;
+  fluid?: boolean;
+  children: React.ReactNode;
+}) {
+  const flex = fluid && colId && colId !== "actions" ? COL_FLEX[colId] ?? 1 : undefined;
+  const sizing =
+    flex != null
+      ? { flex, minWidth: width, flexShrink: 1 as const }
+      : { width, maxWidth: width };
+  return (
+    <View style={[styles.tdCell, sizing]}>
+      <View style={styles.tdCellClip}>{children}</View>
+    </View>
+  );
+}
+
+/** Stacked layout for phones / small tablets — avoids ultra-wide tables and cramped action columns. */
+function AdminUserRowCard({
+  rowDir,
+  name,
+  email,
+  typeLabel,
+  phone,
+  joined,
+  isActive,
+  onView,
+  onEdit,
+  onDelete,
+  onToggleBlock,
+}: {
+  rowDir: "row" | "row-reverse";
+  name: string;
+  email: string;
+  typeLabel: string;
+  phone: string;
+  joined: string;
+  isActive: boolean;
+  onView: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onToggleBlock: () => void;
+}) {
+  const { t } = useTranslation();
+  const { width: cardW } = useWindowDimensions();
+  const stackMeta = cardW < 440;
+  return (
+    <View style={[styles.userCard, cardW < 400 && styles.userCardTight]}>
+      <View style={[styles.userCardHeader, { flexDirection: rowDir }]}>
+        <View style={styles.userCardTitleBlock}>
+          <Text style={styles.userCardName} numberOfLines={2}>
+            {name}
+          </Text>
+          <Text style={styles.userCardEmail} numberOfLines={2} ellipsizeMode="tail">
+            {email}
+          </Text>
+        </View>
+        <View style={[styles.statusCell, styles.userCardStatus]}>
+          <View style={[styles.statusDot, { backgroundColor: isActive ? colors.success : colors.error }]} />
+          <Text style={styles.tdSmall} numberOfLines={1}>
+            {isActive ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}
+          </Text>
+        </View>
+      </View>
+      <View
+        style={[
+          styles.userCardMetaRow,
+          { flexDirection: stackMeta ? "column" : rowDir },
+          stackMeta && styles.userCardMetaRowStack,
+        ]}
+      >
+        <View style={[styles.userCardMetaItem, stackMeta && styles.userCardMetaItemFull]}>
+          <Text style={styles.userCardMetaLabel}>{t("admin.users_col_type_short", { defaultValue: "Type" })}</Text>
+          <Text style={styles.userCardMetaValue} numberOfLines={2}>
+            {typeLabel}
+          </Text>
+        </View>
+        <View style={[styles.userCardMetaItem, stackMeta && styles.userCardMetaItemFull]}>
+          <Text style={styles.userCardMetaLabel}>{t("auth.phone")}</Text>
+          <Text style={[styles.userCardMetaValue, styles.userCardPhoneMono]} numberOfLines={1}>
+            {phone}
+          </Text>
+        </View>
+      </View>
+      <Text style={styles.userCardJoined}>
+        {t("admin.users_joined_label", { defaultValue: "Joined" })}: {joined}
+      </Text>
+      <View style={[styles.userCardActions, { flexDirection: rowDir }]}>
+        <TableIconButton name="eye-outline" color={colors.primary} bg="#eff6ff" onPress={onView} label={t("common.view")} />
+        <TableIconButton name="pencil-outline" color={colors.primaryDark} bg="#e0e7ff" onPress={onEdit} label={t("common.edit")} />
+        <TableIconButton name="delete-outline" color={colors.error} bg="#fef2f2" onPress={onDelete} label={t("common.delete")} />
+        <Pressable
+          onPress={onToggleBlock}
+          accessibilityRole="button"
+          accessibilityLabel={isActive ? t("admin.block") : t("admin.unblock")}
+          style={[styles.blockMini, isActive ? styles.blockMiniWarn : styles.blockMiniOk]}
+        >
+          <MaterialCommunityIcons name={isActive ? "lock-outline" : "lock-open-variant-outline"} size={16} color={isActive ? "#b45309" : colors.success} />
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 
 function ThCell({
   colId,
   label,
   width,
+  fluid,
   focused,
   onFocusCol,
   sortable,
@@ -162,6 +271,8 @@ function ThCell({
   colId: string;
   label: string;
   width: number;
+  /** When true, column grows with viewport (wide screens); actions stay fixed width. */
+  fluid?: boolean;
   focused: boolean;
   onFocusCol: (id: string | null) => void;
   sortable?: boolean;
@@ -172,6 +283,9 @@ function ThCell({
 }) {
   const asc = sortField ? activeOrdering === sortField : false;
   const desc = sortField ? activeOrdering === `-${sortField}` : false;
+  const useFlex = Boolean(fluid && colId !== "actions");
+  const flexVal = useFlex ? COL_FLEX[colId] ?? 1 : undefined;
+  const sizing = useFlex && flexVal != null ? { flex: flexVal, minWidth: width, flexShrink: 1 as const } : { width, maxWidth: width };
   return (
     <Pressable
       accessibilityRole="button"
@@ -181,7 +295,7 @@ function ThCell({
       onPress={() => {
         if (sortable && sortField && onSortPress) onSortPress(sortField);
       }}
-      style={[styles.thCell, { width }, focused && styles.thCellFocused]}
+      style={[styles.thCell, sizing, focused && styles.thCellFocused]}
     >
       <View style={styles.thInner}>
         <Text style={styles.thText}>{label}</Text>
@@ -209,7 +323,13 @@ export default function AdminUsersScreen() {
   const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const { width } = useWindowDimensions();
   const isNarrow = width < 560;
+  /** Card list instead of wide table — comfortable on phones and small tablets. */
+  const compactUserList = width < 768;
+  /** Show native / web scrollbar so users discover horizontal scroll on the data table. */
+  const showTableHScrollIndicator = width < 1280;
   const isWideBento = width >= 800;
+  /** Tighter gutters on very small phones so content uses full width. */
+  const screenPadX = edgePaddingX(width);
   const listScrollRef = useRef<ScrollView>(null);
   const urlTabAppliedRef = useRef(false);
   const queryClient = useQueryClient();
@@ -629,6 +749,12 @@ export default function AdminUsersScreen() {
     return Math.max(560, w);
   }, [orderedEmployeeCols]);
 
+  /** Wide viewports: stretch columns to fill screen; narrow: horizontal scroll + fixed min width. */
+  const sectionPadX = spacing[4] * 2;
+  const availableListWidth = Math.max(280, width - sectionPadX);
+  const fluidCustomerTable = !compactUserList && availableListWidth >= customerTableMinWidth;
+  const fluidEmployeeTable = !compactUserList && availableListWidth >= employeeTableMinWidth;
+
   const setCustomerColsSafe = useCallback((ids: string[]) => {
     const next = ids.filter((id) => CUSTOMER_TABLE_DATA_COLUMNS.some((c) => c.id === id));
     if (next.length === 0) return;
@@ -937,7 +1063,7 @@ export default function AdminUsersScreen() {
           ) : undefined
         }
       >
-        <View style={styles.hero}>
+        <View style={[styles.hero, { paddingHorizontal: screenPadX }]}>
           <View style={[styles.heroTop, { flexDirection: rowDir }]}>
             <View style={styles.heroTitles}>
               <Text style={styles.heroKicker}>{t("admin.users", { defaultValue: "Users" })}</Text>
@@ -992,10 +1118,10 @@ export default function AdminUsersScreen() {
         </View>
 
         {subTab === "customers" && (
-          <View style={styles.section}>
+          <View style={[styles.section, { paddingHorizontal: screenPadX }]}>
             <View style={[styles.toolbarCard, isNarrow && styles.toolbarCardStack]}>
-              <View style={[styles.toolbarRow, { flexDirection: rowDir }]}>
-                <View style={styles.searchGrow}>
+              <View style={[styles.toolbarRow, { flexDirection: isNarrow ? "column" : rowDir }, isNarrow && styles.toolbarRowNarrow]}>
+                <View style={[styles.searchGrow, isNarrow && styles.searchGrowStretch]}>
                   <SearchBar
                     value={searchInput}
                     onChangeText={setSearchInput}
@@ -1006,7 +1132,7 @@ export default function AdminUsersScreen() {
                   title={t("admin.add_customer", { defaultValue: "Add customer" })}
                   onPress={openAddCustomer}
                   size="sm"
-                  style={styles.toolbarBtn}
+                  style={[styles.toolbarBtn, isNarrow && styles.toolbarBtnBlock]}
                 />
               </View>
               <View style={[styles.dateRangeRow, { flexDirection: rowDir }]}>
@@ -1057,145 +1183,340 @@ export default function AdminUsersScreen() {
               </View>
             ) : (
               <>
-                <View style={styles.tableShell}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled style={styles.tableHScroll}>
-                    <View style={[styles.tableMinWidth, { minWidth: customerTableMinWidth }]}>
-                      <View style={[styles.thead, { flexDirection: rowDir }]}>
-                        {orderedCustomerCols.map((cid) => {
-                          const def = CUSTOMER_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
-                          if (!def) return null;
-                          const sf = USER_TABLE_SORT_FIELD[cid];
-                          return (
-                            <ThCell
-                              key={cid}
-                              colId={cid}
-                              label={def.label}
-                              width={COL_WIDTH[cid] ?? 120}
-                              focused={focusedTh === `c-${cid}`}
-                              onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
-                              sortable={!!sf}
-                              sortField={sf}
-                              activeOrdering={customerOrdering}
-                              onSortPress={sf ? () => cycleCustomerSort(sf) : undefined}
-                            />
-                          );
-                        })}
-                        <ThCell
-                          colId="actions"
-                          label={t("admin.col_actions", { defaultValue: "Actions" })}
-                          width={COL_WIDTH.actions}
-                          focused={focusedTh === "c-actions"}
-                          onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
-                        />
+                {compactUserList ? (
+                  <View style={styles.cardList}>
+                    {customers.length === 0 ? (
+                      <View style={styles.tableEmpty}>
+                        <MaterialCommunityIcons name="account-search-outline" size={40} color={colors.gray300} />
+                        <Text style={styles.tableEmptyText}>{t("admin.users_empty_customers", { defaultValue: "No customers match your filters." })}</Text>
                       </View>
-                      <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
-                        {customers.length === 0 ? (
-                          <View style={styles.tableEmpty}>
-                            <MaterialCommunityIcons name="account-search-outline" size={40} color={colors.gray300} />
-                            <Text style={styles.tableEmptyText}>{t("admin.users_empty_customers", { defaultValue: "No customers match your filters." })}</Text>
-                          </View>
-                        ) : displayedCustomers.length === 0 ? (
-                          <View style={styles.tableEmpty}>
-                            <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
-                            <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
-                          </View>
-                        ) : (
-                          displayedCustomers.map((item: Record<string, unknown>, index: number) => {
-                            const id = String(item.id ?? item.uuid ?? item.email);
-                            const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
-                            const active = item.is_active !== false;
+                    ) : displayedCustomers.length === 0 ? (
+                      <View style={styles.tableEmpty}>
+                        <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                        <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                      </View>
+                    ) : (
+                      displayedCustomers.map((item: Record<string, unknown>) => {
+                        const id = String(item.id ?? item.uuid ?? item.email);
+                        const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                        const active = item.is_active !== false;
+                        return (
+                          <AdminUserRowCard
+                            key={`cust-card-${id}`}
+                            rowDir={rowDir}
+                            name={name}
+                            email={String(item.email ?? "—")}
+                            typeLabel={String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                            phone={String(item.phone ?? "—")}
+                            joined={formatJoinedCell(item.date_joined ?? item.created_at)}
+                            isActive={active}
+                            onView={() => openViewCustomer(item as never)}
+                            onEdit={() => openEditCustomer(item as never)}
+                            onDelete={() => setDeleteCustomerId(id)}
+                            onToggleBlock={() => handleBlockPress(id, active, "customer")}
+                          />
+                        );
+                      })
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.tableShell}>
+                    {!fluidCustomerTable && showTableHScrollIndicator ? (
+                      <Text style={styles.tableScrollHint}>{t("admin.users_table_scroll_hint", { defaultValue: "Scroll horizontally to see all columns." })}</Text>
+                    ) : null}
+                    {fluidCustomerTable ? (
+                      <View style={styles.tableFluidOuter}>
+                        <View style={[styles.thead, { flexDirection: rowDir, width: "100%" }]}>
+                          {orderedCustomerCols.map((cid) => {
+                            const def = CUSTOMER_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
+                            if (!def) return null;
+                            const sf = USER_TABLE_SORT_FIELD[cid];
                             return (
-                              <View key={`cust-${id}`} style={[styles.tr, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir }]}>
-                                {orderedCustomerCols.map((cid) => {
-                                  const w = COL_WIDTH[cid] ?? 120;
-                                  if (cid === "name")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.td} numberOfLines={2}>
-                                          {name}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "email")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={3} ellipsizeMode="tail">
-                                          {String(item.email ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "type")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={2}>
-                                          {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "phone")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={2}>
-                                          {String(item.phone ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "joined")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={1}>
-                                          {formatJoinedCell(item.date_joined ?? item.created_at)}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "status")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <View style={styles.statusCell}>
-                                          <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
-                                          <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
-                                        </View>
-                                      </TableDataCell>
-                                    );
-                                  return null;
-                                })}
-                                <View style={[styles.tdCell, { width: COL_WIDTH.actions }, styles.actionsCell, { flexDirection: rowDir }]}>
-                                  <TableIconButton
-                                    name="eye-outline"
-                                    color={colors.primary}
-                                    bg="#eff6ff"
-                                    onPress={() => openViewCustomer(item as never)}
-                                    label={t("common.view")}
-                                  />
-                                  <TableIconButton
-                                    name="pencil-outline"
-                                    color={colors.primaryDark}
-                                    bg="#e0e7ff"
-                                    onPress={() => openEditCustomer(item as never)}
-                                    label={t("common.edit")}
-                                  />
-                                  <TableIconButton
-                                    name="delete-outline"
-                                    color={colors.error}
-                                    bg="#fef2f2"
-                                    onPress={() => setDeleteCustomerId(id)}
-                                    label={t("common.delete")}
-                                  />
-                                  <Pressable
-                                    onPress={() => handleBlockPress(id, active, "customer")}
-                                    style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
-                                  >
-                                    <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
-                                  </Pressable>
-                                </View>
-                              </View>
+                              <ThCell
+                                key={cid}
+                                colId={cid}
+                                label={def.label}
+                                width={COL_WIDTH[cid] ?? 120}
+                                fluid
+                                focused={focusedTh === `c-${cid}`}
+                                onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
+                                sortable={!!sf}
+                                sortField={sf}
+                                activeOrdering={customerOrdering}
+                                onSortPress={sf ? () => cycleCustomerSort(sf) : undefined}
+                              />
                             );
-                          })
-                        )}
+                          })}
+                          <ThCell
+                            colId="actions"
+                            label={t("admin.col_actions", { defaultValue: "Actions" })}
+                            width={COL_WIDTH.actions}
+                            focused={focusedTh === "c-actions"}
+                            onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
+                          />
+                        </View>
+                        <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
+                          {customers.length === 0 ? (
+                            <View style={styles.tableEmpty}>
+                              <MaterialCommunityIcons name="account-search-outline" size={40} color={colors.gray300} />
+                              <Text style={styles.tableEmptyText}>{t("admin.users_empty_customers", { defaultValue: "No customers match your filters." })}</Text>
+                            </View>
+                          ) : displayedCustomers.length === 0 ? (
+                            <View style={styles.tableEmpty}>
+                              <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                              <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                            </View>
+                          ) : (
+                            displayedCustomers.map((item: Record<string, unknown>, index: number) => {
+                              const id = String(item.id ?? item.uuid ?? item.email);
+                              const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                              const active = item.is_active !== false;
+                              return (
+                                <View
+                                  key={`cust-${id}`}
+                                  style={[styles.tr, styles.trFluid, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir, width: "100%" }]}
+                                >
+                                  {orderedCustomerCols.map((cid) => {
+                                    const w = COL_WIDTH[cid] ?? 120;
+                                    if (cid === "name")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.td} numberOfLines={2}>
+                                            {name}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "email")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={2} ellipsizeMode="tail">
+                                            {String(item.email ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "type")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={2}>
+                                            {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "phone")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={1}>
+                                            {String(item.phone ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "joined")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={1}>
+                                            {formatJoinedCell(item.date_joined ?? item.created_at)}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "status")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <View style={styles.statusCell}>
+                                            <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
+                                            <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
+                                          </View>
+                                        </TableDataCell>
+                                      );
+                                    return null;
+                                  })}
+                                  <View
+                                    style={[
+                                      styles.tdCell,
+                                      { width: COL_WIDTH.actions, maxWidth: COL_WIDTH.actions, flexShrink: 0 },
+                                      styles.actionsCell,
+                                      { flexDirection: rowDir },
+                                    ]}
+                                  >
+                                    <TableIconButton
+                                      name="eye-outline"
+                                      color={colors.primary}
+                                      bg="#eff6ff"
+                                      onPress={() => openViewCustomer(item as never)}
+                                      label={t("common.view")}
+                                    />
+                                    <TableIconButton
+                                      name="pencil-outline"
+                                      color={colors.primaryDark}
+                                      bg="#e0e7ff"
+                                      onPress={() => openEditCustomer(item as never)}
+                                      label={t("common.edit")}
+                                    />
+                                    <TableIconButton
+                                      name="delete-outline"
+                                      color={colors.error}
+                                      bg="#fef2f2"
+                                      onPress={() => setDeleteCustomerId(id)}
+                                      label={t("common.delete")}
+                                    />
+                                    <Pressable
+                                      onPress={() => handleBlockPress(id, active, "customer")}
+                                      style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
+                                    >
+                                      <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
+                                    </Pressable>
+                                  </View>
+                                </View>
+                              );
+                            })
+                          )}
+                        </ScrollView>
+                      </View>
+                    ) : (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={showTableHScrollIndicator}
+                        nestedScrollEnabled
+                        style={styles.tableHScroll}
+                      >
+                        <View style={[styles.tableMinWidth, { minWidth: customerTableMinWidth }]}>
+                          <View style={[styles.thead, { flexDirection: rowDir }]}>
+                            {orderedCustomerCols.map((cid) => {
+                              const def = CUSTOMER_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
+                              if (!def) return null;
+                              const sf = USER_TABLE_SORT_FIELD[cid];
+                              return (
+                                <ThCell
+                                  key={cid}
+                                  colId={cid}
+                                  label={def.label}
+                                  width={COL_WIDTH[cid] ?? 120}
+                                  focused={focusedTh === `c-${cid}`}
+                                  onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
+                                  sortable={!!sf}
+                                  sortField={sf}
+                                  activeOrdering={customerOrdering}
+                                  onSortPress={sf ? () => cycleCustomerSort(sf) : undefined}
+                                />
+                              );
+                            })}
+                            <ThCell
+                              colId="actions"
+                              label={t("admin.col_actions", { defaultValue: "Actions" })}
+                              width={COL_WIDTH.actions}
+                              focused={focusedTh === "c-actions"}
+                              onFocusCol={(id) => setFocusedTh(id ? `c-${id}` : null)}
+                            />
+                          </View>
+                          <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
+                            {customers.length === 0 ? (
+                              <View style={styles.tableEmpty}>
+                                <MaterialCommunityIcons name="account-search-outline" size={40} color={colors.gray300} />
+                                <Text style={styles.tableEmptyText}>{t("admin.users_empty_customers", { defaultValue: "No customers match your filters." })}</Text>
+                              </View>
+                            ) : displayedCustomers.length === 0 ? (
+                              <View style={styles.tableEmpty}>
+                                <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                                <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                              </View>
+                            ) : (
+                              displayedCustomers.map((item: Record<string, unknown>, index: number) => {
+                                const id = String(item.id ?? item.uuid ?? item.email);
+                                const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                                const active = item.is_active !== false;
+                                return (
+                                  <View key={`cust-${id}`} style={[styles.tr, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir }]}>
+                                    {orderedCustomerCols.map((cid) => {
+                                      const w = COL_WIDTH[cid] ?? 120;
+                                      if (cid === "name")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.td} numberOfLines={2}>
+                                              {name}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "email")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={2} ellipsizeMode="tail">
+                                              {String(item.email ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "type")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={2}>
+                                              {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "phone")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={1}>
+                                              {String(item.phone ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "joined")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={1}>
+                                              {formatJoinedCell(item.date_joined ?? item.created_at)}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "status")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <View style={styles.statusCell}>
+                                              <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
+                                              <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
+                                            </View>
+                                          </TableDataCell>
+                                        );
+                                      return null;
+                                    })}
+                                    <View style={[styles.tdCell, { width: COL_WIDTH.actions, maxWidth: COL_WIDTH.actions }, styles.actionsCell, { flexDirection: rowDir }]}>
+                                      <TableIconButton
+                                        name="eye-outline"
+                                        color={colors.primary}
+                                        bg="#eff6ff"
+                                        onPress={() => openViewCustomer(item as never)}
+                                        label={t("common.view")}
+                                      />
+                                      <TableIconButton
+                                        name="pencil-outline"
+                                        color={colors.primaryDark}
+                                        bg="#e0e7ff"
+                                        onPress={() => openEditCustomer(item as never)}
+                                        label={t("common.edit")}
+                                      />
+                                      <TableIconButton
+                                        name="delete-outline"
+                                        color={colors.error}
+                                        bg="#fef2f2"
+                                        onPress={() => setDeleteCustomerId(id)}
+                                        label={t("common.delete")}
+                                      />
+                                      <Pressable
+                                        onPress={() => handleBlockPress(id, active, "customer")}
+                                        style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
+                                      >
+                                        <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
+                                      </Pressable>
+                                    </View>
+                                  </View>
+                                );
+                              })
+                            )}
+                          </ScrollView>
+                        </View>
                       </ScrollView>
-                    </View>
-                  </ScrollView>
-                </View>
+                    )}
+                  </View>
+                )}
                 {totalCustomers > 0 &&
                   renderPagination(customersPage, customerTotalPages, totalCustomers, customerFrom, customerTo, !!data?.previous, !!data?.next, setCustomersPage)}
               </>
@@ -1204,10 +1525,10 @@ export default function AdminUsersScreen() {
         )}
 
         {subTab === "employees" && (
-          <View style={styles.section}>
+          <View style={[styles.section, { paddingHorizontal: screenPadX }]}>
             <View style={[styles.toolbarCard, isNarrow && styles.toolbarCardStack]}>
-              <View style={[styles.toolbarRow, { flexDirection: rowDir }]}>
-                <View style={styles.searchGrow}>
+              <View style={[styles.toolbarRow, { flexDirection: isNarrow ? "column" : rowDir }, isNarrow && styles.toolbarRowNarrow]}>
+                <View style={[styles.searchGrow, isNarrow && styles.searchGrowStretch]}>
                   <SearchBar
                     value={searchInput}
                     onChangeText={setSearchInput}
@@ -1218,7 +1539,7 @@ export default function AdminUsersScreen() {
                   title={t("admin.add_employee", { defaultValue: "Add employee" })}
                   onPress={openAddEmployee}
                   size="sm"
-                  style={styles.toolbarBtn}
+                  style={[styles.toolbarBtn, isNarrow && styles.toolbarBtnBlock]}
                 />
               </View>
               <View style={[styles.dateRangeRow, { flexDirection: rowDir }]}>
@@ -1269,145 +1590,340 @@ export default function AdminUsersScreen() {
               </View>
             ) : (
               <>
-                <View style={styles.tableShell}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled style={styles.tableHScroll}>
-                    <View style={[styles.tableMinWidth, { minWidth: employeeTableMinWidth }]}>
-                      <View style={[styles.thead, { flexDirection: rowDir }]}>
-                        {orderedEmployeeCols.map((cid) => {
-                          const def = EMPLOYEE_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
-                          if (!def) return null;
-                          const sf = USER_TABLE_SORT_FIELD[cid];
-                          return (
-                            <ThCell
-                              key={cid}
-                              colId={cid}
-                              label={def.label}
-                              width={COL_WIDTH[cid] ?? 120}
-                              focused={focusedTh === `e-${cid}`}
-                              onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
-                              sortable={!!sf}
-                              sortField={sf}
-                              activeOrdering={employeeOrdering}
-                              onSortPress={sf ? () => cycleEmployeeSort(sf) : undefined}
-                            />
-                          );
-                        })}
-                        <ThCell
-                          colId="actions"
-                          label={t("admin.col_actions", { defaultValue: "Actions" })}
-                          width={COL_WIDTH.actions}
-                          focused={focusedTh === "e-actions"}
-                          onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
-                        />
+                {compactUserList ? (
+                  <View style={styles.cardList}>
+                    {employees.length === 0 ? (
+                      <View style={styles.tableEmpty}>
+                        <MaterialCommunityIcons name="account-off-outline" size={40} color={colors.gray300} />
+                        <Text style={styles.tableEmptyText}>{t("admin.users_empty_employees", { defaultValue: "No employees yet. Add one with the button above." })}</Text>
                       </View>
-                      <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
-                        {employees.length === 0 ? (
-                          <View style={styles.tableEmpty}>
-                            <MaterialCommunityIcons name="account-off-outline" size={40} color={colors.gray300} />
-                            <Text style={styles.tableEmptyText}>{t("admin.users_empty_employees", { defaultValue: "No employees yet. Add one with the button above." })}</Text>
-                          </View>
-                        ) : displayedEmployees.length === 0 ? (
-                          <View style={styles.tableEmpty}>
-                            <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
-                            <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
-                          </View>
-                        ) : (
-                          displayedEmployees.map((item: Record<string, unknown>, index: number) => {
-                            const id = String(item.id ?? item.uuid ?? item.email);
-                            const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
-                            const active = item.is_active !== false;
+                    ) : displayedEmployees.length === 0 ? (
+                      <View style={styles.tableEmpty}>
+                        <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                        <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                      </View>
+                    ) : (
+                      displayedEmployees.map((item: Record<string, unknown>) => {
+                        const id = String(item.id ?? item.uuid ?? item.email);
+                        const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                        const active = item.is_active !== false;
+                        return (
+                          <AdminUserRowCard
+                            key={`emp-card-${id}`}
+                            rowDir={rowDir}
+                            name={name}
+                            email={String(item.email ?? "—")}
+                            typeLabel={String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                            phone={String(item.phone ?? "—")}
+                            joined={formatJoinedCell(item.date_joined ?? item.created_at)}
+                            isActive={active}
+                            onView={() => openViewEmployee(item as never)}
+                            onEdit={() => openEditEmployee(item as never)}
+                            onDelete={() => setDeleteEmployeeId(id)}
+                            onToggleBlock={() => handleBlockPress(id, active, "employee")}
+                          />
+                        );
+                      })
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.tableShell}>
+                    {!fluidEmployeeTable && showTableHScrollIndicator ? (
+                      <Text style={styles.tableScrollHint}>{t("admin.users_table_scroll_hint", { defaultValue: "Scroll horizontally to see all columns." })}</Text>
+                    ) : null}
+                    {fluidEmployeeTable ? (
+                      <View style={styles.tableFluidOuter}>
+                        <View style={[styles.thead, { flexDirection: rowDir, width: "100%" }]}>
+                          {orderedEmployeeCols.map((cid) => {
+                            const def = EMPLOYEE_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
+                            if (!def) return null;
+                            const sf = USER_TABLE_SORT_FIELD[cid];
                             return (
-                              <View key={`emp-${id}`} style={[styles.tr, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir }]}>
-                                {orderedEmployeeCols.map((cid) => {
-                                  const w = COL_WIDTH[cid] ?? 120;
-                                  if (cid === "name")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.td} numberOfLines={2}>
-                                          {name}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "email")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={3} ellipsizeMode="tail">
-                                          {String(item.email ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "type")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={2}>
-                                          {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "phone")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={2}>
-                                          {String(item.phone ?? "—")}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "joined")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <Text style={styles.tdMuted} numberOfLines={1}>
-                                          {formatJoinedCell(item.date_joined ?? item.created_at)}
-                                        </Text>
-                                      </TableDataCell>
-                                    );
-                                  if (cid === "status")
-                                    return (
-                                      <TableDataCell key={cid} width={w}>
-                                        <View style={styles.statusCell}>
-                                          <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
-                                          <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
-                                        </View>
-                                      </TableDataCell>
-                                    );
-                                  return null;
-                                })}
-                                <View style={[styles.tdCell, { width: COL_WIDTH.actions }, styles.actionsCell, { flexDirection: rowDir }]}>
-                                  <TableIconButton
-                                    name="eye-outline"
-                                    color={colors.primary}
-                                    bg="#eff6ff"
-                                    onPress={() => openViewEmployee(item as never)}
-                                    label={t("common.view")}
-                                  />
-                                  <TableIconButton
-                                    name="pencil-outline"
-                                    color={colors.primaryDark}
-                                    bg="#e0e7ff"
-                                    onPress={() => openEditEmployee(item as never)}
-                                    label={t("common.edit")}
-                                  />
-                                  <TableIconButton
-                                    name="delete-outline"
-                                    color={colors.error}
-                                    bg="#fef2f2"
-                                    onPress={() => setDeleteEmployeeId(id)}
-                                    label={t("common.delete")}
-                                  />
-                                  <Pressable
-                                    onPress={() => handleBlockPress(id, active, "employee")}
-                                    style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
-                                  >
-                                    <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
-                                  </Pressable>
-                                </View>
-                              </View>
+                              <ThCell
+                                key={cid}
+                                colId={cid}
+                                label={def.label}
+                                width={COL_WIDTH[cid] ?? 120}
+                                fluid
+                                focused={focusedTh === `e-${cid}`}
+                                onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
+                                sortable={!!sf}
+                                sortField={sf}
+                                activeOrdering={employeeOrdering}
+                                onSortPress={sf ? () => cycleEmployeeSort(sf) : undefined}
+                              />
                             );
-                          })
-                        )}
+                          })}
+                          <ThCell
+                            colId="actions"
+                            label={t("admin.col_actions", { defaultValue: "Actions" })}
+                            width={COL_WIDTH.actions}
+                            focused={focusedTh === "e-actions"}
+                            onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
+                          />
+                        </View>
+                        <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
+                          {employees.length === 0 ? (
+                            <View style={styles.tableEmpty}>
+                              <MaterialCommunityIcons name="account-off-outline" size={40} color={colors.gray300} />
+                              <Text style={styles.tableEmptyText}>{t("admin.users_empty_employees", { defaultValue: "No employees yet. Add one with the button above." })}</Text>
+                            </View>
+                          ) : displayedEmployees.length === 0 ? (
+                            <View style={styles.tableEmpty}>
+                              <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                              <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                            </View>
+                          ) : (
+                            displayedEmployees.map((item: Record<string, unknown>, index: number) => {
+                              const id = String(item.id ?? item.uuid ?? item.email);
+                              const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                              const active = item.is_active !== false;
+                              return (
+                                <View
+                                  key={`emp-${id}`}
+                                  style={[styles.tr, styles.trFluid, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir, width: "100%" }]}
+                                >
+                                  {orderedEmployeeCols.map((cid) => {
+                                    const w = COL_WIDTH[cid] ?? 120;
+                                    if (cid === "name")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.td} numberOfLines={2}>
+                                            {name}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "email")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={2} ellipsizeMode="tail">
+                                            {String(item.email ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "type")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={2}>
+                                            {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "phone")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={1}>
+                                            {String(item.phone ?? "—")}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "joined")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <Text style={styles.tdMuted} numberOfLines={1}>
+                                            {formatJoinedCell(item.date_joined ?? item.created_at)}
+                                          </Text>
+                                        </TableDataCell>
+                                      );
+                                    if (cid === "status")
+                                      return (
+                                        <TableDataCell key={cid} colId={cid} fluid width={w}>
+                                          <View style={styles.statusCell}>
+                                            <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
+                                            <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
+                                          </View>
+                                        </TableDataCell>
+                                      );
+                                    return null;
+                                  })}
+                                  <View
+                                    style={[
+                                      styles.tdCell,
+                                      { width: COL_WIDTH.actions, maxWidth: COL_WIDTH.actions, flexShrink: 0 },
+                                      styles.actionsCell,
+                                      { flexDirection: rowDir },
+                                    ]}
+                                  >
+                                    <TableIconButton
+                                      name="eye-outline"
+                                      color={colors.primary}
+                                      bg="#eff6ff"
+                                      onPress={() => openViewEmployee(item as never)}
+                                      label={t("common.view")}
+                                    />
+                                    <TableIconButton
+                                      name="pencil-outline"
+                                      color={colors.primaryDark}
+                                      bg="#e0e7ff"
+                                      onPress={() => openEditEmployee(item as never)}
+                                      label={t("common.edit")}
+                                    />
+                                    <TableIconButton
+                                      name="delete-outline"
+                                      color={colors.error}
+                                      bg="#fef2f2"
+                                      onPress={() => setDeleteEmployeeId(id)}
+                                      label={t("common.delete")}
+                                    />
+                                    <Pressable
+                                      onPress={() => handleBlockPress(id, active, "employee")}
+                                      style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
+                                    >
+                                      <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
+                                    </Pressable>
+                                  </View>
+                                </View>
+                              );
+                            })
+                          )}
+                        </ScrollView>
+                      </View>
+                    ) : (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={showTableHScrollIndicator}
+                        nestedScrollEnabled
+                        style={styles.tableHScroll}
+                      >
+                        <View style={[styles.tableMinWidth, { minWidth: employeeTableMinWidth }]}>
+                          <View style={[styles.thead, { flexDirection: rowDir }]}>
+                            {orderedEmployeeCols.map((cid) => {
+                              const def = EMPLOYEE_TABLE_DATA_COLUMNS.find((c) => c.id === cid);
+                              if (!def) return null;
+                              const sf = USER_TABLE_SORT_FIELD[cid];
+                              return (
+                                <ThCell
+                                  key={cid}
+                                  colId={cid}
+                                  label={def.label}
+                                  width={COL_WIDTH[cid] ?? 120}
+                                  focused={focusedTh === `e-${cid}`}
+                                  onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
+                                  sortable={!!sf}
+                                  sortField={sf}
+                                  activeOrdering={employeeOrdering}
+                                  onSortPress={sf ? () => cycleEmployeeSort(sf) : undefined}
+                                />
+                              );
+                            })}
+                            <ThCell
+                              colId="actions"
+                              label={t("admin.col_actions", { defaultValue: "Actions" })}
+                              width={COL_WIDTH.actions}
+                              focused={focusedTh === "e-actions"}
+                              onFocusCol={(id) => setFocusedTh(id ? `e-${id}` : null)}
+                            />
+                          </View>
+                          <ScrollView style={styles.tableBody} nestedScrollEnabled showsVerticalScrollIndicator>
+                            {employees.length === 0 ? (
+                              <View style={styles.tableEmpty}>
+                                <MaterialCommunityIcons name="account-off-outline" size={40} color={colors.gray300} />
+                                <Text style={styles.tableEmptyText}>{t("admin.users_empty_employees", { defaultValue: "No employees yet. Add one with the button above." })}</Text>
+                              </View>
+                            ) : displayedEmployees.length === 0 ? (
+                              <View style={styles.tableEmpty}>
+                                <MaterialCommunityIcons name="filter-remove-outline" size={40} color={colors.gray300} />
+                                <Text style={styles.tableEmptyText}>{t("admin.users_table_filter_empty", { defaultValue: "No rows match the table filter." })}</Text>
+                              </View>
+                            ) : (
+                              displayedEmployees.map((item: Record<string, unknown>, index: number) => {
+                                const id = String(item.id ?? item.uuid ?? item.email);
+                                const name = [item.first_name, item.last_name].filter(Boolean).join(" ") || String(item.email ?? "—");
+                                const active = item.is_active !== false;
+                                return (
+                                  <View key={`emp-${id}`} style={[styles.tr, index % 2 === 1 && styles.trAlt, { flexDirection: rowDir }]}>
+                                    {orderedEmployeeCols.map((cid) => {
+                                      const w = COL_WIDTH[cid] ?? 120;
+                                      if (cid === "name")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.td} numberOfLines={2}>
+                                              {name}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "email")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={[styles.tdMuted, styles.tdEmail]} numberOfLines={2} ellipsizeMode="tail">
+                                              {String(item.email ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "type")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={2}>
+                                              {String((item.user_type as { type?: string } | undefined)?.type ?? item.role ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "phone")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={1}>
+                                              {String(item.phone ?? "—")}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "joined")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <Text style={styles.tdMuted} numberOfLines={1}>
+                                              {formatJoinedCell(item.date_joined ?? item.created_at)}
+                                            </Text>
+                                          </TableDataCell>
+                                        );
+                                      if (cid === "status")
+                                        return (
+                                          <TableDataCell key={cid} width={w}>
+                                            <View style={styles.statusCell}>
+                                              <View style={[styles.statusDot, { backgroundColor: active ? colors.success : colors.error }]} />
+                                              <Text style={styles.tdSmall}>{active ? t("admin.active", { defaultValue: "Active" }) : t("admin.blocked", { defaultValue: "Blocked" })}</Text>
+                                            </View>
+                                          </TableDataCell>
+                                        );
+                                      return null;
+                                    })}
+                                    <View style={[styles.tdCell, { width: COL_WIDTH.actions, maxWidth: COL_WIDTH.actions }, styles.actionsCell, { flexDirection: rowDir }]}>
+                                      <TableIconButton
+                                        name="eye-outline"
+                                        color={colors.primary}
+                                        bg="#eff6ff"
+                                        onPress={() => openViewEmployee(item as never)}
+                                        label={t("common.view")}
+                                      />
+                                      <TableIconButton
+                                        name="pencil-outline"
+                                        color={colors.primaryDark}
+                                        bg="#e0e7ff"
+                                        onPress={() => openEditEmployee(item as never)}
+                                        label={t("common.edit")}
+                                      />
+                                      <TableIconButton
+                                        name="delete-outline"
+                                        color={colors.error}
+                                        bg="#fef2f2"
+                                        onPress={() => setDeleteEmployeeId(id)}
+                                        label={t("common.delete")}
+                                      />
+                                      <Pressable
+                                        onPress={() => handleBlockPress(id, active, "employee")}
+                                        style={[styles.blockMini, active ? styles.blockMiniWarn : styles.blockMiniOk]}
+                                      >
+                                        <MaterialCommunityIcons name={active ? "lock-outline" : "lock-open-variant-outline"} size={16} color={active ? "#b45309" : colors.success} />
+                                      </Pressable>
+                                    </View>
+                                  </View>
+                                );
+                              })
+                            )}
+                          </ScrollView>
+                        </View>
                       </ScrollView>
-                    </View>
-                  </ScrollView>
-                </View>
+                    )}
+                  </View>
+                )}
                 {totalEmployees > 0 &&
                   renderPagination(
                     employeesPage,
@@ -1425,7 +1941,7 @@ export default function AdminUsersScreen() {
         )}
 
         {subTab === "roles" && (
-          <View style={styles.section}>
+          <View style={[styles.section, { paddingHorizontal: screenPadX }]}>
             <View style={styles.rolesHeroPanel}>
               <Text style={styles.rolesHeroEyebrow}>{t("admin.roles_eyebrow", { defaultValue: "Access model" })}</Text>
               <Text style={styles.rolesHeroTitle}>{t("admin.roles_bento_title", { defaultValue: "Roles & permissions" })}</Text>
@@ -1841,10 +2357,13 @@ export default function AdminUsersScreen() {
 }
 
 const styles = StyleSheet.create({
-  mainScroll: { flex: 1 },
-  mainScrollContent: { paddingBottom: spacing[10], flexGrow: 1 },
+  mainScroll: { flex: 1, width: "100%", alignSelf: "stretch" },
+  mainScrollContent: { paddingBottom: spacing[10], flexGrow: 1, width: "100%", maxWidth: "100%", alignSelf: "stretch" },
   hero: {
+    width: "100%",
+    alignSelf: "stretch",
     paddingHorizontal: spacing[4],
+    /* paddingHorizontal overridden per breakpoint via edgePaddingX */
     paddingTop: spacing[4],
     paddingBottom: spacing[3],
     backgroundColor: "#f8fafc",
@@ -1897,7 +2416,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   heroFiltersLabel: { ...typography.xs, fontWeight: "800", color: colors.gray500, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: spacing[2] },
-  section: { paddingHorizontal: spacing[4], paddingTop: spacing[4] },
+  section: { paddingHorizontal: spacing[4], paddingTop: spacing[4], width: "100%", maxWidth: "100%", alignSelf: "stretch" },
   toolbarCard: {
     backgroundColor: colors.white,
     borderRadius: radius.xl,
@@ -1910,6 +2429,9 @@ const styles = StyleSheet.create({
   },
   toolbarCardStack: {},
   toolbarRow: { alignItems: "center", gap: spacing[3], marginBottom: spacing[2] },
+  toolbarRowNarrow: { alignItems: "stretch" },
+  searchGrowStretch: { flex: 0, minWidth: "100%", width: "100%" as const },
+  toolbarBtnBlock: { alignSelf: "stretch" },
   dateRangeRow: {
     alignItems: "center",
     gap: spacing[2],
@@ -1988,9 +2510,28 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
     overflow: "hidden",
+    alignSelf: "stretch",
+    width: "100%",
+    maxWidth: "100%",
     ...shadows.sm,
   },
-  tableHScroll: {},
+  tableScrollHint: {
+    ...typography.xs,
+    color: colors.gray500,
+    paddingHorizontal: spacing[3],
+    paddingTop: spacing[2],
+    paddingBottom: spacing[1],
+    fontStyle: "italic",
+  },
+  tableHScroll: { flexGrow: 0 },
+  tableFluidOuter: {
+    width: "100%",
+    alignSelf: "stretch",
+    flex: 1,
+  },
+  trFluid: {
+    alignSelf: "stretch",
+  },
   tableMinWidth: { minWidth: 720 },
   thead: {
     backgroundColor: "#172554",
@@ -2036,17 +2577,48 @@ const styles = StyleSheet.create({
   tdMuted: { ...typography.sm, fontWeight: "700", color: colors.gray700, flexShrink: 1 },
   tdEmail: {
     fontWeight: "700",
-    ...(Platform.OS === "web"
-      ? ({
-          wordBreak: "break-all" as const,
-          overflowWrap: "anywhere" as const,
-        } as object)
-      : {}),
   },
   tdSmall: { ...typography.xs, fontWeight: "700", color: colors.gray800 },
   statusCell: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
-  actionsCell: { gap: 6, flexWrap: "wrap", justifyContent: "flex-start", alignItems: "center" },
+  actionsCell: { gap: 6, flexWrap: "wrap", justifyContent: "flex-start", alignItems: "center", alignContent: "center" },
+  cardList: { gap: spacing[3], width: "100%", maxWidth: "100%", alignSelf: "stretch" },
+  userCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[4],
+    width: "100%",
+    maxWidth: "100%",
+    ...shadows.sm,
+    ...(Platform.OS === "web" ? ({ boxShadow: "0 2px 12px rgba(15, 23, 42, 0.06)" } as object) : {}),
+  },
+  userCardTight: {
+    padding: spacing[3],
+  },
+  userCardHeader: { alignItems: "flex-start", justifyContent: "space-between", gap: spacing[3], marginBottom: spacing[2] },
+  userCardTitleBlock: { flex: 1, minWidth: 0 },
+  userCardName: { ...typography.base, fontWeight: "800", color: colors.gray900 },
+  userCardEmail: { ...typography.sm, fontWeight: "600", color: colors.primary, marginTop: 4 },
+  userCardStatus: { flexShrink: 0 },
+  userCardMetaRow: { flexWrap: "wrap", gap: spacing[3], marginBottom: spacing[2] },
+  userCardMetaRowStack: {
+    gap: spacing[2],
+    alignItems: "stretch",
+  },
+  userCardMetaItem: { flex: 1, minWidth: 120 },
+  userCardMetaItemFull: {
+    flex: 0,
+    alignSelf: "stretch",
+    minWidth: "100%",
+    width: "100%",
+  },
+  userCardMetaLabel: { ...typography.xs, fontWeight: "700", color: colors.gray500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 2 },
+  userCardMetaValue: { ...typography.sm, fontWeight: "600", color: colors.gray800 },
+  userCardPhoneMono: { ...(Platform.OS === "web" ? ({ fontVariantNumeric: "tabular-nums" } as object) : {}) },
+  userCardJoined: { ...typography.xs, color: colors.gray600, marginBottom: spacing[3] },
+  userCardActions: { flexWrap: "wrap", gap: spacing[2], alignItems: "center" },
   tableIconBtn: {
     width: 36,
     height: 36,

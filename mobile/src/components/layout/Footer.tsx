@@ -20,6 +20,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { FadeInView } from "@/components/ui";
+import { brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
@@ -40,7 +41,6 @@ const QUICK_LINKS: { labelKey: string; route: string }[] = [
   { labelKey: "home.footer.terms_conditions", route: "/(auth)/terms" },
   { labelKey: "home.footer.privacy_policy", route: "/(auth)/terms" },
 ];
-const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export function Footer() {
   const router = useRouter();
@@ -78,7 +78,7 @@ export function Footer() {
         <View style={colStyle}>
           <View style={[styles.logoRow, isRTL && styles.logoRowRTL]}>
             <View style={styles.logoCard}>
-              <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+              <Image source={brandLogoHorizontalCompact} style={styles.logoImage} resizeMode="contain" />
             </View>
           </View>
           <Text style={styles.tagline}>{t("home.footer.tagline")}</Text>

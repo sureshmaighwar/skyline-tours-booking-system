@@ -21,6 +21,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LanguageSwitcher } from "@/components/ui";
+import { brandLogoHorizontal, brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { AuthState } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
@@ -33,8 +34,6 @@ const HEADER_HEIGHT_DESKTOP = 80;
 const HEADER_HEIGHT_MOBILE = 60;
 const TOUCH_MIN = 44;
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
-
-const BRAND_LOGO = require("../../../assets/images/logo.png");
 
 export interface HeaderProps {
   title?: string;
@@ -57,6 +56,9 @@ export function Header({ title, showBack = false }: HeaderProps) {
   const isDesktop = width >= 768;
   const headerHeight = isDesktop ? HEADER_HEIGHT_DESKTOP : HEADER_HEIGHT_MOBILE;
   const paddingTop = Platform.OS === "ios" ? insets.top : 12;
+  const mobileLogoSource = width < 400 ? brandLogoHorizontalCompact : brandLogoHorizontal;
+  const mobileLogoW = Math.min(200, Math.max(96, width - 140));
+  const mobileLogoH = Math.round(mobileLogoW * (32 / 160));
 
   const navLinks = MAIN_NAV_ITEMS.filter((item) => !item.authOnly || token);
 
@@ -131,7 +133,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 >
                   <View style={styles.logoRow}>
                     <View style={styles.logoCard}>
-                      <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+                      <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
                     </View>
                   </View>
                 </Pressable>
@@ -155,7 +157,11 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 accessibilityLabel={t("nav.home")}
               >
                 <View style={styles.mobileLogoCard}>
-                  <Image source={BRAND_LOGO} style={styles.mobileLogoImage} resizeMode="cover" />
+                  <Image
+                    source={mobileLogoSource}
+                    style={[styles.mobileLogoImage, { width: mobileLogoW, height: mobileLogoH }]}
+                    resizeMode="contain"
+                  />
                 </View>
               </Pressable>
             ) : (
@@ -337,5 +343,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  mobileLogoImage: { width: 180, height: 64 },
+  mobileLogoImage: {},
 });

@@ -6,8 +6,10 @@
 import { useEffect, useMemo } from "react";
 
 import { ActivityIndicator, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { BottomTabBar, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { Tabs, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 
@@ -31,7 +33,12 @@ export default function AdminLayout() {
   const user = useAuthStore((s) => s.user);
   const unresolvedIncidents = useIncidentStore((s) => s.incidents.filter((i) => !i.resolved).length);
   const { width } = useWindowDimensions();
-  const iconsOnly = width < 400;
+  const insets = useSafeAreaInsets();
+  const iconsOnly = width < 420;
+  const tinyBar = width < 380;
+  const tabItemMinW = tinyBar ? 40 : iconsOnly ? 44 : 56;
+  /** Primary navigation moves to AdminHeader slide-in menu (see AdminNavDrawer). */
+  const hideBottomTabBar = width < 560;
 
   const roleKey = useMemo(() => (user ? resolveRoleFromUser(user) : "customer"), [user]);
   const allowed = useMemo(
@@ -39,7 +46,36 @@ export default function AdminLayout() {
     [user, roleKey]
   );
 
-  const tabHref = (name: string) => (allowed.has(name) ? undefined : null);
+  /**
+   * Explicit tab hrefs so nested stacks (e.g. reservations/[id]) do not stick the tab link to a detail URL
+   * on web (e.g. /reservations?id=…). See: https://docs.expo.dev/router/advanced/tabs/
+   */
+  const ADMIN_TAB_PATH: Record<string, string> = {
+    index: "/(admin)",
+    dashboard: "/(admin)/dashboard",
+    users: "/(admin)/users",
+    "user-types": "/(admin)/user-types",
+    rooms: "/(admin)/rooms",
+    reservations: "/(admin)/reservations",
+    reports: "/(admin)/reports",
+    "system-health": "/(admin)/system-health",
+    "door-locks": "/(admin)/door-locks",
+    settings: "/(admin)/settings",
+    maintenance: "/(admin)/maintenance",
+  };
+
+  const tabHref = (name: string) => {
+    if (!allowed.has(name)) return null;
+    return ADMIN_TAB_PATH[name] ?? undefined;
+  };
+
+  const goReservationsRoot = () => {
+    router.replace("/(admin)/reservations");
+  };
+
+  const goDoorLocksRoot = () => {
+    router.replace("/(admin)/door-locks");
+  };
 
   useEffect(() => {
     if (!authHydrated) return;
@@ -64,24 +100,52 @@ export default function AdminLayout() {
     );
   }
 
+  const renderTabBar = useMemo(
+    () =>
+      function RenderTabBar(props: BottomTabBarProps) {
+        if (hideBottomTabBar) return null;
+        return <BottomTabBar {...props} />;
+      },
+    [hideBottomTabBar]
+  );
+
   return (
     <Tabs
       initialRouteName={getAdminInitialRouteName(roleKey)}
+      tabBar={renderTabBar}
       screenOptions={{
         headerShown: true,
         header: () => <AdminHeader />,
+        sceneContainerStyle: {
+          flex: 1,
+          minHeight: 0,
+          width: "100%",
+          maxWidth: "100%",
+          alignSelf: "stretch",
+        },
         tabBarActiveTintColor: "#1e40af",
         tabBarInactiveTintColor: "#9ca3af",
         tabBarShowLabel: !iconsOnly,
-        tabBarItemStyle: iconsOnly ? { minWidth: 44 } : undefined,
+        tabBarScrollEnabled: true,
+        tabBarItemStyle: {
+          minWidth: tabItemMinW,
+          paddingHorizontal: tinyBar ? 2 : 4,
+        },
+        tabBarContentContainerStyle: {
+          paddingHorizontal: tinyBar ? 4 : 8,
+          alignItems: "center",
+        },
         tabBarStyle: {
           borderTopWidth: 1,
           borderTopColor: "#f3f4f6",
           backgroundColor: "#ffffff",
           elevation: 0,
           shadowOpacity: 0,
+          paddingTop: 4,
+          paddingBottom: Math.max(insets.bottom, 4),
+          minHeight: 52 + Math.min(insets.bottom, 20),
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: "600" },
+        tabBarLabelStyle: { fontSize: tinyBar ? 10 : 11, fontWeight: "600", maxWidth: 72 },
       }}
     >
       <Tabs.Screen
@@ -136,10 +200,15 @@ export default function AdminLayout() {
       />
       <Tabs.Screen
         name="reservations"
+        listeners={{
+          tabPress: (e) => {
+            e.preventDefault();
+            goReservationsRoot();
+          },
+        }}
         options={{
           href: tabHref("reservations"),
           title: t("admin.reservations"),
-          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="calendar-check-outline" size={size} color={color} />
           ),
@@ -174,6 +243,12 @@ export default function AdminLayout() {
       />
       <Tabs.Screen
         name="door-locks"
+        listeners={{
+          tabPress: (e) => {
+            e.preventDefault();
+            goDoorLocksRoot();
+          },
+        }}
         options={{
           href: tabHref("door-locks"),
           title: t("admin.door_locks.title"),

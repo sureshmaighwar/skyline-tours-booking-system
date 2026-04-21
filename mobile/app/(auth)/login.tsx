@@ -13,6 +13,7 @@ import {
   Pressable,
   I18nManager,
   StyleSheet,
+  Image,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -23,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast, FadeInView } from "@/components/ui";
+import { brandLogoHorizontal } from "@/constants/brandAssets";
 import { login as apiLogin } from "@/services/auth.service";
 import type { AuthState } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
@@ -140,11 +142,8 @@ export default function LoginScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.logoRow}>
-          <View style={[styles.logoInner, isRTL && styles.logoInnerRTL]}>
-            <View style={[styles.logoIconWrap, isRTL && styles.logoIconWrapRTL]}>
-              <MaterialCommunityIcons name="window-closed-variant" size={36} color="#1e40af" />
-            </View>
-            <Text style={styles.logoText}>Stay<Text style={styles.logoAccent}>l</Text>ine</Text>
+          <View style={[styles.logoCard, isRTL && styles.logoInnerRTL]}>
+            <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" accessibilityIgnoresInvertColors />
           </View>
         </View>
 
@@ -266,20 +265,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40 },
   logoRow: { alignItems: "center", marginBottom: 24 },
-  logoInner: { flexDirection: "row", alignItems: "center" },
-  logoInnerRTL: { flexDirection: "row-reverse" },
-  logoIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: "rgba(30,64,175,0.1)",
+  logoCard: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
+    maxWidth: 320,
+    width: "100%",
   },
-  logoIconWrapRTL: { marginRight: 0, marginLeft: 12 },
-  logoText: { fontSize: 24, fontWeight: "800", color: "#1e40af" },
-  logoAccent: { color: "#64748b" },
+  logoInnerRTL: { alignSelf: "stretch" },
+  logoImage: { width: 260, height: 72 },
   hero: { marginBottom: 24 },
   heroTitle: { fontSize: 22, fontWeight: "700", color: "#0f172a", textAlign: "center", marginBottom: 8 },
   heroSubtitle: { fontSize: 15, color: "#64748b", textAlign: "center" },
