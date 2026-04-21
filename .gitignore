@@ -81,6 +81,11 @@ celerybeat-schedule-wal
 *.bak
 *.tmp
 
+# Sync agents — local secrets and CardLock config (examples remain tracked)
+.env.agents
+website_sync/config.docker.json
+website_sync/config.json
+
 # One-off / generated local (do not commit)
 backend/_tmp_check_ota.py
 backend/phone_normalization_report.json
