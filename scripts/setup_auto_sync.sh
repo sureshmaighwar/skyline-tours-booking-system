@@ -6,8 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BACKEND="$REPO_ROOT/backend"
-# Scraper often lives in a sibling folder next to this repo (e.g. Room-Booking/booking.com_scraping).
-SCRAPER_OUT="$REPO_ROOT/../booking.com_scraping/output/bookings_state.json"
+# Scraper output inside repo (see booking.com_scraping/ + docker-compose.agents.yml).
+SCRAPER_OUT="$REPO_ROOT/booking.com_scraping/output/bookings_state.json"
 SNIPPET="$SCRIPT_DIR/auto_sync.env.snippet"
 
 echo "============================================"

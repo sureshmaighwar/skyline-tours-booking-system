@@ -54,22 +54,22 @@ Details: [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md), [mobile/README.md](..
 
 ---
 
-## 3. Sibling folders (often outside Git)
+## 3. Sync agents (inside this repo)
 
-These directories may sit **next to** `skyline_booking/` on the same machine. They are **not** required to run the Django API or the Expo app, but they support **Booking.com** and **CardLock** automation.
+These directories live **at the repository root** next to `backend/` and `mobile/`. They are **not** required to run the Django API or the Expo app locally, but they support **Booking.com** and **CardLock** automation and **Docker 24/7** runs (see [DOCKER_SYNC_AGENTS.md](DOCKER_SYNC_AGENTS.md), **`docker-compose.agents.yml`**).
 
 ### 3.1 `website_sync/` (CardLock → API agent)
 
 - **Purpose:** Reads `CardLock.mdb` (via ODBC) and POSTs change events to Stayline’s HTTP ingest (`CARDLOCK_INGEST_SECRET`).
 - **Entry:** `agent.py`, configuration via `config.json` (see `config.example.json`).
-- **Documentation:** `../website_sync/README.md` (relative to repo parent when both folders exist).
+- **Documentation:** [../website_sync/README.md](../website_sync/README.md).
 
 Related Stayline docs: [DOOR_LOCK_AUTO_SYNC.md](DOOR_LOCK_AUTO_SYNC.md), [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md).
 
 ### 3.2 `booking.com_scraping/` (Booking extranet + Gmail)
 
 - **Purpose:** Monitors Gmail for Booking.com messages, may drive Playwright against the extranet, maintains local JSON/CSV state, optionally POSTs snapshots to the backend ingest (`BOOKING_COM_INGEST_SECRET`).
-- **Documentation:** `../booking.com_scraping/README.md`.
+- **Documentation:** [../booking.com_scraping/README.md](../booking.com_scraping/README.md).
 
 Related Stayline docs: [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md), [BOOKING_COM_AUTO_SYNC.md](BOOKING_COM_AUTO_SYNC.md), [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md).
 

@@ -2,7 +2,7 @@
 
 Goal: **Booking.com** JSON ingest + **CardLock** sync running on a schedule (Celery Beat **or** Windows Task Scheduler), with Redis and Django configured.
 
-Git repository root is **`skyline_booking/`** (this folder). The Booking.com scraper often lives in a **sibling** directory (e.g. `../booking.com_scraping/`); set `BOOKING_COM_STATE_JSON_PATH` to the real absolute path on your machine.
+Git repository root is **`skyline_booking/`** (this folder). The Booking.com scraper lives at **`booking.com_scraping/`** inside the same repo; for file-based ingest set `BOOKING_COM_STATE_JSON_PATH` to the real absolute path of `booking.com_scraping/output/bookings_state.json` on your machine (or use HTTP ingest from the scraper and leave the path empty).
 
 ---
 
@@ -68,7 +68,7 @@ flowchart LR
 
 1. Copy variable names from **`scripts/auto_sync.env.snippet`** into **`.env`** at the repo root (`skyline_booking/.env`) and fill in real paths and secrets.
 2. Minimum for file-based Booking.com ingest:
-   - `BOOKING_COM_STATE_JSON_PATH` — absolute path to your `bookings_state.json` (e.g. next to repo: `../booking.com_scraping/output/bookings_state.json`)
+   - `BOOKING_COM_STATE_JSON_PATH` — absolute path to your `bookings_state.json` (e.g. inside repo: `.../skyline_booking/booking.com_scraping/output/bookings_state.json`)
    - `BOOKING_COM_INGEST_INTERVAL_SECONDS=300` (optional; default is 300)
 3. For door locks pick **one** (or both):
    - **HTTP:** `CARDLOCK_INGEST_SECRET` (same as `website_sync`) — works everywhere, including Docker.

@@ -196,6 +196,8 @@ Ensure **`.env`** exists next to the compose file (see **`.env.example`**). Conf
 
 Optional: enable **`.github/workflows/docker-hub-publish.yml`** and add GitHub secrets **`DOCKERHUB_USERNAME`** and **`DOCKERHUB_TOKEN`**. The workflow builds and pushes **backend**, **db**, and **frontend**. For production `EXPO_PUBLIC_*` values in CI, extend the frontend step with `build-args` (see section 4). See [OPERATIONS_AND_CI_CD.md](OPERATIONS_AND_CI_CD.md).
 
+**Booking.com scraper + CardLock agent images** (separate Dockerfiles, optional monorepo workflow) are documented in **[DOCKER_SYNC_AGENTS.md](DOCKER_SYNC_AGENTS.md)**.
+
 ---
 
 ## Quick reference

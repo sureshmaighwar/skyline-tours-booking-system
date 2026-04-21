@@ -47,6 +47,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/DOCKER_HUB_DEPLOY.md** | Build and push images (sainsuresh/*) to Docker Hub; deploy with one command |
 | **docs/DOCKER_HUB_BUILD_PUSH.md** | Build and push backend + DB images to Docker Hub (English, step-by-step + script) |
 | **docs/DOCKER_HUB_TEST.md** | Hub images ko test/verify: web container, health, migrate, logs |
+| **docs/DOCKER_SYNC_AGENTS.md** | Docker images for `booking.com_scraping` + `website_sync`, Compose, GitHub → Docker Hub, API wiring |
 | **docs/ANALYSIS_AND_VALIDATION_GUIDE.md** | Full project analysis (backend, mobile, Docker, env) + step-by-step local validation guide |
 | **docs/COMPLETE_PROJECT_GUIDE.md** | **Single comprehensive guide** — backend apps, APIs, auth, security, DB, mobile, design, shared, env (module-by-module) |
 | **docs/REDIS_SETUP_WINDOWS.md** | Redis on Windows: Docker, WSL, Memurai; ties to `REDIS_URL` and `docs/INSTALLATION_GUIDE.md` |
