@@ -313,3 +313,46 @@ class VerifyEmailViewTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class ResendVerificationViewTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="resendverify",
+            email="resend@example.com",
+            password=_strong_password(),
+        )
+        self.user.is_verified = False
+        self.user.save()
+
+    @patch("apps.accounts.views.account_tasks.send_verification_email.delay")
+    def test_resend_verification_queues_email(self, mock_delay):
+        response = self.client.post(
+            "/api/auth/resend-verification/",
+            {"email": self.user.email},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data.get("success"))
+        mock_delay.assert_called_once()
+
+    def test_resend_verification_unknown_email_still_200(self):
+        response = self.client.post(
+            "/api/auth/resend-verification/",
+            {"email": "nobody@example.com"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data.get("success"))
+
+    @patch("apps.accounts.views.account_tasks.send_verification_email.delay")
+    def test_resend_verification_verified_user_no_queue(self, mock_delay):
+        self.user.is_verified = True
+        self.user.save()
+        response = self.client.post(
+            "/api/auth/resend-verification/",
+            {"email": self.user.email},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        mock_delay.assert_not_called()

@@ -149,6 +149,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     auth_provider = serializers.HiddenField(default=AuthProvider.EMAIL)
+    product_announcement_opt_in = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Opt in to rare product / maintenance emails (not booking confirmations).",
+    )
 
     class Meta:
         model = User
@@ -166,6 +171,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "username",
             "role",
             "auth_provider",
+            "product_announcement_opt_in",
         ]
         extra_kwargs = {
             "id": {"read_only": True},
@@ -233,6 +239,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         email = validated_data["email"]
         username = (validated_data.pop("username", None) or "").strip() or email
         validated_data.pop("auth_provider", None)
+        prod_ann = bool(validated_data.pop("product_announcement_opt_in", False))
         return User.objects.create_user(
             username=username,
             email=email,
@@ -244,6 +251,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             phone=(validated_data.get("phone") or "").strip(),
             nationality=validated_data.get("nationality") or None,
             preferred_language=validated_data.get("preferred_language", "en"),
+            product_announcement_opt_in=prod_ann,
         )
 
 
@@ -309,6 +317,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     )
     creationdate = serializers.DateTimeField(source="created_at", read_only=True)
     user_type = serializers.SerializerMethodField()
+    product_announcement_opt_in = serializers.BooleanField(required=False)
 
     class Meta:
         model = User
@@ -324,6 +333,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "user_type",
             "creationdate",
             "is_verified",
+            "product_announcement_opt_in",
         ]
         read_only_fields = ["id", "email", "creationdate", "is_verified", "user_type"]
         extra_kwargs = {

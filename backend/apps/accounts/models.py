@@ -154,6 +154,11 @@ class User(models.Model):
         default=AuthProvider.EMAIL.value,
         db_column="auth_provider",
     )
+    product_announcement_opt_in = models.BooleanField(
+        default=False,
+        db_column="product_announcement_opt_in",
+        help_text="User opted in to rare product / maintenance emails (separate from booking transactional mail).",
+    )
 
     objects = UserManager()
 

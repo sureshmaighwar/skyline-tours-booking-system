@@ -4,7 +4,6 @@ Password reset uses apps.emails HTML template.
 """
 from celery import shared_task
 from django.conf import settings
-from django.core.mail import send_mail
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -26,21 +25,9 @@ def send_verification_email(user_id: int, token: str):
         None,
     ) or f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:8081')}/verify-email"
     verify_url = f"{verify_url.rstrip('/')}?token={token}"
-    subject = "Verify your Skyline Tours account"
-    message = (
-        f"Hi {user.get_full_name() or user.email},\n\n"
-        "Please verify your email by opening this link:\n\n"
-        f"{verify_url}\n\n"
-        "If you did not create an account, you can ignore this email.\n\n"
-        "Skyline Tours"
-    )
-    send_mail(
-        subject=subject,
-        message=message,
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=True,
-    )
+    from apps.emails.services import send_verification_link_email
+
+    send_verification_link_email(user, verify_url)
 
 
 @shared_task

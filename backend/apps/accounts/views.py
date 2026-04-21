@@ -53,6 +53,20 @@ logger = logging.getLogger(__name__)
 security_logger = logging.getLogger("security")
 
 
+def _queue_verification_email(user_id: int, token: str) -> None:
+    """Queue verification email; fallback to thread if Celery broker unavailable."""
+    try:
+        account_tasks.send_verification_email.delay(user_id, token)
+    except Exception:
+        def _run():
+            try:
+                account_tasks.send_verification_email.apply(args=(user_id, token))
+            except Exception as e:
+                logger.warning("Verification email failed for user_id=%s: %s", user_id, e)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+
 def _oauth_error_response(detail: str, status_code, *, provider: str, request, user=None, log_message: str | None = None):
     log_oauth_attempt(
         provider,
@@ -115,7 +129,7 @@ class RegisterView(APIView):
         token = create_email_verification_token(user)
         # Queue emails; never let email failures cause 500 — registration always succeeds
         try:
-            self._send_verification_email(user.pk, token)
+            _queue_verification_email(user.pk, token)
             self._send_welcome_email(user.pk)
         except Exception as e:
             logger.warning("Registration emails could not be sent for user %s: %s", user.pk, e, exc_info=True)
@@ -139,18 +153,6 @@ class RegisterView(APIView):
         if getattr(settings, "DEBUG", False):
             payload["data"] = {**payload["data"], "verification_token": token}
         return Response(payload, status=status.HTTP_201_CREATED)
-
-    def _send_verification_email(self, user_id, token):
-        """Queue verification email. If broker is down, run in thread so response is not blocked."""
-        try:
-            account_tasks.send_verification_email.delay(user_id, token)
-        except Exception:
-            def _run():
-                try:
-                    account_tasks.send_verification_email.apply(args=(user_id, token))
-                except Exception as e:
-                    logger.warning("Verification email failed for user_id=%s: %s", user_id, e)
-            threading.Thread(target=_run, daemon=True).start()
 
     def _send_welcome_email(self, user_id):
         """Queue welcome email. If broker is down, run in thread so response is not blocked."""
@@ -301,6 +303,37 @@ class VerifyEmailView(APIView):
                 "data": {"user": ProfileSerializer(user).data},
             }
         )
+
+
+class ResendVerificationView(APIView):
+    """
+    POST /resend-verification - queue a new verification email for an unverified account.
+    Same privacy pattern as forgot-password: uniform 200 response (no email enumeration).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetThrottle]
+
+    def post(self, request):
+        ser = PasswordResetRequestSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        email = ser.validated_data["email"].lower().strip()
+        payload = {
+            "success": True,
+            "message": "If an account exists with this email and is not yet verified, a verification link has been sent.",
+        }
+        try:
+            user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            return Response(payload, status=status.HTTP_200_OK)
+        if getattr(user, "is_verified", False):
+            return Response(payload, status=status.HTTP_200_OK)
+        token = create_email_verification_token(user)
+        try:
+            _queue_verification_email(user.pk, token)
+        except Exception as e:
+            logger.warning("Resend verification email could not be queued for user %s: %s", user.pk, e, exc_info=True)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PasswordResetRequestView(APIView):
