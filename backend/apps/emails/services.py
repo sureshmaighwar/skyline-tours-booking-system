@@ -277,18 +277,27 @@ def send_checkout_thankyou(booking):
     )
 
 
-def send_password_reset(user, reset_link):
-    """Password reset with secure token link."""
+def send_password_reset(user, reset_link, *, is_booking_com_import: bool = False):
+    """Password reset with secure token link.
+
+    ``is_booking_com_import``: guest account created from Booking.com Excel/import; copy explains OTA origin.
+    """
     to = [user.email] if user.email else []
     if not to:
         return False
     context = {
         "user_name": user.get_full_name() or user.username or "User",
         "reset_link": reset_link,
+        "is_booking_com_import": bool(is_booking_com_import),
     }
+    subject = (
+        f"Set your password – {_company_name()}"
+        if is_booking_com_import
+        else f"Reset your password – {_company_name()}"
+    )
     return send_email(
         to,
-        f"Reset your password – {_company_name()}",
+        subject,
         "password_reset.html",
         context,
     )

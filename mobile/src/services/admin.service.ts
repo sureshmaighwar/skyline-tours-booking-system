@@ -124,8 +124,10 @@ export interface AdminReservationUser {
   id: number;
   email: string;
   first_name?: string;
+  middle_name?: string;
   last_name?: string;
   phone?: string;
+  nationality?: string | null;
 }
 
 /** Mirrors `AdminReservationReadSerializer` (backend). */
@@ -149,6 +151,8 @@ export interface AdminReservation {
   hold: boolean;
   holding_date: string | null;
   held_by: string | null;
+  /** DB ``creation_date`` (booked-on for imports is often ``ota_book_date`` in meta). */
+  creation_date?: string | null;
   room?: AdminReservationRoom | null;
   booking_reference?: string;
   reservation_reference?: string;
@@ -182,8 +186,19 @@ export interface AdminReservation {
   ota_book_date?: string | null;
   ota_length_of_stay?: string | null;
   ota_guest_country?: string | null;
+  ota_guest_address?: string | null;
   ota_total_price_formatted?: string | null;
   ota_booking_number_meta?: string | null;
+  ota_booked_by?: string | null;
+  ota_import_payment_status?: string | null;
+  ota_import_payment_method?: string | null;
+  ota_import_remarks?: string | null;
+  ota_travel_purpose?: string | null;
+  ota_device?: string | null;
+  ota_persons?: string | null;
+  ota_children_ages?: string | null;
+  ota_commission_percent?: string | null;
+  ota_commission_amount?: string | null;
   guest_email?: string | null;
   guest_phone?: string | null;
   guest_first_name?: string | null;
@@ -373,6 +388,185 @@ export async function exportAdminReservations(
     responseType: Platform.OS === "web" ? "blob" : "arraybuffer",
   });
   return res.data;
+}
+
+/** Booking.com / extranet spreadsheet bulk import (preview → commit). */
+
+/** One parsed row; keys match ``preview_column_keys`` from the server (all mapped fields). */
+export type BookingComImportPreviewRow = Record<string, string>;
+
+export interface BookingComImportPreviewResult {
+  preview_id: string;
+  filename: string;
+  total_rows: number;
+  preview_rows: BookingComImportPreviewRow[];
+  /** Stable column order for the preview table (union of keys across preview rows). */
+  preview_column_keys?: string[];
+  warnings: string[];
+  preview_row_cap: number;
+  /** Server estimate of non-canceled rows (transaction log candidates). */
+  estimated_transactions?: number;
+  estimated_guest_rows?: number;
+  /** Rough count of unique guest name + phone pairs (UI hint; actual users use get_or_create per Booking id). */
+  estimated_users?: number;
+}
+
+export interface BookingComImportRowResult {
+  row: number;
+  booking_com_id: string;
+  status: "created" | "updated" | "skipped" | "error";
+  reservation_id?: number;
+  detail?: string;
+}
+
+export interface BookingComImportCommitResult {
+  created: number;
+  updated: number;
+  skipped?: number;
+  errors: number;
+  error_messages: string[];
+  users_created?: number;
+  transactions_created?: number;
+  /** Existing ``TransactionLog`` rows updated from spreadsheet data. */
+  transactions_synced?: number;
+  transactions_deleted?: number;
+  /** One entry per spreadsheet row (order matches row numbers). */
+  row_results?: BookingComImportRowResult[];
+}
+
+export interface BookingComImportCommitOptions {
+  create_users?: boolean;
+  create_transactions?: boolean;
+  /** When false, existing OTA reservation ids are left unchanged (skipped). */
+  force?: boolean;
+}
+
+/** Django validates extension on the uploaded filename; ensure one is present. */
+function ensureBookingImportFilename(name: string | undefined, mime: string): string {
+  const trimmed = (name || "").trim() || "booking-export";
+  if (/\.(xls|xlsx|csv|xlsm)$/i.test(trimmed)) {
+    return trimmed.slice(0, 255);
+  }
+  const m = (mime || "").toLowerCase();
+  if (m.includes("csv") || m.includes("comma-separated")) return `${trimmed}.csv`.slice(0, 255);
+  if (m.includes("spreadsheetml") || m.includes("openxml")) return `${trimmed}.xlsx`.slice(0, 255);
+  return `${trimmed}.xls`.slice(0, 255);
+}
+
+function assertAdminSuccess<T>(res: { data?: unknown }): T {
+  const body = res.data as { success?: boolean; data?: T; message?: string } | undefined;
+  if (body && body.success === false) {
+    throw new Error(body.message || "Request failed");
+  }
+  if (body?.data === undefined || body?.data === null) {
+    throw new Error("Invalid server response");
+  }
+  return body.data as T;
+}
+
+/**
+ * Preview upload: pass a browser `File` (web drag/drop or `<input type="file">`), or native `{ uri, name, type }`.
+ * On web, React Native's `{ uri }` object is converted via `fetch` → `Blob` because browsers ignore RN FormData shapes.
+ */
+export async function previewBookingComImport(
+  file: File | { uri: string; name: string; type?: string }
+): Promise<BookingComImportPreviewResult> {
+  const form = new FormData();
+
+  if (Platform.OS === "web") {
+    if (typeof File !== "undefined" && file instanceof File) {
+      const fn = ensureBookingImportFilename(file.name, file.type);
+      form.append("file", file, fn);
+    } else {
+      const f = file as { uri: string; name: string; type?: string };
+      const resp = await fetch(f.uri);
+      if (!resp.ok) {
+        throw new Error("Could not read the selected file. Try again or pick the file from Choose file.");
+      }
+      const blob = await resp.blob();
+      const filename = ensureBookingImportFilename(f.name, blob.type || f.type || "");
+      form.append("file", blob, filename);
+    }
+  } else if (typeof File !== "undefined" && file instanceof File) {
+    form.append("file", file);
+  } else {
+    const f = file as { uri: string; name: string; type?: string };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    form.append("file", { uri: f.uri, name: f.name || "export.xls", type: f.type || "application/octet-stream" } as any);
+  }
+
+  const res = await api.post(`${ADMIN_RESERVATIONS}/import-booking-com-preview/`, form);
+  return assertAdminSuccess<BookingComImportPreviewResult>(res);
+}
+
+export async function commitBookingComImport(
+  previewId: string,
+  options?: BookingComImportCommitOptions
+): Promise<BookingComImportCommitResult> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/import-booking-com-commit/`, {
+    preview_id: previewId,
+    create_users: options?.create_users ?? true,
+    create_transactions: options?.create_transactions ?? true,
+    force: options?.force ?? true,
+  });
+  return assertAdminSuccess<BookingComImportCommitResult>(res);
+}
+
+const ADMIN_OTA_ROOM_MAPPINGS = `${ADMIN}/ota-room-mappings`;
+
+export interface AdminOtaRoomMapping {
+  id: number;
+  platform: number;
+  platform_name?: string;
+  match_substring: string;
+  room: number;
+  room_number?: string;
+  priority: number;
+}
+
+export interface BookingPlatformRef {
+  id: number;
+  name: string;
+}
+
+export async function getBookingComPlatform(): Promise<BookingPlatformRef> {
+  const res = await api.get(`${ADMIN_OTA_ROOM_MAPPINGS}/booking-platform/`);
+  return assertAdminSuccess<BookingPlatformRef>(res);
+}
+
+export async function listOtaRoomMappings(params?: {
+  page?: number;
+  page_size?: number;
+  platform_id?: number;
+}): Promise<PaginatedData<AdminOtaRoomMapping>> {
+  const res = await api.get(ADMIN_OTA_ROOM_MAPPINGS + "/", { params: params as Record<string, number | undefined> });
+  const data = unwrap<PaginatedData<AdminOtaRoomMapping>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as { data?: PaginatedData<AdminOtaRoomMapping> })?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createOtaRoomMapping(body: {
+  platform: number;
+  match_substring: string;
+  room: number;
+  priority?: number;
+}): Promise<AdminOtaRoomMapping> {
+  const res = await api.post(`${ADMIN_OTA_ROOM_MAPPINGS}/`, body);
+  return assertAdminSuccess<AdminOtaRoomMapping>(res);
+}
+
+export async function deleteOtaRoomMapping(id: number): Promise<void> {
+  const res = await api.delete(`${ADMIN_OTA_ROOM_MAPPINGS}/${id}/`);
+  const body = res.data as { success?: boolean; message?: string } | undefined;
+  if (body && body.success === false) {
+    throw new Error(body.message || "Request failed");
+  }
 }
 
 /** Trigger browser download (web) or share text snippet (native) for CSV/Excel exports. */

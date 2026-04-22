@@ -3,7 +3,7 @@ import { getErrorMessage, withRetry } from "@/utils/errorHandler";
  * Mock payment service. Simulates gateway response after ~2s.
  * Replace this module with real gateway (Stripe, etc.) when integrating.
  * Keep the same interface: processPayment(paymentData) => Promise<{ success, reference?, errorCode?, message? }>.
- * Guest-facing amounts use EGP (see APP_CURRENCY_CODE in utils/currency).
+ * Guest-facing amounts use USD (see APP_CURRENCY_CODE in utils/currency).
  *
  * Future: Set GATEWAY_ENDPOINT in .env and call actual API here.
  */

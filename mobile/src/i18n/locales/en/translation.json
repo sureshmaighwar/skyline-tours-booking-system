@@ -964,7 +964,7 @@
     "partial_50_days": "Partial 50% refund (days before check-in)",
     "partial_25_days": "Partial 25% refund (days before check-in)",
     "payment_notes_label": "Payment notes (methods, currency, tax)",
-    "payment_notes_placeholder": "e.g. Credit card, EGP, 14% VAT",
+    "payment_notes_placeholder": "e.g. Credit card, USD, 14% VAT",
     "booking_email_subject": "Booking confirmation email subject",
     "booking_email_placeholder": "e.g. Booking confirmation — {{reference}}",
     "receipt_email_subject": "Payment receipt email subject",

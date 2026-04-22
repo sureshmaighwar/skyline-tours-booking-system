@@ -6,6 +6,7 @@ import csv
 import io
 import logging
 import uuid
+from pathlib import Path
 from datetime import timedelta
 from decimal import Decimal
 from django.utils import timezone
@@ -16,6 +17,7 @@ from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.db import utils as db_utils
 from django.db.models import Sum, Count, Q, F, Max
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from rest_framework import mixins, serializers, viewsets, status
 from rest_framework.decorators import action
@@ -29,10 +31,17 @@ from apps.core.validators import validate_file_upload
 from apps.core.throttling import SystemHealthUserThrottle
 
 from apps.rooms.models import Room, RoomType, RoomStatus
-from apps.bookings.models import Booking
+from apps.bookings.booking_xls_import import parse_booking_spreadsheet_upload
+from apps.bookings.models import Booking, OTA_SOURCE_BOOKING_COM, OtaRoomMapping
+from apps.bookings.ota_booking_com import (
+    build_ota_bulk_import_context,
+    get_or_create_booking_platform,
+    upsert_reservation_from_record,
+)
 from apps.accounts.models import (
     DISPLAY_TO_ROLE_SLUG,
     ROLE_SLUG_TO_DISPLAY,
+    AuthProvider,
     User,
     UserRole,
     UserType,
@@ -64,6 +73,7 @@ from .serializers import (
     AdminReservationCreateResponseSerializer,
     AdminReservationUpdateSerializer,
     UserTypeAdminSerializer,
+    AdminOtaRoomMappingSerializer,
 )
 from . import services
 from . import system_health as sys_health
@@ -77,6 +87,21 @@ ADMIN_SETTINGS_CACHE_PREFIX = "admin_settings:"
 ADMIN_SETTINGS_TTL = 86400 * 7  # 7 days
 
 logger = logging.getLogger(__name__)
+
+# Booking.com spreadsheet bulk import (admin UI): preview cached then commit.
+BOOKING_COM_IMPORT_CACHE_PREFIX = "admin_booking_xls_preview:"
+BOOKING_COM_IMPORT_CACHE_TTL = 30 * 60
+BOOKING_COM_IMPORT_MAX_BYTES = 15 * 1024 * 1024
+BOOKING_COM_IMPORT_EXTS = frozenset({".xls", ".xlsx", ".xlsm", ".csv"})
+BOOKING_COM_IMPORT_PREVIEW_ROW_CAP = 500
+BOOKING_COM_IMPORT_MAX_CACHE_ROWS = 8000
+
+
+def _booking_import_preview_cell(v) -> str:
+    if v is None:
+        return ""
+    s = str(v).strip() if not isinstance(v, (dict, list)) else str(v)
+    return s if len(s) <= 800 else s[:800] + "…"
 
 
 def _api_response(success=True, data=None, message=None, status_code=200):
@@ -128,6 +153,19 @@ class AdminDashboardViewSet(viewsets.ViewSet):
     def reservations_trend(self, request):
         """Alias for bookings-trend (same data; reservation terminology)."""
         data = services.get_bookings_trend(use_cache=True)
+        return _api_response(success=True, data=data)
+
+    @action(detail=False, methods=["get"], url_path="import-booking-stats")
+    def import_booking_stats(self, request):
+        """Counts for Booking.com–imported users and OTA reservations (admin dashboard)."""
+        q = User.objects.filter(auth_provider=AuthProvider.BOOKING_COM.value)
+        data = {
+            "booking_com_user_accounts": q.count(),
+            "password_reset_pending": q.filter(is_verified=False).count(),
+            "booking_com_reservations": Booking.objects.filter(
+                ota_source=OTA_SOURCE_BOOKING_COM
+            ).count(),
+        }
         return _api_response(success=True, data=data)
 
 
@@ -373,6 +411,269 @@ class AdminBookingViewSet(
             success=True,
             data={"reservation": AdminReservationReadSerializer(booking).data, "refund": refund_info},
             message="Refund processed.",
+        )
+
+    def import_booking_com_preview(self, request):
+        """POST multipart ``file`` — parse Booking.com export; cache rows for ``import_booking_com_commit``."""
+        fp = request.FILES.get("file")
+        if not fp:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Missing file field `file`.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        name = (getattr(fp, "name", "") or "export.xls").strip()
+        ext = Path(name).suffix.lower()
+        if ext not in BOOKING_COM_IMPORT_EXTS:
+            return _api_response(
+                success=False,
+                data=None,
+                message=f"Unsupported type {ext!r}. Allowed: {', '.join(sorted(BOOKING_COM_IMPORT_EXTS))}.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if getattr(fp, "size", 0) > BOOKING_COM_IMPORT_MAX_BYTES:
+            return _api_response(
+                success=False,
+                data=None,
+                message="File too large (max 15 MB).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            raw = fp.read()
+        except Exception as exc:
+            logger.warning("booking_com_import_read_failed: %s", exc)
+            return _api_response(
+                success=False,
+                data=None,
+                message="Could not read the uploaded file.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(raw) > BOOKING_COM_IMPORT_MAX_BYTES:
+            return _api_response(
+                success=False,
+                data=None,
+                message="File too large (max 15 MB).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if not raw:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Empty file.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            records, warnings = parse_booking_spreadsheet_upload(name, raw)
+        except ValueError as exc:
+            return _api_response(
+                success=False,
+                data=None,
+                message=str(exc),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            logger.exception("booking_com_import_parse_failed: %s", exc)
+            detail = (
+                str(exc)
+                if settings.DEBUG
+                else "Could not parse this file. Use a Booking.com export (.xls, .xlsx, or .csv)."
+            )
+            return _api_response(
+                success=False,
+                data=None,
+                message=detail,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(records) > BOOKING_COM_IMPORT_MAX_CACHE_ROWS:
+            return _api_response(
+                success=False,
+                data=None,
+                message=(
+                    f"This file has {len(records)} importable rows; the maximum per upload is "
+                    f"{BOOKING_COM_IMPORT_MAX_CACHE_ROWS}. Split the file or use "
+                    "`python manage.py import_booking_com_xls`."
+                ),
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+        preview_id = str(uuid.uuid4())
+        cache_key = f"{BOOKING_COM_IMPORT_CACHE_PREFIX}{preview_id}"
+        cache.set(
+            cache_key,
+            {
+                "user_id": request.user.id,
+                "records": records,
+                "warnings": warnings,
+                "filename": name[:500],
+            },
+            BOOKING_COM_IMPORT_CACHE_TTL,
+        )
+        preview_rows = []
+        cap = min(len(records), BOOKING_COM_IMPORT_PREVIEW_ROW_CAP)
+        preview_column_keys: list[str] = []
+        seen_keys: set[str] = set()
+        for rec in records[:cap]:
+            for k in rec.keys():
+                if k not in seen_keys:
+                    seen_keys.add(k)
+                    preview_column_keys.append(k)
+        for rec in records[:cap]:
+            preview_rows.append({k: _booking_import_preview_cell(rec.get(k)) for k in preview_column_keys})
+        est_txn = 0
+        for rec in records:
+            st = (rec.get("reservation_status") or "").strip().lower()
+            if "cancel" not in st and st not in {"no_show", "cancelled", "canceled", "fraudulent"}:
+                est_txn += 1
+        # Rough unique-guest estimate for UI summary (actual users depend on create_users + get_or_create).
+        guest_keys = set()
+        for rec in records:
+            g = (rec.get("guest_name") or "").strip().lower()
+            p = (rec.get("guest_phone") or "").strip()
+            guest_keys.add((g, p))
+        est_unique = len(guest_keys)
+        return _api_response(
+            success=True,
+            data={
+                "preview_id": preview_id,
+                "filename": name,
+                "total_rows": len(records),
+                "preview_rows": preview_rows,
+                "preview_column_keys": preview_column_keys,
+                "warnings": warnings[:200],
+                "preview_row_cap": BOOKING_COM_IMPORT_PREVIEW_ROW_CAP,
+                "estimated_transactions": est_txn,
+                "estimated_guest_rows": len(records),
+                "estimated_users": est_unique,
+            },
+        )
+
+    def import_booking_com_commit(self, request):
+        """POST JSON ``{ preview_id }`` — upsert rows from a prior preview (same user, cache TTL)."""
+        preview_id = (request.data.get("preview_id") or "").strip()
+        if not preview_id:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Missing preview_id.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            uuid.UUID(preview_id)
+        except ValueError:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Invalid preview_id.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        cache_key = f"{BOOKING_COM_IMPORT_CACHE_PREFIX}{preview_id}"
+        payload = cache.get(cache_key)
+        if not payload or payload.get("user_id") != request.user.id:
+            return _api_response(
+                success=False,
+                data=None,
+                message="Preview expired or not found. Upload the file again.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        records = payload.get("records") or []
+        filename = payload.get("filename") or "import"
+        body = request.data if isinstance(request.data, dict) else {}
+        create_users = bool(body.get("create_users", True))
+        create_transactions = bool(body.get("create_transactions", True))
+        force = bool(body.get("force", True))
+        skip_if_exists = not force
+
+        platform = get_or_create_booking_platform()
+        bulk_ctx = build_ota_bulk_import_context(platform)
+        created = 0
+        updated = 0
+        err = 0
+        skipped = 0
+        err_msgs: list[str] = []
+        row_results: list[dict] = []
+        stats = {
+            "users_created": 0,
+            "transactions_created": 0,
+            "transactions_synced": 0,
+            "transactions_deleted": 0,
+        }
+        for row_num, rec in enumerate(records, start=1):
+            rd = dict(rec)
+            rd["ota_import_file"] = filename
+            rd["ota_import_source"] = "booking.com_xls_admin_ui"
+            rid = str(rd.get("reservation_id", "") or "").strip() or "?"
+            try:
+                obj, was_created = upsert_reservation_from_record(
+                    rd,
+                    platform=platform,
+                    bulk=bulk_ctx,
+                    create_user=create_users,
+                    create_transaction_log=create_transactions,
+                    skip_if_exists=skip_if_exists,
+                    stats=stats,
+                )
+                if was_created:
+                    created += 1
+                    row_results.append(
+                        {
+                            "row": row_num,
+                            "booking_com_id": rid,
+                            "status": "created",
+                            "reservation_id": obj.id,
+                        }
+                    )
+                else:
+                    if skip_if_exists:
+                        skipped += 1
+                        row_results.append(
+                            {
+                                "row": row_num,
+                                "booking_com_id": rid,
+                                "status": "skipped",
+                                "detail": "Reservation already exists for this Booking.com id",
+                            }
+                        )
+                    else:
+                        updated += 1
+                        row_results.append(
+                            {
+                                "row": row_num,
+                                "booking_com_id": rid,
+                                "status": "updated",
+                                "reservation_id": obj.id,
+                            }
+                        )
+            except Exception as exc:
+                err += 1
+                msg = f"Row {row_num} (id {rid}): {exc}"
+                err_msgs.append(msg)
+                row_results.append(
+                    {
+                        "row": row_num,
+                        "booking_com_id": rid,
+                        "status": "error",
+                        "detail": str(exc),
+                    }
+                )
+                # WARNING so default logging shows failures without needing DEBUG.
+                logger.warning("booking_com_import_row_error %s", msg)
+                logger.debug("booking_com_import_row_error detail", exc_info=True)
+        cache.delete(cache_key)
+        return _api_response(
+            success=True,
+            data={
+                "created": created,
+                "updated": updated,
+                "skipped": skipped,
+                "errors": err,
+                "error_messages": err_msgs[:800],
+                "row_results": row_results,
+                "users_created": stats.get("users_created", 0),
+                "transactions_created": stats.get("transactions_created", 0),
+                "transactions_synced": stats.get("transactions_synced", 0),
+                "transactions_deleted": stats.get("transactions_deleted", 0),
+            },
+            message=f"Done: {created} created, {updated} updated, {skipped} skipped, {err} errors.",
         )
 
     @action(detail=False, methods=["get"], url_path="export")
@@ -1575,6 +1876,76 @@ class AdminUserTypeViewSet(viewsets.ModelViewSet):
             )
         instance.delete()
         return _api_response(success=True, data=None, message="User type deleted.", status_code=status.HTTP_200_OK)
+
+
+class AdminOtaRoomMappingViewSet(viewsets.ModelViewSet):
+    """GET/POST/PATCH/DELETE ``/ota-room-mappings/`` — map Booking.com unit-type text to a ``Room``."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    serializer_class = AdminOtaRoomMappingSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+
+    def get_queryset(self):
+        qs = OtaRoomMapping.objects.select_related("platform", "room").order_by("-priority", "-id")
+        pid = self.request.query_params.get("platform_id")
+        if pid and str(pid).isdigit():
+            qs = qs.filter(platform_id=int(pid))
+        return qs
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        if not ser.is_valid():
+            return _api_response(
+                success=False,
+                data=ser.errors,
+                message="Validation failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Mapping created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        ser = self.get_serializer(self.get_object(), data=request.data, partial=partial)
+        if not ser.is_valid():
+            return _api_response(
+                success=False,
+                data=ser.errors,
+                message="Validation failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Mapping updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return _api_response(success=True, data=None, message="Mapping deleted.", status_code=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["get"], url_path="booking-platform")
+    def booking_platform(self, request):
+        """Return the ``Platform`` row used for Booking.com imports (creates it if missing)."""
+        p = get_or_create_booking_platform()
+        return _api_response(success=True, data={"id": p.id, "name": p.name})
 
 
 # --------------- Reports ---------------

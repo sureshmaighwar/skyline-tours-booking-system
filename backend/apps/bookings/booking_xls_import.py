@@ -6,7 +6,10 @@ flexibly (synonyms, case-insensitive).
 """
 from __future__ import annotations
 
+import csv
+import io
 import re
+import tempfile
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -21,6 +24,7 @@ HEADER_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "reservation_id",
         (
+            "id",
             "book number",
             "booking number",
             "booking no",
@@ -35,7 +39,10 @@ HEADER_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ),
     ("guest_name", ("guest name", "primary guest", "lead guest", "customer name", "guest")),
     ("guest_email", ("guest email", "contact email", "e-mail", "email", "email address")),
-    ("guest_phone", ("guest phone", "contact number", "telephone", "mobile phone", "mobile", "phone")),
+    (
+        "guest_phone",
+        ("guest phone", "phone number", "contact number", "telephone", "mobile phone", "mobile", "phone"),
+    ),
     ("checkin", ("check-in", "check in", "arrival", "arrival date", "start date")),
     ("checkout", ("check-out", "check out", "departure", "departure date", "end date")),
     (
@@ -51,7 +58,8 @@ HEADER_GROUPS: list[tuple[str, tuple[str, ...]]] = [
         ),
     ),
     ("reservation_status", ("reservation status", "booking status", "status")),
-    ("total_price_amount", ("total price", "grand total", "total amount", "payment amount", "price")),
+    # Avoid bare "price" — exports often label nightly rate as "Price" before a "Total" column.
+    ("total_price_amount", ("total", "total price", "grand total", "total amount", "payment amount")),
     ("total_price_currency", ("currency", "curr")),
     ("meal_plan", ("meal plan", "meal", "board", "breakfast")),
     ("property_name", ("property name", "property", "hotel name", "listing")),
@@ -102,6 +110,49 @@ def _match_field(norm_header: str) -> str | None:
     return None
 
 
+def _score_total_price_header(nh: str) -> int:
+    """Prefer stay total / balance columns over nightly \"Price\" or commission."""
+    if not nh:
+        return 0
+    if "commission" in nh and "total" not in nh:
+        return 0
+    if "grand" in nh and "total" in nh:
+        return 100
+    if nh in ("total", "total amount", "total price", "amount due", "balance due", "balance"):
+        return 95
+    if nh.startswith("total ") or nh.endswith(" total"):
+        return 88
+    if "total" in nh and ("amount" in nh or "price" in nh or "payment" in nh):
+        return 82
+    if nh == "payment amount":
+        return 78
+    if nh in ("price", "room price", "rate", "adr", "average daily rate"):
+        return 12
+    if "price" in nh and "total" not in nh:
+        return 15
+    return 0
+
+
+def _pick_total_price_column_index(norm_headers: list[str], preliminary: dict[str, int]) -> int | None:
+    """Choose the best column for stay total; fallback to preliminary mapping or bare \"price\"."""
+    best_i: int | None = None
+    best_s = -1
+    for i, nh in enumerate(norm_headers):
+        s = _score_total_price_header(nh)
+        if s > best_s:
+            best_s = s
+            best_i = i
+    if best_i is not None and best_s >= 40:
+        return best_i
+    pre = preliminary.get("total_price_amount")
+    if pre is not None:
+        return pre
+    for i, nh in enumerate(norm_headers):
+        if nh == "price":
+            return i
+    return best_i
+
+
 def _first_match_field(norm_headers: list[str]) -> dict[str, int]:
     """Map internal field name → column index (first winning column per field)."""
     out: dict[str, int] = {}
@@ -109,6 +160,9 @@ def _first_match_field(norm_headers: list[str]) -> dict[str, int]:
         key = _match_field(nh)
         if key and key not in out:
             out[key] = i
+    total_idx = _pick_total_price_column_index(norm_headers, out)
+    if total_idx is not None:
+        out["total_price_amount"] = total_idx
     return out
 
 
@@ -232,12 +286,28 @@ def read_sheet(path: str | Path) -> tuple[list[str], list[list[Any]]]:
     raise ValueError(f"Unsupported extension {suf!r}; use .xls or .xlsx")
 
 
-def sheet_to_records(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _read_csv_raw(raw: bytes) -> tuple[list[str], list[list[Any]]]:
+    """Parse UTF-8 (with BOM) CSV bytes into header row + data rows."""
+    if not raw or not raw.strip():
+        return [], []
+    text = raw.decode("utf-8-sig", errors="replace")
+    reader = csv.reader(io.StringIO(text))
+    rows = list(reader)
+    if not rows:
+        return [], []
+    headers = [("" if c is None else str(c)).strip() for c in rows[0]]
+    data_rows: list[list[Any]] = []
+    for r in rows[1:]:
+        if not r or all(str(c or "").strip() == "" for c in r):
+            continue
+        data_rows.append(list(r))
+    return headers, data_rows
+
+
+def _rows_to_records(headers: list[str], rows: list[list[Any]]) -> tuple[list[dict[str, Any]], list[str]]:
     """
-    Parse spreadsheet into list of dicts suitable for ``upsert_reservation_from_record``
-    (same keys as JSON scraper rows where possible).
+    Parse header + grid rows into list of dicts suitable for ``upsert_reservation_from_record``.
     """
-    headers, rows = read_sheet(path)
     norm_headers = [_norm_header(h) for h in headers]
     field_to_col = _first_match_field(norm_headers)
     records: list[dict[str, Any]] = []
@@ -269,6 +339,9 @@ def sheet_to_records(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]
                 d = _parse_decimal(val)
                 if d is not None:
                     rec[field] = str(d)
+            elif field == "commission_amount":
+                s = str(val or "").strip().replace(" USD", "").replace(" EUR", "").replace(",", "")
+                rec[field] = s
             elif field == "reservation_status":
                 rec[field] = str(val).strip() if val is not None else ""
             else:
@@ -308,6 +381,41 @@ def sheet_to_records(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]
         records.append(rec)
 
     return records, warnings
+
+
+def sheet_to_records(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
+    """
+    Parse spreadsheet into list of dicts suitable for ``upsert_reservation_from_record``
+    (same keys as JSON scraper rows where possible).
+    """
+    headers, rows = read_sheet(path)
+    return _rows_to_records(headers, rows)
+
+
+def parse_booking_spreadsheet_upload(filename: str, raw: bytes) -> tuple[list[dict[str, Any]], list[str]]:
+    """
+    Parse an uploaded Booking.com-style export from raw bytes (``.xls``, ``.xlsx``, ``.csv``).
+
+    ``filename`` is used only for extension detection; callers should validate size/type first.
+    """
+    if not raw:
+        raise ValueError("Empty file.")
+    ext = Path(filename or "").suffix.lower()
+    if ext == ".csv":
+        headers, rows = _read_csv_raw(raw)
+        if not headers:
+            raise ValueError("CSV has no header row.")
+        return _rows_to_records(headers, rows)
+    if ext not in (".xls", ".xlsx", ".xlsm"):
+        ext = ".xls"
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
+        tf.write(raw)
+        tmp = Path(tf.name)
+    try:
+        headers, rows = read_sheet(tmp)
+        return _rows_to_records(headers, rows)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def summarize_headers(path: str | Path) -> str:

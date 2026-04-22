@@ -1,4 +1,7 @@
-# 24/7 sync agents (Booking.com scraper + CardLock → API). Repo root = this folder (skyline_booking).
+# 24/7 sync agents (Booking.com scraper + CardLock → API). Run from this folder (skyline_booking).
+#
+# website_sync build context: use ../website_sync when the CardLock agent lives next to skyline_booking
+# (Room-Booking/website_sync). If you vendor website_sync inside skyline_booking/, change context back to ./website_sync.
 #
 # Setup:
 #   1. cp booking.com_scraping/.env.docker.example booking.com_scraping/.env   (Gmail, BOOKING_COOKIE_HEADER, API_*)
@@ -22,7 +25,10 @@ services:
       - ./booking.com_scraping/.env
     environment:
       RUN_FOREVER: "${BOOKING_RUN_FOREVER:-1}"
-      BOOKING_HEADLESS: "${BOOKING_HEADLESS:-1}"
+      # BOOKING_HEADLESS: set in booking.com_scraping/.env only (do not override here — .env.agents
+      # was forcing headless=1 and ignoring .env). Docker: use HEADLESS=1 + fresh BOOKING_COOKIE_HEADER.
+      # Overrides booking.com_scraping/.env — image has Chromium only, not /opt/google/chrome.
+      BOOKING_BROWSER_CHANNEL: ""
       OUTPUT_DIR: "/app/output"
     volumes:
       - booking_scraper_output:/app/output
@@ -35,11 +41,11 @@ services:
 
   website-sync:
     build:
-      context: ./website_sync
+      context: ../website_sync
       dockerfile: Dockerfile
     restart: unless-stopped
     volumes:
-      - ./website_sync/config.docker.json:/config/config.json:ro
+      - ../website_sync/config.docker.json:/config/config.json:ro
       - "${CARDLOCK_MDB_HOST_PATH}:/data/CardLock.mdb:ro"
       - website_sync_state:/data/agent
     logging:

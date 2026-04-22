@@ -2039,8 +2039,16 @@ export default function AdminUsersScreen() {
       />
 
       <Modal visible={columnPicker !== null} animationType="fade" transparent onRequestClose={() => setColumnPicker(null)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setColumnPicker(null)}>
-          <Pressable style={styles.columnPickerCard} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setColumnPicker(null)}
+          {...(Platform.OS === "web" ? ({ accessibilityRole: "none" as const } as const) : {})}
+        >
+          <Pressable
+            style={styles.columnPickerCard}
+            onPress={(e) => e.stopPropagation()}
+            {...(Platform.OS === "web" ? ({ accessibilityRole: "none" as const } as const) : {})}
+          >
             <View style={[styles.columnPickerHeader, { flexDirection: rowDir }]}>
               <MaterialCommunityIcons name="tune-variant" size={24} color={colors.primary} />
               <Text style={styles.columnPickerTitle}>{t("admin.users_columns_title", { defaultValue: "Visible columns" })}</Text>

@@ -54,11 +54,48 @@ BOOKING_USER_AGENT = os.getenv(
     ),
 )
 BOOKING_FETCH_MODE = os.getenv("BOOKING_FETCH_MODE", "requests").strip().lower()
+# Docker/Linux image ships Playwright Chromium, not Google Chrome. "playwright" was used in old .env examples.
+if BOOKING_FETCH_MODE in ("playwright", "pw"):
+    BOOKING_FETCH_MODE = "browser"
 BOOKING_HEADLESS = os.getenv("BOOKING_HEADLESS", "0").strip() == "1"
-BOOKING_BROWSER_CHANNEL = os.getenv("BOOKING_BROWSER_CHANNEL", "chrome").strip().lower()
+# Empty = use Playwright-bundled Chromium. "chrome" requires Google Chrome installed (Windows/Mac desktop).
+BOOKING_BROWSER_CHANNEL = os.getenv("BOOKING_BROWSER_CHANNEL", "").strip().lower()
+# Docker image only has Playwright Chromium; host .env often still sets chrome (valid on Windows desktop).
+if BOOKING_BROWSER_CHANNEL == "chrome" and Path("/.dockerenv").is_file() and not Path("/opt/google/chrome/chrome").is_file():
+    print(
+        "BOOKING_BROWSER_CHANNEL=chrome ignored in Docker (no Google Chrome at /opt/google/chrome); "
+        "using Playwright bundled Chromium.",
+        flush=True,
+    )
+    BOOKING_BROWSER_CHANNEL = ""
 BOOKING_BROWSER_TIMEOUT_MS = int(os.getenv("BOOKING_BROWSER_TIMEOUT_MS", "60000"))
 BOOKING_BROWSER_WAIT_SECONDS = int(os.getenv("BOOKING_BROWSER_WAIT_SECONDS", "30"))
-BOOKING_LOGIN_WAIT_SECONDS = int(os.getenv("BOOKING_LOGIN_WAIT_SECONDS", "900"))
+
+
+def _compute_booking_login_wait_seconds() -> int:
+    """Cap absurd values; Docker headless cannot do interactive login — fail fast with a clear log line."""
+    raw = int(os.getenv("BOOKING_LOGIN_WAIT_SECONDS", "900"))
+    if raw > 604800:
+        print(
+            f"BOOKING_LOGIN_WAIT_SECONDS={raw} is unreasonably large; using 900 instead.",
+            flush=True,
+        )
+        raw = 900
+    capped = min(raw, 7200)
+    if Path("/.dockerenv").is_file() and BOOKING_HEADLESS:
+        docker_cap = int(os.getenv("BOOKING_DOCKER_HEADLESS_LOGIN_WAIT_SECONDS", "180"))
+        if capped > docker_cap:
+            print(
+                f"In Docker headless, interactive Booking login is not possible; "
+                f"login wait capped from {capped}s to {docker_cap}s. "
+                "Set BOOKING_COOKIE_HEADER from a browser logged into admin.booking.com, or run the scraper on the host.",
+                flush=True,
+            )
+            capped = docker_cap
+    return max(1, capped)
+
+
+BOOKING_LOGIN_WAIT_SECONDS = _compute_booking_login_wait_seconds()
 ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO", "ahmedyasser200421@gmail.com")
 BOOKING_COOKIE_SOURCE = os.getenv("BOOKING_COOKIE_SOURCE", "auto").lower()
 BOOKING_COOKIE_BROWSER = os.getenv("BOOKING_COOKIE_BROWSER", "brave").lower()
@@ -578,7 +615,9 @@ class BookingBrowserSession:
         self._timeout_error = PlaywrightTimeoutError
         self.playwright = sync_playwright().start()
 
-        launch_kwargs = {"headless": BOOKING_HEADLESS}
+        launch_kwargs: dict[str, Any] = {"headless": BOOKING_HEADLESS}
+        # Only set channel when non-empty (e.g. chrome/msedge on a host with that browser installed).
+        # Docker: leave unset so Chromium from `playwright install chromium` is used.
         if BOOKING_BROWSER_CHANNEL:
             launch_kwargs["channel"] = BOOKING_BROWSER_CHANNEL
 
@@ -592,15 +631,21 @@ class BookingBrowserSession:
         existing_pages = self.context.pages
         self.page = existing_pages[0] if existing_pages else self.context.new_page()
 
-        existing_booking_cookies = [
-            cookie
-            for cookie in self.context.cookies()
-            if "booking.com" in str(cookie.get("domain", "")).lower()
-        ]
-        if not existing_booking_cookies and cookie_header_looks_usable(BOOKING_COOKIE_HEADER):
+        # Always inject BOOKING_COOKIE_HEADER when set. A persistent profile (e.g. Docker volume
+        # `.booking_browser_profile`) often already has *stale* booking.com cookies from older runs.
+        # The old logic skipped `add_cookies` whenever any booking.com cookie existed, so fresh
+        # `.env` values were never applied — extranet kept showing login while requests.Session
+        # had the new header. See: merge/update by cookie name + domain.
+        if cookie_header_looks_usable(BOOKING_COOKIE_HEADER) and cookie_header_is_http_safe(
+            BOOKING_COOKIE_HEADER
+        ):
             cookies = build_playwright_cookies_from_header(BOOKING_COOKIE_HEADER)
             if cookies:
                 self.context.add_cookies(cookies)
+                print(
+                    f"Applied {len(cookies)} cookies from BOOKING_COOKIE_HEADER to Playwright context.",
+                    flush=True,
+                )
 
         print(
             "Opened Booking browser session "
@@ -660,11 +705,24 @@ class BookingBrowserSession:
 
     def wait_for_login(self, reservation_url: str):
         if not self.login_alert_sent:
+            _docker = Path("/.dockerenv").is_file() and BOOKING_HEADLESS
+            if _docker:
+                how_to_fix = (
+                    "This job runs in Docker (headless). There is no browser window on your PC to log into.\n\n"
+                    "Fix: log in to admin.booking.com in Chrome/Edge on your machine, copy the Cookie request header "
+                    "(DevTools → Network → a request to admin.booking.com → Request Headers → cookie), "
+                    "paste into BOOKING_COOKIE_HEADER in booking.com_scraping/.env, and recreate the container.\n\n"
+                    "Alternatively run booking.com_scraping on the host with BOOKING_HEADLESS=0 so you can sign in once."
+                )
+            else:
+                how_to_fix = (
+                    "The browser window is open on the machine. After you log in there, the scraper will continue automatically."
+                )
             details = (
                 "The Booking scraper opened a Booking login page and is waiting for you to sign in.\n\n"
                 f"Reservation URL: {reservation_url}\n"
                 f"Browser profile: {BOOKING_BROWSER_PROFILE_DIR}\n\n"
-                "The browser window is open on the machine. After you log in there, the scraper will continue automatically."
+                + how_to_fix
             )
             try:
                 send_booking_alert(
@@ -678,8 +736,12 @@ class BookingBrowserSession:
             self.login_alert_sent = True
 
         print(
-            "Booking login page detected in the browser window. "
-            "Waiting for you to finish logging in..."
+            "Booking login page detected. "
+            + (
+                "Waiting (Docker headless: only a fresh BOOKING_COOKIE_HEADER can fix this)..."
+                if Path("/.dockerenv").is_file() and BOOKING_HEADLESS
+                else "Waiting for you to finish logging in..."
+            )
         )
 
         deadline = time.time() + max(1, BOOKING_LOGIN_WAIT_SECONDS)
@@ -697,21 +759,37 @@ class BookingBrowserSession:
                 return
             self.page.wait_for_timeout(2000)
 
+        _docker = Path("/.dockerenv").is_file() and BOOKING_HEADLESS
         raise BookingCookieExpiredError(
-            "Booking login page is still open after waiting. "
-            "Complete the login in the browser window and run the scraper again."
+            "Booking login page still open after wait. In Docker headless, update BOOKING_COOKIE_HEADER "
+            "from admin.booking.com (logged in) or run the scraper on the host."
+            if _docker
+            else (
+                "Booking login page is still open after waiting. "
+                "Complete the login in the browser window and run the scraper again."
+            )
         )
 
     def wait_for_challenge_clearance(self, reservation_url: str):
         if not self.challenge_alert_sent:
             current_url = self.page.url if self.page is not None else ""
+            _docker = Path("/.dockerenv").is_file() and BOOKING_HEADLESS
+            if _docker:
+                tail = (
+                    "Docker headless cannot complete interactive checks. Use BOOKING_COOKIE_HEADER from a browser "
+                    "session already logged into admin.booking.com, or run the scraper on the host with BOOKING_HEADLESS=0."
+                )
+            else:
+                tail = (
+                    "The browser window is open on the machine. After you complete the verification there, "
+                    "the scraper will continue automatically."
+                )
             details = (
                 "The Booking scraper opened a Booking verification / 2FA page and is waiting for you.\n\n"
                 f"Reservation URL: {reservation_url}\n"
                 f"Current Booking URL: {current_url}\n"
                 f"Browser profile: {BOOKING_BROWSER_PROFILE_DIR}\n\n"
-                "The browser window is open on the machine. After you complete the verification there, "
-                "the scraper will continue automatically."
+                + tail
             )
             try:
                 send_booking_alert(

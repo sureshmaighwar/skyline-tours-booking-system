@@ -15,6 +15,9 @@ COPY requirements-docker.txt /app/requirements-docker.txt
 RUN pip install -r /app/requirements-docker.txt \
     && playwright install --with-deps chromium
 
+# main.py defaults BOOKING_BROWSER_CHANNEL=chrome (host Google Chrome). This image only has Playwright Chromium.
+ENV BOOKING_BROWSER_CHANNEL=chromium
+
 COPY main.py generate_refresh_token.py /app/
 
 RUN mkdir -p /app/output

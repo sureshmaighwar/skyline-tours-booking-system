@@ -1,9 +1,13 @@
 """
 Accounts app tests - authentication API.
 """
-from unittest.mock import patch
+from copy import deepcopy
+from unittest.mock import ANY, patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -13,13 +17,31 @@ from apps.accounts.utils import create_email_verification_token, create_password
 
 User = get_user_model()
 
+_rf_relaxed = deepcopy(settings.REST_FRAMEWORK)
+_rf_relaxed["DEFAULT_THROTTLE_RATES"] = {k: "100000/m" for k in _rf_relaxed["DEFAULT_THROTTLE_RATES"]}
+
+
+@override_settings(
+    REST_FRAMEWORK=_rf_relaxed,
+    # ``RateLimitMiddleware`` caps /api/auth/* at 10/min per IP; full suite exceeds that before DRF runs.
+    RATE_LIMITING_ENABLED=False,
+)
+class AuthAPITestCase(APITestCase):
+    """Relax throttles + middleware limits so ``manage.py test`` (``config.settings``) does not return 429."""
+
+    def setUp(self):
+        super().setUp()
+        # DRF throttles use cache; reset between tests. Subclasses must call super().setUp() if they override setUp.
+        cache.clear()
+
 
 def _strong_password():
     return "TestPass1!"
 
 
-class RegisterViewTests(APITestCase):
+class RegisterViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.url = "/api/auth/register/"
 
     @patch("apps.accounts.views.account_tasks.send_verification_email.delay")
@@ -75,7 +97,7 @@ class RegisterViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
-class LoginViewTests(APITestCase):
+class LoginViewTests(AuthAPITestCase):
     def setUp(self):
         self.url = "/api/auth/login/"
         self.user = User.objects.create_user(
@@ -111,9 +133,31 @@ class LoginViewTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    @patch("apps.accounts.views._queue_password_reset_email")
+    def test_login_booking_com_unverified_requires_password_reset(self, mock_queue):
+        pwd = _strong_password()
+        u = User.objects.create_user(
+            username="bcguest",
+            email="guest.booking123@booking.com",
+            password=pwd,
+        )
+        u.auth_provider = AuthProvider.BOOKING_COM.value
+        u.is_verified = False
+        u.save(update_fields=["auth_provider", "is_verified"])
+        response = self.client.post(
+            self.url,
+            {"email": u.email, "password": pwd},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data.get("requires_password_reset"))
+        self.assertNotIn("access", response.data)
+        mock_queue.assert_called_once_with(u.pk, ANY, is_booking_com_import=True)
 
-class LogoutViewTests(APITestCase):
+
+class LogoutViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.url = "/api/auth/logout/"
         self.user = User.objects.create_user(
             username="logouttest",
@@ -146,8 +190,9 @@ class LogoutViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
-class TokenRefreshViewTests(APITestCase):
+class TokenRefreshViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.url = "/api/auth/token/refresh/"
         self.user = User.objects.create_user(
             username="refreshtest",
@@ -167,8 +212,9 @@ class TokenRefreshViewTests(APITestCase):
         self.assertIn("access", response.data)
 
 
-class MeViewTests(APITestCase):
+class MeViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.url = "/api/auth/me/"
         self.user = User.objects.create_user(
             username="metest",
@@ -201,8 +247,9 @@ class MeViewTests(APITestCase):
         self.assertEqual(self.user.phone, "+16502530001")
 
 
-class ChangePasswordViewTests(APITestCase):
+class ChangePasswordViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.url = "/api/auth/change-password/"
         self.user = User.objects.create_user(
             username="pwtest",
@@ -239,8 +286,9 @@ class ChangePasswordViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
-class PasswordResetViewTests(APITestCase):
+class PasswordResetViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username="resetuser",
             email="reset@example.com",
@@ -271,6 +319,31 @@ class PasswordResetViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("BrandNew3!"))
+        self.assertTrue(self.user.is_verified)
+
+    def test_reset_confirm_sets_email_provider_for_booking_com(self):
+        u = User.objects.create_user(
+            username="bcomuser",
+            email="bcom@booking.com",
+            password=_strong_password(),
+        )
+        u.auth_provider = AuthProvider.BOOKING_COM.value
+        u.is_verified = False
+        u.save(update_fields=["auth_provider", "is_verified"])
+        token = create_password_reset_token(u)
+        response = self.client.post(
+            "/api/auth/reset-password/confirm/",
+            {
+                "token": token,
+                "new_password": "BrandNew3!",
+                "new_password_confirm": "BrandNew3!",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        u.refresh_from_db()
+        self.assertEqual(u.auth_provider, AuthProvider.EMAIL.value)
+        self.assertTrue(u.is_verified)
 
     def test_reset_confirm_invalid_token(self):
         response = self.client.post(
@@ -285,7 +358,7 @@ class PasswordResetViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
-class VerifyEmailViewTests(APITestCase):
+class VerifyEmailViewTests(AuthAPITestCase):
     def setUp(self):
         self.user = User.objects.create_user(
             username="verifyuser",
@@ -315,8 +388,9 @@ class VerifyEmailViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
-class ResendVerificationViewTests(APITestCase):
+class ResendVerificationViewTests(AuthAPITestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username="resendverify",
             email="resend@example.com",

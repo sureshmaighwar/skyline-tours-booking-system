@@ -67,6 +67,22 @@ def _queue_verification_email(user_id: int, token: str) -> None:
         threading.Thread(target=_run, daemon=True).start()
 
 
+def _queue_password_reset_email(user_id: int, token: str, *, is_booking_com_import: bool = False) -> None:
+    try:
+        account_tasks.send_password_reset_email.delay(user_id, token, is_booking_com_import=is_booking_com_import)
+    except Exception:
+        def _run():
+            try:
+                account_tasks.send_password_reset_email.apply(
+                    args=(user_id, token),
+                    kwargs={"is_booking_com_import": is_booking_com_import},
+                )
+            except Exception as e:
+                logger.warning("Password reset email failed for user_id=%s: %s", user_id, e)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+
 def _oauth_error_response(detail: str, status_code, *, provider: str, request, user=None, log_message: str | None = None):
     log_oauth_attempt(
         provider,
@@ -195,6 +211,25 @@ class LoginView(APIView):
         user = ser.validated_data["user"]
         email = ser.validated_data["email_normalized"]
         clear_failed_logins(email)
+        ap = getattr(user, "auth_provider", None) or AuthProvider.EMAIL.value
+        if ap == AuthProvider.BOOKING_COM.value and not getattr(user, "is_verified", False):
+            reset_token = create_password_reset_token(user)
+            try:
+                _queue_password_reset_email(user.pk, reset_token, is_booking_com_import=True)
+            except Exception as e:
+                logger.warning("Password reset email could not be queued for user %s: %s", user.pk, e)
+            return Response(
+                {
+                    "success": False,
+                    "requires_password_reset": True,
+                    "message": (
+                        "Please set a new password to access your account. "
+                        "A password reset link has been sent to your email."
+                    ),
+                    "email": user.email,
+                },
+                status=status.HTTP_200_OK,
+            )
         return Response(
             get_tokens_for_user(user, message="Login successful"),
             status=status.HTTP_200_OK,
@@ -353,7 +388,8 @@ class PasswordResetRequestView(APIView):
         except User.DoesNotExist:
             return Response(payload, status=status.HTTP_200_OK)
         token = create_password_reset_token(user)
-        account_tasks.send_password_reset_email.delay(user.pk, token)
+        is_booking = getattr(user, "auth_provider", None) == AuthProvider.BOOKING_COM.value
+        account_tasks.send_password_reset_email.delay(user.pk, token, is_booking_com_import=is_booking)
         if getattr(settings, "DEBUG", False):
             payload["reset_token"] = token
         return Response(payload, status=status.HTTP_200_OK)
@@ -374,7 +410,13 @@ class PasswordResetConfirmView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         user.set_password(ser.validated_data["new_password"])
-        user.save(update_fields=["password_hash"])
+        update_fields = ["password_hash"]
+        if getattr(user, "auth_provider", None) == AuthProvider.BOOKING_COM.value:
+            user.auth_provider = AuthProvider.EMAIL.value
+            update_fields.append("auth_provider")
+        user.is_verified = True
+        update_fields.append("is_verified")
+        user.save(update_fields=update_fields)
         return Response({"message": "Password has been reset."})
 
 

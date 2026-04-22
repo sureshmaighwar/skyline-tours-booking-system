@@ -24,6 +24,18 @@ export interface LoginResponse {
   user: User;
 }
 
+/** Successful login with JWT. */
+export type LoginSuccess = { user: User; token: string };
+
+/** Booking.com import user must set password via email link (no JWT issued). */
+export type LoginRequiresPasswordReset = {
+  requiresPasswordReset: true;
+  email: string;
+  message?: string;
+};
+
+export type LoginResult = LoginSuccess | LoginRequiresPasswordReset;
+
 export interface LoginCredentials {
   email: string;
   password: string;
@@ -51,14 +63,22 @@ async function storeTokens(access: string, refresh: string): Promise<void> {
 }
 
 /**
- * POST /auth/login/. Stores JWT in SecureStore, returns user and access token.
+ * POST /auth/login/. Stores JWT in SecureStore when login succeeds.
+ * For OTA-imported users who must set a password, returns `requiresPasswordReset` (no tokens).
  * Throws with message key for i18n: errors.invalid_credentials, errors.network_error, errors.server_error.
  */
-export async function login(credentials: LoginCredentials): Promise<{ user: User; token: string }> {
+export async function login(credentials: LoginCredentials): Promise<LoginResult> {
   try {
     // Backend login can take 15+ s with default password hasher; use longer timeout so response is received
     const { data } = await withRetry(() =>
-      api.post<LoginResponse>(
+      api.post<
+        LoginResponse & {
+          requires_password_reset?: boolean;
+          success?: boolean;
+          message?: string;
+          email?: string;
+        }
+      >(
         "/auth/login/",
         {
           email: credentials.email.trim().toLowerCase(),
@@ -68,6 +88,14 @@ export async function login(credentials: LoginCredentials): Promise<{ user: User
       ),
       { retries: 1 }
     );
+
+    if (data.requires_password_reset) {
+      return {
+        requiresPasswordReset: true,
+        email: (data.email ?? credentials.email).trim().toLowerCase(),
+        message: typeof data.message === "string" ? data.message : undefined,
+      };
+    }
 
     const { access, refresh, user } = data;
     if (!access || !user) {

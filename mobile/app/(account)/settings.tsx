@@ -53,11 +53,11 @@ const DEFAULT_ADVANCED: AdvancedSettings = {
   twoFactor: false,
   sessionTimeout: "30",
   loginAlerts: true,
-  currency: "EGP",
+  currency: "USD",
   timezone: "Africa/Cairo",
 };
 
-const CURRENCIES = ["EGP", "USD", "EUR", "GBP", "SAR", "AED"] as const;
+const CURRENCIES = ["USD", "EGP", "EUR", "GBP", "SAR", "AED"] as const;
 const TIMEZONES = ["Africa/Cairo", "UTC", "Asia/Dubai", "Europe/London", "America/New_York"] as const;
 
 type SectionIconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
@@ -185,6 +185,9 @@ export default function SettingsScreen() {
         const raw = await AsyncStorage.getItem(SETTINGS_ADVANCED_KEY);
         if (c || !raw) return;
         const parsed = JSON.parse(raw) as Partial<AdvancedSettings>;
+        if (parsed.currency === "EGP") {
+          parsed.currency = "USD";
+        }
         setAdv((prev) => ({ ...prev, ...parsed }));
       } catch {
         /* ignore: invalid stored advanced settings */

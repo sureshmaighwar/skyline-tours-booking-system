@@ -24,6 +24,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AdvancedFilters } from "@/components/admin/reservations/AdvancedFilters";
 import { AdvancedSearchModal } from "@/components/admin/reservations/AdvancedSearchModal";
 import { ExportReservationsModal } from "@/components/admin/reservations/ExportReservationsModal";
+import { ImportReservationsModal } from "@/components/admin/reservations/ImportReservationsModal";
 import { NewReservationModal } from "@/components/admin/reservations/NewReservationModal";
 import { EditReservationModal } from "@/components/admin/reservations/EditReservationModal";
 import { ReservationCard } from "@/components/admin/reservations/ReservationCard";
@@ -90,6 +91,7 @@ export default function AdminReservationsScreen() {
   const [pageSize, setPageSize] = useState(20);
   const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [newReservationOpen, setNewReservationOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
@@ -360,6 +362,7 @@ export default function AdminReservationsScreen() {
 
       <View style={[styles.actionsRow, { flexDirection: rowDir, paddingHorizontal: padX }]}>
         <Button title={labelFor("reservations.export", "Export")} variant="outline" size="sm" onPress={() => setExportOpen(true)} />
+        <Button title={labelFor("reservations.import", "Import")} variant="outline" size="sm" onPress={() => setImportOpen(true)} />
         <Pressable onPress={printList} style={styles.printBtn} accessibilityRole="button" accessibilityLabel={t("common.print", "Print")}>
           <MaterialCommunityIcons name="printer-outline" size={22} color={colors.gray800} />
         </Pressable>
@@ -484,6 +487,15 @@ export default function AdminReservationsScreen() {
         visible={exportOpen}
         onClose={() => setExportOpen(false)}
         onExport={(fmt) => void onExport(fmt)}
+        labelFor={labelFor}
+      />
+      <ImportReservationsModal
+        visible={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={async () => {
+          await queryClient.invalidateQueries({ queryKey: ["admin", "reservations"] });
+          await refetch();
+        }}
         labelFor={labelFor}
       />
       <NewReservationModal

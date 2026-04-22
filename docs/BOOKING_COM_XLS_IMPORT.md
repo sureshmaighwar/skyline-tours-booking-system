@@ -76,5 +76,6 @@ If a row is skipped, warnings explain missing check-in/out or unresolved room.
 
 ## See also
 
+- [BOOKING_COM_IMPORT_GUIDE.md](BOOKING_COM_IMPORT_GUIDE.md) — short overview (CLI, admin UI, `import_booking_com_excel`, prerequisites).
 - [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md) — same guest meta model as the live scraper.
 - [BOOKING_COM_AUTO_SYNC.md](BOOKING_COM_AUTO_SYNC.md) — ongoing JSON/HTTP sync.

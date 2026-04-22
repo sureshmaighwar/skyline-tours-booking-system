@@ -12,9 +12,11 @@ const sharedRoot = path.resolve(monorepoRoot, "shared");
 
 const config = getDefaultConfig(projectRoot);
 
-// Monorepo: watch parent and shared only if shared exists (avoid 500 when running standalone)
+// Monorepo: watch `shared/` only — NOT the whole skyline_booking tree. Watching the parent repo
+// makes Metro hit booking.com_scraping/.booking_browser_profile (Chrome/Playwright lock files
+// like SingletonCookie) → EACCES and web start fails.
 if (fs.existsSync(sharedRoot)) {
-  config.watchFolders = [monorepoRoot];
+  config.watchFolders = [sharedRoot];
   config.resolver.nodeModulesPaths = [
     path.resolve(projectRoot, "node_modules"),
     path.resolve(monorepoRoot, "node_modules"),

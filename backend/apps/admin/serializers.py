@@ -12,7 +12,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import UserRole, UserType
 from apps.accounts.phone_normalizer import normalize_phone_for_storage
-from apps.bookings.models import Booking, Platform, _merge_guest_notes, _split_guest_notes
+from apps.bookings.models import Booking, OtaRoomMapping, Platform, _merge_guest_notes, _split_guest_notes
 from apps.rooms.models import Room
 
 
@@ -900,6 +900,16 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
     ota_guest_address = serializers.SerializerMethodField()
     ota_total_price_formatted = serializers.SerializerMethodField()
     ota_booking_number_meta = serializers.SerializerMethodField()
+    ota_booked_by = serializers.SerializerMethodField()
+    ota_import_payment_status = serializers.SerializerMethodField()
+    ota_import_payment_method = serializers.SerializerMethodField()
+    ota_import_remarks = serializers.SerializerMethodField()
+    ota_travel_purpose = serializers.SerializerMethodField()
+    ota_device = serializers.SerializerMethodField()
+    ota_persons = serializers.SerializerMethodField()
+    ota_children_ages = serializers.SerializerMethodField()
+    ota_commission_percent = serializers.SerializerMethodField()
+    ota_commission_amount = serializers.SerializerMethodField()
     manual_payment_method = serializers.SerializerMethodField()
     arrival_time = serializers.SerializerMethodField()
     special_requests = serializers.SerializerMethodField()
@@ -968,6 +978,36 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
     def get_ota_booking_number_meta(self, obj):
         return self._ota_notes_meta(obj).get("ota_booking_number") or None
 
+    def get_ota_booked_by(self, obj):
+        return self._ota_notes_meta(obj).get("ota_booked_by") or None
+
+    def get_ota_import_payment_status(self, obj):
+        return self._ota_notes_meta(obj).get("ota_payment_status") or None
+
+    def get_ota_import_payment_method(self, obj):
+        return self._ota_notes_meta(obj).get("ota_payment_method") or None
+
+    def get_ota_import_remarks(self, obj):
+        return self._ota_notes_meta(obj).get("ota_remarks") or None
+
+    def get_ota_travel_purpose(self, obj):
+        return self._ota_notes_meta(obj).get("ota_travel_purpose") or None
+
+    def get_ota_device(self, obj):
+        return self._ota_notes_meta(obj).get("ota_device") or None
+
+    def get_ota_persons(self, obj):
+        return self._ota_notes_meta(obj).get("ota_persons") or None
+
+    def get_ota_children_ages(self, obj):
+        return self._ota_notes_meta(obj).get("ota_children_ages") or None
+
+    def get_ota_commission_percent(self, obj):
+        return self._ota_notes_meta(obj).get("ota_commission_percent") or None
+
+    def get_ota_commission_amount(self, obj):
+        return self._ota_notes_meta(obj).get("ota_commission_amount") or None
+
     def get_manual_payment_method(self, obj):
         return self._ota_notes_meta(obj).get("manual_payment_method") or None
 
@@ -1011,8 +1051,12 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
             "id": u.id,
             "email": u.email or "",
             "first_name": u.first_name or "",
+            "middle_name": getattr(u, "middle_name", None) or "",
             "last_name": u.last_name or "",
             "phone": getattr(u, "phone", None) or getattr(u, "mobile", None) or "",
+            "nationality": getattr(u, "nationality", None) or "",
+            "is_verified": bool(getattr(u, "is_verified", False)),
+            "auth_provider": getattr(u, "auth_provider", None) or "",
         }
 
     def get_cancelation_reason(self, obj):
@@ -1082,12 +1126,35 @@ class AdminReservationReadSerializer(serializers.ModelSerializer):
             "ota_guest_address",
             "ota_total_price_formatted",
             "ota_booking_number_meta",
+            "ota_booked_by",
+            "ota_import_payment_status",
+            "ota_import_payment_method",
+            "ota_import_remarks",
+            "ota_travel_purpose",
+            "ota_device",
+            "ota_persons",
+            "ota_children_ages",
+            "ota_commission_percent",
+            "ota_commission_amount",
             "manual_payment_method",
             "arrival_time",
             "special_requests",
             "guest_count",
+            "creation_date",
         ]
         read_only_fields = fields
+
+
+class AdminOtaRoomMappingSerializer(serializers.ModelSerializer):
+    """Admin CRUD for ``ota_room_mappings`` (Booking.com unit type → physical room)."""
+
+    room_number = serializers.CharField(source="room.room_number", read_only=True)
+    platform_name = serializers.CharField(source="platform.name", read_only=True)
+
+    class Meta:
+        model = OtaRoomMapping
+        fields = ["id", "platform", "platform_name", "match_substring", "room", "room_number", "priority"]
+        read_only_fields = ["id", "platform_name", "room_number"]
 
 
 class UserTypeAdminSerializer(serializers.ModelSerializer):

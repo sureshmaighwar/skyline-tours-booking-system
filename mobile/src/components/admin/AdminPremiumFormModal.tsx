@@ -129,36 +129,33 @@ export function AdminPremiumFormModal({
             </View>
   );
 
+  /** RN Web: Pressable + accessibilityRole button renders <button>; nesting footer buttons inside is invalid HTML. */
+  const backdropA11y =
+    Platform.OS === "web"
+      ? ({ accessibilityRole: "none" as const, accessibilityLabel: "Close modal backdrop" } as const)
+      : ({ accessibilityRole: "button" as const, accessibilityLabel: "Close modal backdrop" } as const);
+  const cardShellA11y =
+    Platform.OS === "web"
+      ? ({ accessibilityRole: "none" as const } as const)
+      : ({ accessibilityRole: "button" as const } as const);
+
   return (
     <Modal visible={visible} animationType={animationType} transparent onRequestClose={onClose}>
-      {isWeb ? (
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close modal backdrop"
+      <Pressable style={styles.backdrop} onPress={onClose} {...backdropA11y}>
+        <KeyboardAvoidingView
+          behavior={isWeb ? undefined : Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.kav}
+          pointerEvents="box-none"
         >
-          <KeyboardAvoidingView behavior={undefined} style={styles.kav} pointerEvents="box-none">
-            <Pressable
-              style={[styles.cardOuter, contentMaxWidth != null ? { maxWidth: contentMaxWidth } : null]}
-              onPress={() => {}}
-            >
-              {card}
-            </Pressable>
-          </KeyboardAvoidingView>
-        </Pressable>
-      ) : (
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close modal backdrop">
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.kav} pointerEvents="box-none">
-            <Pressable
-              style={[styles.cardOuter, contentMaxWidth != null ? { maxWidth: contentMaxWidth } : null]}
-              onPress={() => {}}
-            >
-              {card}
-            </Pressable>
-          </KeyboardAvoidingView>
-        </Pressable>
-      )}
+          <Pressable
+            style={[styles.cardOuter, contentMaxWidth != null ? { maxWidth: contentMaxWidth } : null]}
+            onPress={() => {}}
+            {...cardShellA11y}
+          >
+            {card}
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Pressable>
     </Modal>
   );
 }

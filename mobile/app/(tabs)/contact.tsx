@@ -34,7 +34,7 @@ import {
 const DEFAULT_FAQS: FaqItem[] = [
   { id: 1, question: "How do I modify or cancel my booking?", answer: "Go to Bookings in the app, select your booking, and use Cancel or contact support for changes." },
   { id: 2, question: "What is the check-in and check-out time?", answer: "Check-in is from 3:00 PM and check-out by 11:00 AM. Early or late options may be available on request." },
-  { id: 3, question: "Which payment methods do you accept?", answer: "We accept major cards, PayPal, and Egyptian pounds (EGP); some properties also accept cash on arrival or local bank transfer." },
+  { id: 3, question: "Which payment methods do you accept?", answer: "We accept major cards, PayPal, and US dollars (USD); some properties also accept cash on arrival or local bank transfer." },
   { id: 4, question: "Is there free WiFi?", answer: "Yes, high-speed WiFi is included in all our rooms and common areas." },
 ];
 

@@ -120,7 +120,7 @@ def send_checkout_thankyou():
 
 
 @shared_task(bind=True, max_retries=3)
-def send_password_reset(self, user_id, reset_link):
+def send_password_reset(self, user_id, reset_link, is_booking_com_import=False):
     """Trigger: password reset request."""
     from django.contrib.auth import get_user_model
     from apps.emails.services import send_password_reset as do_send
@@ -129,7 +129,7 @@ def send_password_reset(self, user_id, reset_link):
         user = User.objects.get(pk=user_id)
     except User.DoesNotExist:
         return
-    if do_send(user, reset_link):
+    if do_send(user, reset_link, is_booking_com_import=is_booking_com_import):
         return True
     raise self.retry(countdown=60)
 

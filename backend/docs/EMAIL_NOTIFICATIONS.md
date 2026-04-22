@@ -51,7 +51,7 @@ Location: `apps/emails/templates/emails/`
 | `payment_receipt.html` | Payment successful | `user_name`, `booking_reference`, `room_number`, `check_in_date`, `check_out_date`, `total_price`, `transaction_id`, `payment_method` |
 | `booking_reminder.html` | 24h before check-in (Beat) | `user_name`, `booking_reference`, `room_number`, `check_in_date`, `check_out_date` |
 | `checkout_thankyou.html` | Check-out date (Beat) | `user_name`, `booking_reference`, `room_number`, `check_out_date`, `review_url` |
-| `password_reset.html` | Password reset request | `user_name`, `reset_link` |
+| `password_reset.html` | Password reset request | `user_name`, `reset_link`, `is_booking_com_import` (true for Booking.com–imported guest accounts; shows OTA-specific copy) |
 | `booking_cancellation.html` | Customer or admin cancel / refund | `user_name`, `booking_reference`, `room_number`, `check_in_date`, `check_out_date`, `refund_amount` |
 | `contact_notification.html` | New `POST /api/contact/` (to admins) | `name`, `email`, `phone`, `subject`, `message` |
 | `contact_acknowledgment.html` | After successful contact form submit | `name`, `subject` (plus base context) |
@@ -79,10 +79,16 @@ All customer-facing templates receive base context: `hotel_name`, `hotel_contact
 | `send_payment_receipt(booking_id, payment_id=None)` | Payment successful | — |
 | `send_booking_reminder()` | — | Daily (e.g. 9 AM) |
 | `send_checkout_thankyou()` | — | Daily (e.g. 10 AM) |
-| `send_password_reset(user_id, reset_link)` | Password reset request | — |
+| `send_password_reset(user_id, reset_link, is_booking_com_import=False)` | Password reset: loads user, sends HTML via `apps.emails.services.send_password_reset` (template `password_reset.html`). | — |
 | `send_booking_cancellation(booking_id, refund_amount=None)` | Booking cancelled / admin refund | — |
 | `send_internal_room_catalog(room_id, event="created", change_summary="")` | Admin creates or **updates** a room | — (skipped if `EMAIL_INTERNAL_ALERTS` empty; updates only if diff non-empty and `EMAIL_INTERNAL_ROOM_UPDATES`) |
 | `broadcast_product_announcement(subject, message, headline="")` | Super-admin broadcast | — |
+
+### Accounts mail entrypoints (`apps.accounts.tasks`)
+
+| Task | Role |
+|------|------|
+| `send_password_reset_email(user_id, token, is_booking_com_import=None)` | Used by `/api/auth/forgot-password/` and by the Booking.com import login path. Builds the reset URL (`PASSWORD_RESET_URL` or `FRONTEND_URL` + `?token=…`), then queues `apps.emails.tasks.send_password_reset`. If `is_booking_com_import` is `None`, it is derived from `user.auth_provider == booking_com` so `password_reset.html` can show Booking.com–specific copy. |
 
 ## Celery Beat schedule
 

@@ -279,12 +279,18 @@ export default function AdminReservationDetailScreen() {
   const nights = nightCount(String(checkIn), String(checkOut));
   const total = formatCurrency(r.total_price ?? r.total_payment);
 
-  const guestName =
-    guest && `${guest.first_name ?? ""} ${guest.last_name ?? ""}`.trim()
-      ? `${guest.first_name ?? ""} ${guest.last_name ?? ""}`.trim()
-      : `${r.guest_first_name ?? ""} ${r.guest_last_name ?? ""}`.trim() || "—";
+  const guestName = (() => {
+    if (guest) {
+      const parts = [guest.first_name, guest.middle_name, guest.last_name].filter(
+        (x): x is string => typeof x === "string" && x.trim().length > 0
+      );
+      if (parts.length) return parts.join(" ");
+    }
+    return `${r.guest_first_name ?? ""} ${r.guest_last_name ?? ""}`.trim() || "—";
+  })();
   const guestEmail = guest?.email || r.guest_email || "—";
   const guestPhone = guest?.phone || r.guest_phone || "—";
+  const guestNationality = guest?.nationality?.trim() || r.ota_guest_country || "—";
 
   const openOtaExtranet = async () => {
     const result = await openExternalUrl(r.ota_extranet_url);
@@ -415,6 +421,7 @@ export default function AdminReservationDetailScreen() {
           <InfoCell label={t("auth.phone")} value={guestPhone} />
         </>
       )}
+      <InfoCell label={t("profile.nationality", "Nationality")} value={guestNationality} />
       {r.guest_id_number ? (
         <InfoCell label={t("admin.reservation_detail.guest_id_doc")} value={r.guest_id_number} />
       ) : null}
@@ -464,6 +471,41 @@ export default function AdminReservationDetailScreen() {
           <InfoRow label={t("ota.stay_length_platform")} value={r.ota_length_of_stay} />
         ) : null}
         {r.ota_guest_country ? <InfoRow label={t("ota.guest_country")} value={r.ota_guest_country} /> : null}
+        {r.ota_guest_address ? (
+          <InfoRow label={t("ota.guest_address", "Address (Booking.com)")} value={r.ota_guest_address} multiline />
+        ) : null}
+        {r.ota_booked_by ? (
+          <InfoRow label={t("ota.booked_by", "Booked by")} value={r.ota_booked_by} multiline />
+        ) : null}
+        {r.ota_import_payment_status ? (
+          <InfoRow label={t("ota.import_payment_status", "Payment status (import)")} value={r.ota_import_payment_status} />
+        ) : null}
+        {r.ota_import_payment_method ? (
+          <InfoRow label={t("ota.import_payment_method", "Payment method (import)")} value={r.ota_import_payment_method} />
+        ) : null}
+        {r.ota_import_remarks ? (
+          <InfoRow label={t("ota.import_remarks", "Remarks (import)")} value={r.ota_import_remarks} multiline />
+        ) : null}
+        {r.ota_travel_purpose ? (
+          <InfoRow label={t("ota.travel_purpose", "Travel purpose")} value={r.ota_travel_purpose} />
+        ) : null}
+        {r.ota_device ? <InfoRow label={t("ota.device", "Device")} value={r.ota_device} /> : null}
+        {r.ota_persons ? <InfoRow label={t("ota.persons_total", "Persons")} value={r.ota_persons} /> : null}
+        {r.ota_children_ages ? (
+          <InfoRow label={t("ota.children_ages", "Children's ages")} value={r.ota_children_ages} />
+        ) : null}
+        {(r.ota_commission_percent || r.ota_commission_amount) ? (
+          <InfoRow
+            label={t("ota.commission_detail", "Commission")}
+            value={[r.ota_commission_percent, r.ota_commission_amount].filter(Boolean).join(" · ") || "—"}
+          />
+        ) : null}
+        {r.creation_date ? (
+          <InfoRow
+            label={t("admin.reservation_detail.record_created", "Record created")}
+            value={formatIsoDateTimeDisplay(String(r.creation_date), locale)}
+          />
+        ) : null}
         {r.ota_adults || r.ota_children ? (
           <InfoRow
             label={t("ota.occupancy")}
@@ -520,6 +562,17 @@ export default function AdminReservationDetailScreen() {
             <Text style={adminStyles.statLabel}>
               {formatCurrency(log.amount)} · {log.creation_date}
             </Text>
+            {log.payment_method ? (
+              <Text style={styles.txLine}>{t("reservations.new_payment_method", "Payment method")}: {log.payment_method}</Text>
+            ) : null}
+            {log.transaction_status ? (
+              <Text style={styles.txLine}>{t("payment.status", "Status")}: {log.transaction_status}</Text>
+            ) : null}
+            {log.payment_reference ? (
+              <Text style={styles.txLine} selectable>
+                {t("payment.reference", "Reference")}: {log.payment_reference}
+              </Text>
+            ) : null}
           </View>
         ))
       )}
@@ -965,6 +1018,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   txPrimary: { ...typography.sm, fontWeight: "700", color: colors.gray900 },
+  txLine: { ...typography.xs, color: colors.gray700, marginTop: 4 },
   txEmpty: {
     alignItems: "center",
     paddingVertical: spacing[2],

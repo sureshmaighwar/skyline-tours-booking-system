@@ -211,3 +211,15 @@ class TestEmailService:
         )
         result = send_password_reset(user, "https://app.example.com/reset?token=xyz")
         assert result is True
+
+    def test_password_reset_booking_import_template_renders(self):
+        html, text = _render_template(
+            "password_reset.html",
+            {
+                "user_name": "Jane",
+                "reset_link": "https://app.example.com/reset?token=abc",
+                "is_booking_com_import": True,
+            },
+        )
+        assert "Booking.com import" in html
+        assert "Set your password" in html or "set a password" in html.lower()

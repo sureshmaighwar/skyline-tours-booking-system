@@ -47,6 +47,12 @@ const ADMIN_TAB_DEFS: TabDef[] = [
   { name: "door-locks", path: "/(admin)/door-locks", labelKey: "admin.door_locks.title", icon: "lock-outline" },
   { name: "maintenance", path: "/(admin)/maintenance", labelKey: "admin.maintenance_tab", icon: "hammer-wrench" },
   { name: "settings", path: "/(admin)/settings", labelKey: "admin.settings", icon: "cog-outline" },
+  {
+    name: "ota-room-mappings",
+    path: "/(admin)/ota-room-mappings",
+    labelKey: "admin.ota_room_mappings",
+    icon: "map-marker-path",
+  },
 ];
 
 export interface AdminNavDrawerProps {
@@ -59,6 +65,7 @@ function isAdminTabActive(segments: string[], tabName: string): boolean {
   const s1 = segments[1];
   if (tabName === "index") return !s1 || s1 === "index";
   if (tabName === "dashboard") return s1 === "dashboard";
+  if (tabName === "ota-room-mappings") return s1 === "ota-room-mappings";
   return s1 === tabName;
 }
 

@@ -62,6 +62,7 @@ export default function AdminLayout() {
     "door-locks": "/(admin)/door-locks",
     settings: "/(admin)/settings",
     maintenance: "/(admin)/maintenance",
+    "ota-room-mappings": "/(admin)/ota-room-mappings",
   };
 
   const tabHref = (name: string) => {
@@ -281,6 +282,13 @@ export default function AdminLayout() {
       />
       <Tabs.Screen name="customers" options={{ href: null }} />
       <Tabs.Screen name="roles" options={{ href: null }} />
+      <Tabs.Screen
+        name="ota-room-mappings"
+        options={{
+          href: null,
+          title: t("admin.ota_room_mappings", { defaultValue: "OTA room mappings" }),
+        }}
+      />
     </Tabs>
   );
 }

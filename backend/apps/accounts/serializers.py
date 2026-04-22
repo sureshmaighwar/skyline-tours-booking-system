@@ -34,6 +34,7 @@ def user_auth_dict(user):
             user.user_type.type if user.user_type_id else None
         ),
         "auth_provider": ap,
+        "is_verified": bool(getattr(user, "is_verified", False)),
     }
 
 

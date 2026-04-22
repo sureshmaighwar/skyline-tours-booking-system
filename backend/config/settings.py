@@ -15,6 +15,8 @@ from corsheaders.defaults import default_headers
 BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
 load_dotenv(ROOT_DIR / ".env")
+if os.environ.get("DOTENV_OVERRIDE", "").lower() in ("1", "true", "yes"):
+    load_dotenv(ROOT_DIR / ".env", override=True)
 
 
 def _normalize_redis_localhost_on_windows() -> None:
@@ -77,7 +79,13 @@ CARDLOCK_ODBC_DRIVER = os.environ.get(
     "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
 ).strip()
 
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+ALLOWED_HOSTS = [
+    h.strip()
+    for h in (os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1") or "").split(",")
+    if h.strip()
+]
+if DEBUG and "host.docker.internal" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("host.docker.internal")
 
 # Application definition (accounts must be before auth for AUTH_USER_MODEL)
 INSTALLED_APPS = [
@@ -87,9 +95,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "apps.accounts",  # Before auth so accounts_user is created first
+    "apps.accounts",
     "django.contrib.auth",
-    # Third-party
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
@@ -103,7 +110,6 @@ INSTALLED_APPS = [
     "channels",
     "django_celery_beat",
     "django_celery_results",
-    # Local apps
     "apps.rooms",
     "apps.bookings",
     "apps.door_locks",
@@ -114,6 +120,7 @@ INSTALLED_APPS = [
     "apps.emails",
     "apps.core",
 ]
+
 SITE_ID = 1
 
 MIDDLEWARE = [

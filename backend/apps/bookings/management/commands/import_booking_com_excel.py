@@ -15,6 +15,7 @@ Examples::
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -23,7 +24,6 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import Max
 from django.utils import timezone
 
 from apps.accounts.models import AuthProvider, User, UserType
@@ -41,35 +41,12 @@ from apps.bookings.models import (
 from apps.bookings.ota_booking_com import (
     _build_guest_meta,
     _room_by_number,
+    build_ota_bulk_import_context,
+    generate_secure_ota_import_password,
     get_or_create_booking_platform,
     resolve_room_for_ota,
+    sync_booking_com_import_transaction_log,
 )
-from apps.payments.models import TransactionLog, TransactionSource, TransactionType
-
-
-def _ensure_transaction_type(type_name: str) -> TransactionType:
-    """
-    Prefer lookup by ``type`` (case-insensitive). If missing, insert with ``id = max(id)+1``
-    so we never collide with seed rows when PostgreSQL identity is out of sync with data.
-    """
-    t = type_name.strip()
-    obj = TransactionType.objects.filter(type__iexact=t).first()
-    if obj:
-        return obj
-    next_id = (TransactionType.objects.aggregate(m=Max("id"))["m"] or 0) + 1
-    return TransactionType.objects.create(id=next_id, type=t)
-
-
-def _ensure_transaction_source(source_name: str) -> TransactionSource:
-    """Same pattern as ``_ensure_transaction_type`` for ``TransactionSource``."""
-    s = source_name.strip()
-    obj = TransactionSource.objects.filter(source__iexact=s).first()
-    if obj:
-        return obj
-    next_id = (TransactionSource.objects.aggregate(m=Max("id"))["m"] or 0) + 1
-    return TransactionSource.objects.create(id=next_id, source=s)
-
-
 def _clean_path_arg(raw: str) -> str:
     s = (raw or "").strip().strip('"').strip("'")
     s = s.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
@@ -282,11 +259,17 @@ class Command(BaseCommand):
             default=40,
             help="Max per-row 'no room' messages to print (remainder counted in summary only).",
         )
+        parser.add_argument(
+            "--output-report",
+            default="",
+            help="If set, write a JSON summary (counts, paths) to this file after the run.",
+        )
 
     def handle(self, *args, **options):
         dry = options["dry_run"]
         upsert = options["upsert"]
         error_limit = max(0, options["error_limit"])
+        output_report = (options.get("output_report") or "").strip()
         # Extra try after resolve_room_for_ota (env fallback is already applied inside that function).
         cli_fallback = (options.get("fallback_room") or "").strip()
         paths = [_resolve_import_path(p) for p in options["excel_files"]]
@@ -315,11 +298,10 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f"Dropped {dup_ct} rows (duplicate book numbers)"))
 
         platform = get_or_create_booking_platform()
+        bulk_ctx = build_ota_bulk_import_context(platform)
         customer_type, _ = UserType.objects.get_or_create(type="Customer")
-        payment_type = _ensure_transaction_type("Payment")
-        booking_source = _ensure_transaction_source("Booking.com")
 
-        imported = updated_res = updated_users = skipped = dry_ok = 0
+        imported = updated_res = updated_users = password_reset_required = skipped = dry_ok = 0
         no_room_errors = 0
         no_room_errors_logged = 0
         other_errors = 0
@@ -343,9 +325,15 @@ class Command(BaseCommand):
                 guest_name = (rec.get("guest_name") or "").strip()
                 unit_type = (rec.get("room_name") or "").strip()
 
-                room = resolve_room_for_ota(platform, unit_type)
+                room = resolve_room_for_ota(
+                    platform,
+                    unit_type,
+                    mappings=bulk_ctx.mappings,
+                    room_number_cache=bulk_ctx.room_number_cache,
+                    cached_room_name_rows=bulk_ctx.room_name_rows,
+                )
                 if not room and cli_fallback:
-                    room = _room_by_number(cli_fallback)
+                    room = _room_by_number(cli_fallback, cache=bulk_ctx.room_number_cache)
                     if room:
                         used_fallback += 1
                 if not room:
@@ -436,13 +424,14 @@ class Command(BaseCommand):
                             "nationality": country or None,
                             "user_type": customer_type,
                             "auth_provider": AuthProvider.BOOKING_COM,
-                            "is_verified": True,
+                            "is_verified": False,
                         },
                     )
                     if u_created:
-                        user.set_unusable_password()
+                        user.set_password(generate_secure_ota_import_password())
                         user.save(update_fields=["password_hash"])
                         updated_users += 1
+                        password_reset_required += 1
                     else:
                         patch = []
                         if phone and not (user.phone or "").strip():
@@ -492,21 +481,16 @@ class Command(BaseCommand):
                     else:
                         updated_res += 1
 
-                    if not canceled:
-                        pay_m = (rec.get("payment_method") or "").strip()
-                        if not pay_m or pay_m.lower() == "nan":
-                            pay_m = "Booking.com"
-                        if not TransactionLog.objects.filter(reservation=res).exists():
-                            TransactionLog.objects.create(
-                                reservation=res,
-                                transaction_type=payment_type,
-                                transaction_source=booking_source,
-                                amount=total_payment,
-                                payment_method=pay_m[:50],
-                                transaction_status="completed",
-                                notes=f"Booking.com reservation {book_no}",
-                                created_by="import_booking_com_excel",
-                            )
+                    txn_stats: dict[str, int] = {}
+                    sync_booking_com_import_transaction_log(
+                        res,
+                        rec,
+                        book_no,
+                        total_payment,
+                        canceled,
+                        stats=txn_stats,
+                        created_by="import_booking_com_excel",
+                    )
 
                 if imported % 100 == 0:
                     self.stdout.write(f"Imported {imported}…")
@@ -520,8 +504,14 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Done. created={imported} updated={updated_res} dry_run_rows={dry_ok} "
-                f"new_users={updated_users} skipped={skipped} no_room_errors={no_room_errors} "
+                f"new_users={updated_users} password_reset_required={password_reset_required} "
+                f"skipped={skipped} no_room_errors={no_room_errors} "
                 f"other_errors={other_errors} fallback_room_assignments={used_fallback} dry_run={dry}"
+            )
+        )
+        self.stdout.write(
+            self.style.WARNING(
+                "Imported Booking.com users must use Forgot password / email link to set a password before full access."
             )
         )
         if no_room_suppressed > 0:
@@ -543,3 +533,24 @@ class Command(BaseCommand):
                 "SQL: ota_source = 'booking.com'; auth_provider = 'booking_com' on users."
             )
         )
+
+        if output_report:
+            report = {
+                "command": "import_booking_com_excel",
+                "dry_run": dry,
+                "upsert": upsert,
+                "paths": [str(p) for p in paths],
+                "created": imported,
+                "updated": updated_res,
+                "dry_run_rows": dry_ok,
+                "new_users": updated_users,
+                "password_reset_required": password_reset_required,
+                "skipped": skipped,
+                "no_room_errors": no_room_errors,
+                "other_errors": other_errors,
+                "fallback_room_assignments": used_fallback,
+            }
+            outp = Path(output_report).expanduser()
+            outp.parent.mkdir(parents=True, exist_ok=True)
+            outp.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+            self.stdout.write(self.style.SUCCESS(f"Report written: {outp.resolve()}"))

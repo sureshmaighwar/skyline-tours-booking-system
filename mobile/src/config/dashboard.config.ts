@@ -198,6 +198,10 @@ export function getAdminTabScreenNamesForRole(role: string, user: User | null): 
   if (key === "super_admin") {
     allowed.add("user-types");
     allowed.add("system-health");
+    allowed.add("ota-room-mappings");
+  }
+  if (key === "manager" || key === "receptionist") {
+    allowed.add("ota-room-mappings");
   }
   const u = user as { is_superuser?: boolean } | null;
   const showDoorLocks =

@@ -247,6 +247,36 @@ BOOKING_COOKIE_BROWSER=chrome
 BOOKING_COOKIE_HEADER=
 ```
 
+#### How to fill `BOOKING_COOKIE_HEADER` (especially Docker / headless)
+
+The scraper needs the same **session cookies** your browser sends to **admin.booking.com** after you are logged into the hotel extranet. In Docker there is no browser window, so you **copy this header from Chrome or Edge** and paste it into `.env` on **one long line**.
+
+1. Open **Chrome** or **Microsoft Edge** on your PC (not inside Docker).
+2. Go to **`https://admin.booking.com`** and sign in until you see the extranet (property / reservations — not only the public booking.com homepage).
+3. Open DevTools: **F12** or **Ctrl+Shift+I** (or right‑click the page → **Inspect**).
+4. Open the **Network** tab. Enable **Preserve log** if you see it.
+5. Press **F5** to reload the page, or navigate to a reservation list so new requests appear.
+6. In the request list, click a row whose **Domain** is **`admin.booking.com`** (pick a **document** or **fetch/xhr** entry, not always a tiny `.png` if it has no cookies).
+7. In the right panel, select **Headers** (sometimes **Headers** → **Request Headers**).
+8. Scroll to **`cookie`** (or **`Cookie`**) under **Request Headers**. It is one very long line (`name=value` pairs separated by `; `).
+9. Copy the **full value** of that header:
+   - Chrome: right‑click the **cookie** row → **Copy value** (best), or select the text carefully.
+   - Edge: same idea — copy everything after `cookie:`.
+10. In `booking.com_scraping/.env`, set exactly (no line breaks in the middle):
+
+    ```env
+    BOOKING_COOKIE_HEADER=paste_the_entire_copied_string_here
+    ```
+
+11. Save the file and **restart** the scraper (or recreate the Docker container).
+
+**Important**
+
+- This string **expires** (often hours or days). When the scraper starts seeing the login page again, repeat the steps and replace the line.
+- Treat it like a **password**: do not commit `.env`, do not paste in chat screenshots publicly.
+- If the scraper still shows login, try copying cookies from a request made **after** you open a real reservation URL on the extranet (same session as the links in emails).
+- **Docker / persistent profile:** The Playwright profile directory can keep **old** cookies. The scraper **always reapplies** `BOOKING_COOKIE_HEADER` on startup so new `.env` values are not ignored. If you ever need a clean slate: remove the named volume for the profile (see `docker-compose.agents.yml`) or delete `.booking_browser_profile` on the host when not using Docker.
+
 Browser mode opens a visible browser window using the persistent profile in `BOOKING_BROWSER_PROFILE_DIR`.
 
 If Booking asks for login, 2FA, Pulse approval, or auth assurance:

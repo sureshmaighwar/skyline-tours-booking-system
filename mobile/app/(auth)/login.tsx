@@ -109,10 +109,27 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const { user, token: accessToken } = await apiLogin({
+      const result = await apiLogin({
         email: validation.data.email,
         password: validation.data.password,
       });
+      if ("requiresPasswordReset" in result && result.requiresPasswordReset) {
+        setToast({
+          message:
+            result.message ||
+            t("auth.booking_import_reset_hint", {
+              defaultValue:
+                "Check your email for a password reset link to finish setting up your account.",
+            }),
+          variant: "success",
+        });
+        router.push({
+          pathname: "/(auth)/force-password-reset",
+          params: { email: result.email },
+        } as any);
+        return;
+      }
+      const { user, token: accessToken } = result;
       loginStore(user, accessToken);
       if (rememberMe) {
         await AsyncStorage.setItem(REMEMBER_EMAIL_KEY, validation.data.email);
