@@ -167,46 +167,47 @@ docker compose -f docker-compose.yml -f docker-compose.sync.yml up -d
 
 ```
 skyline_booking/
-├── backend/                 # Django 5.x API
-│   ├── config/              # Settings, URLs, ASGI/WSGI, Celery
+├── backend/                 # Django 5.x API (see backend/config/urls.py for routes)
+│   ├── config/              # settings, urls, asgi, wsgi, celery
 │   ├── apps/
 │   │   ├── accounts/        # Auth & users
 │   │   ├── rooms/           # Room catalog & availability
-│   │   ├── bookings/        # Reservations, holds, reviews
-│   │   ├── door_locks/      # Smart lock integration
+│   │   ├── bookings/        # Reservations, OTA ingest helpers, Celery tasks
+│   │   ├── door_locks/      # Smart locks + CardLock ingest
 │   │   ├── payments/        # Payments & gateway
-│   │   └── maintenance/     # Room maintenance schedules
+│   │   ├── maintenance/     # Maintenance schedules
+│   │   ├── admin/           # Staff dashboard API (/api/admin/)
+│   │   ├── contact/         # Contact + FAQs
+│   │   ├── emails/          # Templates & delivery
+│   │   └── core/            # Middleware, throttling
 │   ├── manage.py
 │   └── requirements.txt
-├── mobile/                   # React Native + Expo app
-│   ├── app/                  # Expo Router (file-based routing)
-│   │   ├── _layout.tsx      # Root layout, providers
-│   │   ├── index.tsx
-│   │   ├── (auth)/          # login, register, forgot-password
-│   │   ├── (tabs)/          # Home, Rooms, Bookings, Profile
-│   │   ├── (rooms)/         # list, [id]
+├── booking.com_scraping/    # Booking.com Gmail + extranet scraper → HTTP ingest
+│   ├── main.py
+│   ├── output/              # bookings_state.json, reports (local)
+│   └── README.md
+├── mobile/                   # React Native + Expo (Expo Router)
+│   ├── app/
+│   │   ├── (auth)/          # login, register, passwords, verify
+│   │   ├── (tabs)/          # guest: home, rooms, bookings, profile, …
+│   │   ├── (rooms)/         # catalog + [id]
 │   │   ├── (booking)/       # checkout, confirmation
-│   │   └── (account)/       # profile, bookings
-│   ├── src/                  # components, navigation, hooks, store
+│   │   ├── (account)/       # guest account screens
+│   │   ├── (admin)/         # staff dashboard (reservations, locks, …)
+│   │   └── (staff)/         # housekeeping / maintenance
+│   ├── src/
 │   ├── assets/
-│   ├── app.json              # Expo config (scheme, plugins)
-│   ├── eas.json              # EAS Build (dev, preview, production)
-│   └── ...
-├── shared/                   # Shared code (types, services, store, validators)
-│   ├── types/
-│   ├── services/
-│   ├── store/
-│   ├── utils/
-│   ├── validators/
-│   └── constants/
-├── docs/                     # Central documentation
-├── scripts/                  # Auto-sync setup (Task Scheduler, env snippet)
-├── docker-compose.yml
-├── docker-compose.sync.yml   # Optional: mount Booking.com scraper JSON
+│   └── app.json / eas.json / package.json
+├── shared/                   # Shared TS (types, services, store, validators)
+├── docs/                     # Central documentation (FILE_STRUCTURE, API_REFERENCE, …)
+├── scripts/                  # deploy, migrate, auto-sync (bat/sh/ps1)
+├── docker-compose*.yml       # dev, prod, hub, sync, agents overlays
 ├── .env.example
-├── push_to_github.bat        # Optional: commit with docs/COMMIT_BODY_OTA_2026.txt and push
+├── push_to_github.bat        # Optional Git helper
 └── README.md
 ```
+
+Full tree and URL table: **[docs/FILE_STRUCTURE.md](docs/FILE_STRUCTURE.md)**.
 
 ---
 

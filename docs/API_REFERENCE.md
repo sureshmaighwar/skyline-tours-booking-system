@@ -34,21 +34,30 @@ REST API endpoints. Base URL: **`/api`** (e.g. `http://localhost:8000/api`).
 
 ---
 
-## 3. Bookings — `/api/bookings/`
+## 3. Reservations (guest API) — `/api/reservations/`
+
+Mounted from `apps.bookings.urls`. Primary model is **Reservation** (legacy code name `Booking` in places).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/bookings/` | List current user's bookings |
-| POST | `/api/bookings/` | Create booking |
-| GET | `/api/bookings/<uuid>/` | Retrieve booking by UUID |
-| PATCH | `/api/bookings/<uuid>/` | Partial update |
-| POST | `/api/bookings/<uuid>/cancel/` | Cancel booking |
-| GET | `/api/bookings/holds/` | List current user's holds |
-| POST | `/api/bookings/holds/` | Create hold (Celery schedules expiry) |
-| GET/POST | `/api/bookings/holds/<id>/` | Retrieve / update / delete hold |
-| GET | `/api/bookings/reviews/` | List reviews (user's bookings) |
-| POST | `/api/bookings/reviews/` | Create review for completed booking |
-| GET/PUT/PATCH/DELETE | `/api/bookings/reviews/<id>/` | Retrieve / update / delete review |
+| POST | `/api/reservations/create/` | Create reservation (see view `create_reservation`) |
+| GET | `/api/reservations/` | List current user’s reservations (DRF router) |
+| POST | `/api/reservations/` | Create via viewset where supported |
+| GET/PATCH/PUT/DELETE | `/api/reservations/<pk>/` | Retrieve / update reservation by **integer** `pk` |
+| POST | `/api/reservations/<pk>/cancel/` | Cancel reservation |
+| GET/POST | `/api/reservations/holds/` | List / create holds |
+| GET/PUT/PATCH/DELETE | `/api/reservations/holds/<pk>/` | Hold detail |
+| GET/POST | `/api/reservations/reviews/` | List / create reviews |
+| GET/PUT/PATCH/DELETE | `/api/reservations/reviews/<pk>/` | Review detail |
+
+---
+
+## 3b. Booking.com integrations (service auth)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/integrations/booking-com/ingest/` | Scraper JSON ingest (`Authorization: Bearer` = `BOOKING_COM_INGEST_SECRET`) |
+| GET | `/api/integrations/booking-com/report/` | Latest formatted scraper report JSON from disk (`BOOKING_COM_SCRAPER_REPORT_PATH`) |
 
 ---
 
@@ -67,16 +76,20 @@ All use **room UUID** in path. Authenticated.
 
 ---
 
-## 5. Payments — `/api/payments/`
+## 5. Payments & transactions — `/api/transactions/`
+
+Mounted from `apps.payments.urls` (not `/api/payments/`).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/payments/` | List current user's payments (via their bookings) |
-| GET | `/api/payments/<uuid>/` | Retrieve payment by UUID |
-| POST | `/api/payments/create/` | Initiate payment (body: `booking_uuid`, optional `callback_url`, `payment_method`) |
-| POST | `/api/payments/<uuid>/verify/` | Verify payment with gateway |
-| POST | `/api/payments/<uuid>/refund/` | Refund (body: optional `amount`) |
-| POST | `/api/payments/webhook/` | **Gateway webhook** (AllowAny, CSRF exempt; body: e.g. `transaction_id`, `status`) |
+| POST | `/api/transactions/create/` | Initiate payment |
+| GET | `/api/transactions/payments/` | List payments (viewset) |
+| GET | `/api/transactions/payments/<pk>/` | Payment detail |
+| … | `/api/transactions/payments/...` | Verify / refund actions as exposed on `PaymentViewSet` |
+| GET | `/api/transactions/logs/` | Transaction log list |
+| GET | `/api/transactions/types/` | Transaction types |
+| GET | `/api/transactions/sources/` | Transaction sources |
+| POST | `/api/transactions/webhook/` | **Gateway webhook** (AllowAny where configured) |
 
 ---
 
@@ -95,9 +108,13 @@ All use **room UUID** in path. Authenticated.
 
 ---
 
-## 7. Admin
+## 7. Staff admin API — `/api/admin/`
 
-- **Django Admin:** `/admin/` — login with superuser; manage all models (users, rooms, bookings, payments, maintenance, locks, etc.).
+JWT + staff role. Reservations CRUD, stats, customers, rooms, reports, system health, etc. See [ADMIN_GUIDE.md](ADMIN_GUIDE.md).
+
+## 8. Django admin site
+
+- **`/admin/`** — Django built-in admin (superuser); manage models directly.
 
 ---
 

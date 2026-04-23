@@ -893,6 +893,7 @@ def ingest_payload(
         bookings = []
 
     platform = get_or_create_booking_platform()
+    bulk_ctx = build_ota_bulk_import_context(platform)
     created = updated = errors = skipped = 0
     received_ids: set[str] = set()
     err_msgs: list[str] = []
@@ -908,7 +909,7 @@ def ingest_payload(
         if rid:
             received_ids.add(rid)
         try:
-            obj, was_created = upsert_reservation_from_record(raw, platform=platform)
+            obj, was_created = upsert_reservation_from_record(raw, bulk=bulk_ctx)
             if was_created:
                 created += 1
             else:

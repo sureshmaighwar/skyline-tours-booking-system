@@ -19,6 +19,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/AUTO_SYNC_QUICKSTART.md** | Copy-paste auto-sync: env, scripts, Celery or Windows Task Scheduler, Docker overlay |
 | **docs/AUTO_SYNC_MONITORING.md** | Celery logs, task results, system health, DB checks, troubleshooting |
 | **scripts/README.md** | Auto-sync helper scripts under `skyline_booking/scripts/` |
+| **booking.com_scraping/README.md** | **Booking.com scraper** (Python): Gmail XOAUTH2, Playwright extranet, `output/` state, HTTP ingest to Django; env reference |
 
 ---
 
@@ -29,7 +30,7 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/README.md** | Index of all documentation (this folder, backend, mobile, shared); includes auto-sync quick start & monitoring |
 | **docs/DOCUMENTATION_MAP.md** | This file — where to find each doc |
 | **docs/PROJECT_OVERVIEW.md** | Module-by-module analysis: backend config & apps, mobile, shared, data flow, external tools |
-| **docs/FILE_STRUCTURE.md** | Full file tree and URL mount points |
+| **docs/FILE_STRUCTURE.md** | **Canonical** repo tree (`booking.com_scraping`, all Django apps, mobile routes), **correct** `/api/reservations/` + integrations URLs, Docker/scripts |
 | **docs/ARCHITECTURE.md** | System design, backend apps, data flow, tech stack |
 | **docs/API_REFERENCE.md** | REST API endpoints (auth, rooms, bookings, locks, payments, maintenance, admin) |
 | **docs/INSTALLATION_GUIDE.md** | Step-by-step installation (Python, Postgres, Redis, Node, venv, migrate, .env, servers, Celery, Docker) |
@@ -116,7 +117,8 @@ If you have a **Room-Booking/Docs** folder (Cursor exports, prompts), move its c
 | API endpoints | [API_REFERENCE.md](API_REFERENCE.md) · [backend/docs/API_TESTING_THUNDER_CLIENT.md](../backend/docs/API_TESTING_THUNDER_CLIENT.md) |
 | Admin dashboard & APIs | [ADMIN_GUIDE.md](ADMIN_GUIDE.md) |
 | Backend organization | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [backend/README.md](../backend/README.md) |
-| File/folder layout | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) |
+| File/folder layout (canonical tree) | [FILE_STRUCTURE.md](FILE_STRUCTURE.md) |
+| Booking.com scraper (runbook) | [booking.com_scraping/README.md](../booking.com_scraping/README.md) |
 | Shared code usage | [shared/README.md](../shared/README.md) · [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) |
 | Mobile architecture | [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md) |
 | Database and migrations | [DATABASE_SETUP.md](DATABASE_SETUP.md) · [backend/README.md](../backend/README.md) |

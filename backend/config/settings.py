@@ -308,6 +308,8 @@ BOOKING_COM_RECONCILE_ON_INGEST = os.environ.get(
     "BOOKING_COM_RECONCILE_ON_INGEST", "1"
 ).strip() in ("1", "true", "yes")
 BOOKING_COM_STATE_JSON_PATH = _BOOKING_COM_STATE_JSON_PATH
+# Optional: path to ``scraped_reservations_report.json`` (or mount from scraper container) for GET export API.
+BOOKING_COM_SCRAPER_REPORT_PATH = os.environ.get("BOOKING_COM_SCRAPER_REPORT_PATH", "").strip()
 
 # Django Channels - Redis as channel layer (use in-memory when USE_LOCAL_CACHE=1)
 if _USE_LOCAL_CACHE:

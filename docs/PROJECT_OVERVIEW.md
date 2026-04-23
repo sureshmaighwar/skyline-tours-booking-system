@@ -2,20 +2,24 @@
 
 Module-by-module analysis of the **Skyline Tours Room Booking System**. All paths are relative to **`skyline_booking/`** (project root).
 
+For an up-to-date **directory tree and URL table**, see **[FILE_STRUCTURE.md](FILE_STRUCTURE.md)** (canonical as of April 2026).
+
 ---
 
 ## 1. High-level structure
 
 | Folder / area | Purpose |
 |---------------|---------|
-| **backend/** | Django 5.x REST API: auth, rooms, bookings, door locks, payments, maintenance, admin dashboard |
+| **backend/** | Django 5.x REST API: auth, rooms, reservations, door locks, payments, maintenance, staff admin API, contact, emails |
 | **mobile/** | React Native (Expo) app — primary client; uses shared package |
 | **shared/** | Shared TypeScript: types, services, store, utils, validators, constants (used by mobile) |
+| **booking.com_scraping/** | Python scraper: Gmail + Booking extranet → JSON state + HTTP POST to `/api/integrations/booking-com/ingest/` |
+| **scripts/** | Shell/BAT/PowerShell helpers: deploy, migrate, auto-sync, Windows Task Scheduler |
 | **docs/** | Central documentation (this file, architecture, API reference, installation, etc.) |
 | **.env / .env.example** | Environment variables (project root); backend loads from here |
-| **docker-compose.yml** | Optional: PostgreSQL, Redis, backend, Celery services |
+| **docker-compose*.yml** | Default stack plus optional overlays (sync, agents, hub, prod) |
 
-There is **no separate `frontend/`** folder; the main client is the **mobile** app.
+There is **no separate `frontend/`** folder; the main client is the **mobile** app (Expo web builds share the same codebase).
 
 ---
 
@@ -27,7 +31,7 @@ There is **no separate `frontend/`** folder; the main client is the **mobile** a
 |------|---------|
 | **settings.py** | Django settings: DB (PostgreSQL), cache (Redis or LocMem if `USE_LOCAL_CACHE=1`), Celery, Channels, CORS, JWT, INSTALLED_APPS, REST_FRAMEWORK, AUTH_USER_MODEL |
 | **settings_test.py** | Test overrides (e.g. SQLite, cache, throttle, payment webhook) |
-| **urls.py** | Root URLconf: `/admin/`, `/api/auth/`, `/api/rooms/`, `/api/bookings/`, `/api/locks/`, `/api/door-locks/`, `/api/payments/`, `/api/maintenance/`, `/api/admin/`, `accounts/` (allauth) |
+| **urls.py** | Root URLconf: `/admin/`, `/api/health/`, `/api/integrations/booking-com/*`, `/api/auth/`, `/api/rooms/`, `/api/reservations/`, `/api/locks/`, `/api/transactions/`, `/api/maintenance/`, `/api/admin/`, `/api/contact/`, `/api/faqs/`, OAuth/allauth routes |
 | **wsgi.py** | WSGI entry for Django |
 | **asgi.py** | ASGI entry for Django Channels (WebSockets) |
 | **celery.py** | Celery app, autodiscover tasks |

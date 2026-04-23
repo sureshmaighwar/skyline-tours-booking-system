@@ -1,14 +1,18 @@
+import asyncio
 import base64
+import concurrent.futures
 import csv
 import email
 import imaplib
 import json
+import multiprocessing
 import os
 import random
 import re
 import shutil
 import sqlite3
 import smtplib
+import sys
 import tempfile
 import time
 import traceback
@@ -35,6 +39,55 @@ from generate_refresh_token import request_refresh_token_interactive
 
 load_dotenv()
 
+
+def _prime_playwright_worker_event_loop() -> None:
+    """Ensure Playwright's asyncio loop can spawn the Node driver (Windows: use Proactor)."""
+    if sys.platform == "win32":
+        try:
+            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+            loop = asyncio.ProactorEventLoop()
+        except Exception:
+            try:
+                loop = asyncio.new_event_loop()
+            except Exception:
+                return
+        try:
+            asyncio.set_event_loop(loop)
+        except Exception:
+            pass
+        return
+    try:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    except Exception:
+        pass
+
+
+def _playwright_extranet_process_entry(loop_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Picklable entry for ProcessPoolExecutor (Windows spawn: Playwright on process main thread)."""
+    _prime_playwright_worker_event_loop()
+    _run_extranet_booking_refresh_loop(**loop_kwargs)
+    return {
+        "bookings_by_res_id": loop_kwargs["bookings_by_res_id"],
+        "saved_reservations": loop_kwargs["saved_reservations"],
+        "processed_message_keys_to_add": loop_kwargs["processed_message_keys_to_add"],
+    }
+
+
+def _merge_extranet_process_result(
+    bookings_by_res_id: dict[str, dict[str, Any]],
+    saved_reservations: list[dict[str, Any]],
+    processed_message_keys_to_add: set[str],
+    out: dict[str, Any],
+) -> None:
+    bookings_by_res_id.clear()
+    bookings_by_res_id.update(out["bookings_by_res_id"])
+    saved_reservations.clear()
+    saved_reservations.extend(out["saved_reservations"])
+    processed_message_keys_to_add.clear()
+    processed_message_keys_to_add.update(out["processed_message_keys_to_add"])
+
+
 IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
 IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
 EMAIL_USER = os.getenv("EMAIL_USER", "")
@@ -58,8 +111,10 @@ BOOKING_FETCH_MODE = os.getenv("BOOKING_FETCH_MODE", "requests").strip().lower()
 if BOOKING_FETCH_MODE in ("playwright", "pw"):
     BOOKING_FETCH_MODE = "browser"
 BOOKING_HEADLESS = os.getenv("BOOKING_HEADLESS", "0").strip() == "1"
-# Empty = use Playwright-bundled Chromium. "chrome" requires Google Chrome installed (Windows/Mac desktop).
+# Empty = use Playwright-bundled Chromium. "chrome" / "msedge" need that browser installed (host only).
 BOOKING_BROWSER_CHANNEL = os.getenv("BOOKING_BROWSER_CHANNEL", "").strip().lower()
+if BOOKING_BROWSER_CHANNEL in ("edge", "microsoft-edge"):
+    BOOKING_BROWSER_CHANNEL = "msedge"
 # Docker image only has Playwright Chromium; host .env often still sets chrome (valid on Windows desktop).
 if BOOKING_BROWSER_CHANNEL == "chrome" and Path("/.dockerenv").is_file() and not Path("/opt/google/chrome/chrome").is_file():
     print(
@@ -96,6 +151,18 @@ def _compute_booking_login_wait_seconds() -> int:
 
 
 BOOKING_LOGIN_WAIT_SECONDS = _compute_booking_login_wait_seconds()
+
+
+def _challenge_clearance_wait_seconds() -> int:
+    """Headless cannot solve WAF/2FA in a window — cap wait so the run can move on."""
+    raw = int(os.getenv("BOOKING_CHALLENGE_WAIT_SECONDS", "0"))
+    if raw > 0:
+        return max(1, min(raw, 7200))
+    if BOOKING_HEADLESS:
+        return max(30, int(os.getenv("BOOKING_HEADLESS_CHALLENGE_WAIT_SECONDS", "120")))
+    return BOOKING_LOGIN_WAIT_SECONDS
+
+
 ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO", "ahmedyasser200421@gmail.com")
 BOOKING_COOKIE_SOURCE = os.getenv("BOOKING_COOKIE_SOURCE", "auto").lower()
 BOOKING_COOKIE_BROWSER = os.getenv("BOOKING_COOKIE_BROWSER", "brave").lower()
@@ -112,6 +179,19 @@ API_KEY_HEADER = os.getenv("API_KEY_HEADER", "").strip()
 API_KEY_VALUE = os.getenv("API_KEY_VALUE", "").strip()
 API_TIMEOUT_SECONDS = int(os.getenv("API_TIMEOUT_SECONDS", "30"))
 API_SEND_FAILED_RECORDS = os.getenv("API_SEND_FAILED_RECORDS", "1").strip() == "1"
+# When true: do not POST to Stayline / website API; only local files + formatted report (see BOOKING_SCRAPED_REPORT_FILE).
+BOOKING_STANDALONE = os.getenv("BOOKING_STANDALONE", "0").strip() == "1"
+# When 0 (default): never rewrite BOOKING_COOKIE_HEADER in .env from the browser (avoids constant churn).
+BOOKING_PERSIST_COOKIE_HEADER_TO_ENV = (
+    os.getenv("BOOKING_PERSIST_COOKIE_HEADER_TO_ENV", "0").strip() == "1"
+)
+# When 1: no login/challenge/cookie/reservation-saved/bot-failure emails (quiet scrape runs).
+BOOKING_SUPPRESS_ALERT_EMAILS = os.getenv("BOOKING_SUPPRESS_ALERT_EMAILS", "0").strip() == "1"
+# When 1 and API configured: POST each successfully scraped row immediately with reconcile=false (safe partial sync).
+BOOKING_PUSH_EACH_RESERVATION = os.getenv("BOOKING_PUSH_EACH_RESERVATION", "0").strip() == "1"
+# When 0: do not re-queue rows that still have reservation_fetch_error (faster runs; only new email events refresh).
+BOOKING_REQUEUE_FAILED_FETCHES = os.getenv("BOOKING_REQUEUE_FAILED_FETCHES", "1").strip() == "1"
+BOOKING_CHECKPOINT_PRINTS = os.getenv("BOOKING_CHECKPOINT_PRINTS", "0").strip() == "1"
 RUN_FOREVER = os.getenv("RUN_FOREVER", "0").strip() == "1"
 POLL_INTERVAL_SECONDS = float(os.getenv("POLL_INTERVAL_SECONDS", "300"))
 ERROR_RETRY_SECONDS = float(os.getenv("ERROR_RETRY_SECONDS", "300"))
@@ -139,6 +219,12 @@ ACTIVATION_STATE_FILE = OUTPUT_DIR / "activation_state.json"
 LAST_SAVED_EMAIL_STATE_FILE = OUTPUT_DIR / "last_saved_reservation_email.json"
 SENT_NOTIFICATIONS_FILE = OUTPUT_DIR / "sent_notifications.json"
 RUNNER_STATUS_FILE = OUTPUT_DIR / "runner_status.json"
+_scraped_report_name = (
+    os.getenv("BOOKING_SCRAPED_REPORT_FILE", "scraped_reservations_report.json").strip()
+    or "scraped_reservations_report.json"
+)
+# Keep under OUTPUT_DIR only (basename) so paths cannot escape the output folder.
+SCRAPED_RESERVATIONS_REPORT_FILE = (OUTPUT_DIR / Path(_scraped_report_name).name).resolve()
 BOOKING_RESERVATION_PREFIX = (
     "https://admin.booking.com/hotel/hoteladmin/extranet_ng/manage/booking.html?res_id"
 )
@@ -654,6 +740,7 @@ class BookingBrowserSession:
         )
 
     def sync_cookies_to_requests(self):
+        global BOOKING_COOKIE_HEADER
         if self.context is None:
             return
 
@@ -674,7 +761,11 @@ class BookingBrowserSession:
         cookie_header = build_cookie_header(booking_cookies)
         if cookie_header_is_http_safe(cookie_header):
             self.session.headers["Cookie"] = cookie_header
-            persist_booking_cookie_header(cookie_header)
+            if BOOKING_PERSIST_COOKIE_HEADER_TO_ENV:
+                persist_booking_cookie_header(cookie_header)
+            else:
+                os.environ["BOOKING_COOKIE_HEADER"] = cookie_header
+                BOOKING_COOKIE_HEADER = cookie_header
 
         self.session.cookies.clear()
         for name, value in booking_cookies.items():
@@ -838,11 +929,28 @@ class BookingBrowserSession:
 
     def fetch_html(self, reservation_url: str) -> str:
         self.start()
-        self.page.goto(
-            reservation_url,
-            wait_until="domcontentloaded",
-            timeout=BOOKING_BROWSER_TIMEOUT_MS,
-        )
+        for attempt in range(3):
+            try:
+                self.page.goto(
+                    reservation_url,
+                    wait_until="domcontentloaded",
+                    timeout=BOOKING_BROWSER_TIMEOUT_MS,
+                )
+                break
+            except Exception as exc:
+                msg = str(exc).lower()
+                if attempt < 2 and (
+                    "interrupted" in msg
+                    or "another navigation" in msg
+                    or "navigation" in msg and "abort" in msg
+                ):
+                    print(
+                        f"page.goto interrupted; retrying ({attempt + 1}/2) after short wait...",
+                        flush=True,
+                    )
+                    time.sleep(1.5)
+                    continue
+                raise
 
         deadline = time.time() + max(1, BOOKING_BROWSER_WAIT_SECONDS)
         last_html = ""
@@ -1081,17 +1189,21 @@ def looks_like_booking_reservation_page(html: str) -> bool:
         "reservation details",
         "res-main-reservation-details-wrapper",
         "res-print-one-pager",
+        # Newer extranet shells may omit older markers but still embed booking identity:
+        '"bookingnumber"',
+        '"booking_number"',
+        "booking number:",
     ]
     return any(marker in text for marker in reservation_markers)
 
 
 def looks_like_booking_waf_challenge(html: str) -> bool:
     text = html.lower()
+    # Avoid overly generic strings (e.g. JSON "context") that appear on real reservation pages.
     challenge_markers = [
         "window.awswafcookiedomainlist",
         "window.gokuprops",
         "aws waf",
-        '"context":"',
     ]
     return any(marker in text for marker in challenge_markers)
 
@@ -1139,6 +1251,8 @@ def looks_like_booking_login_screen(page_url: str, html: str) -> bool:
 
 
 def send_booking_alert(access_token: str, subject: str, details: str):
+    if BOOKING_SUPPRESS_ALERT_EMAILS:
+        return
     if not EMAIL_USER:
         raise ValueError("EMAIL_USER is required to send Booking alert emails.")
 
@@ -1174,6 +1288,8 @@ def send_cookie_expired_alert(access_token: str, details: str):
 
 
 def send_bot_failure_alert(exc: Exception, traceback_text: str, last_error_key: str | None) -> str | None:
+    if BOOKING_SUPPRESS_ALERT_EMAILS:
+        return last_error_key
     if not SEND_EMAIL_ON_BOT_FAILURE:
         return last_error_key
 
@@ -1908,6 +2024,19 @@ def queue_existing_failed_fetches(
     reservations_to_refresh: set[str],
     pending_records_by_res_id: dict[str, dict[str, Any]],
 ):
+    if not BOOKING_REQUEUE_FAILED_FETCHES:
+        n = sum(
+            1
+            for r in bookings_by_res_id.values()
+            if isinstance(r, dict) and (r.get("reservation_fetch_error") or "").strip() and r.get("top_link")
+        )
+        if n:
+            print(
+                f"BOOKING_REQUEUE_FAILED_FETCHES=0: not re-queuing {n} row(s) with reservation_fetch_error "
+                "(only Gmail-driven events will refresh extranet this run).",
+                flush=True,
+            )
+        return
     for reservation_id, record in bookings_by_res_id.items():
         if not record.get("reservation_fetch_error"):
             continue
@@ -1920,6 +2049,123 @@ def queue_existing_failed_fetches(
 def save_current_bookings_json(bookings_by_res_id: dict[str, dict[str, Any]]):
     records = booking_state_records(bookings_by_res_id)
     atomic_write_json(JSON_FILE, records)
+
+
+def write_scraped_reservations_report(
+    bookings_by_res_id: dict[str, dict[str, Any]],
+    *,
+    silent: bool = False,
+) -> None:
+    """
+    Single fully formatted JSON file: every reservation row in state after this run
+    (includes extranet fields when present, and reservation_fetch_error when fetch failed).
+    """
+    records: list[dict[str, Any]] = []
+    for rid in sorted(bookings_by_res_id.keys(), key=lambda x: (len(str(x)), str(x))):
+        row = bookings_by_res_id[rid]
+        if not isinstance(row, dict):
+            continue
+        records.append(dict(sorted(row.items(), key=lambda kv: kv[0])))
+
+    ok = sum(1 for r in records if not (r.get("reservation_fetch_error") or "").strip())
+    err = len(records) - ok
+
+    payload: dict[str, Any] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "booking.com_scraping",
+        "description": (
+            "Snapshot of all active reservation records after Gmail scan and extranet refresh "
+            "in this run. Rows may include reservation_fetch_error if the extranet page was not loaded."
+        ),
+        "summary": {
+            "reservation_rows": len(records),
+            "rows_without_fetch_error": ok,
+            "rows_with_reservation_fetch_error": err,
+        },
+        "reservations": records,
+    }
+    atomic_write_json(SCRAPED_RESERVATIONS_REPORT_FILE, payload)
+    if not silent:
+        print(f"Formatted scrape report written: {SCRAPED_RESERVATIONS_REPORT_FILE}", flush=True)
+
+
+def _log_booking_ingest_response(response: requests.Response, label: str) -> None:
+    """Django ingest returns JSON counts; log so room-mapping failures are visible (HTTP can still be 200)."""
+    try:
+        data = response.json()
+    except Exception:
+        return
+    if not isinstance(data, dict) or "created" not in data:
+        return
+    err_n = int(data.get("errors") or 0)
+    emsgs = data.get("error_messages") or []
+    sample = ""
+    if err_n and isinstance(emsgs, list) and emsgs:
+        sample = f" — e.g. {emsgs[0]!s}"[:220]
+    print(
+        f"Ingest API ({label}): created={data.get('created')} updated={data.get('updated')} "
+        f"skipped={data.get('skipped')} errors={err_n} reconciled_canceled={data.get('reconciled_canceled', 0)}"
+        f"{sample}",
+        flush=True,
+    )
+    if err_n:
+        print(
+            "If errors mention Room / OTA mapping: set Django BOOKING_COM_FALLBACK_ROOM_NUMBER to an "
+            "existing room_number, and add Admin → OTA room mappings for Booking unit types.",
+            flush=True,
+        )
+
+
+def flush_scrape_progress(bookings_by_res_id: dict[str, dict[str, Any]], checkpoint: str = "") -> None:
+    """Write `bookings_state.json` + formatted report after each reservation (not only at end of run)."""
+    save_booking_state(bookings_by_res_id)
+    write_scraped_reservations_report(bookings_by_res_id, silent=True)
+    if checkpoint and BOOKING_CHECKPOINT_PRINTS:
+        print(f"Progress checkpoint: {checkpoint}", flush=True)
+
+
+def _post_booking_ingest_payload(payload: dict[str, Any]) -> None:
+    if BOOKING_STANDALONE or not API_ENDPOINT_URL:
+        return
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if API_BEARER_TOKEN:
+        headers["Authorization"] = f"Bearer {API_BEARER_TOKEN}"
+    if API_KEY_HEADER and API_KEY_VALUE:
+        headers[API_KEY_HEADER] = API_KEY_VALUE
+    response = requests.post(
+        API_ENDPOINT_URL,
+        json=payload,
+        headers=headers,
+        timeout=API_TIMEOUT_SECONDS,
+    )
+    try:
+        response.raise_for_status()
+    except requests.exceptions.HTTPError as exc:
+        body = (response.text or "")[:500]
+        print(
+            f"API POST failed {response.status_code} {API_ENDPOINT_URL}: {body or exc}",
+            flush=True,
+        )
+        raise
+    _log_booking_ingest_response(response, f"{payload.get('count', '?')} booking(s)")
+
+
+def push_bookings_slice(bookings: list[dict[str, Any]], *, reconcile: bool) -> None:
+    """POST a subset to Stayline ingest. Use ``reconcile=False`` for per-row updates (avoids mass-cancel)."""
+    if BOOKING_STANDALONE or not API_ENDPOINT_URL or not bookings:
+        return
+    payload: dict[str, Any] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "booking_scrap",
+        "count": len(bookings),
+        "bookings": bookings,
+        "reconcile": reconcile,
+    }
+    _post_booking_ingest_payload(payload)
+    print(f"Pushed {len(bookings)} row(s) to API (reconcile={reconcile}).", flush=True)
 
 
 def save_current_bookings_csv(bookings_by_res_id: dict[str, dict[str, Any]]):
@@ -1977,6 +2223,12 @@ def save_current_bookings_csv(bookings_by_res_id: dict[str, dict[str, Any]]):
 
 
 def send_bookings_to_api(bookings_by_res_id: dict[str, dict[str, Any]]):
+    if BOOKING_STANDALONE:
+        print(
+            "BOOKING_STANDALONE=1: skipping POST to Stayline / website API (no remote ingest).",
+            flush=True,
+        )
+        return
     if not API_ENDPOINT_URL:
         return
 
@@ -1989,6 +2241,7 @@ def send_bookings_to_api(bookings_by_res_id: dict[str, dict[str, Any]]):
         "source": "booking_scrap",
         "count": len(records),
         "bookings": records,
+        "reconcile": True,
     }
 
     headers = {
@@ -2006,7 +2259,16 @@ def send_bookings_to_api(bookings_by_res_id: dict[str, dict[str, Any]]):
         headers=headers,
         timeout=API_TIMEOUT_SECONDS,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except requests.exceptions.HTTPError as exc:
+        body = (response.text or "")[:500]
+        print(
+            f"API POST failed {response.status_code} {API_ENDPOINT_URL}: {body or exc}",
+            flush=True,
+        )
+        raise
+    _log_booking_ingest_response(response, f"full snapshot ({len(records)} row(s))")
     print(f"Sent {len(records)} bookings to API endpoint.")
 
 
@@ -2022,6 +2284,8 @@ def send_reservation_saved_notifications(
     saved_reservations: list[dict[str, Any]],
     sent_notification_keys: set[str],
 ):
+    if BOOKING_SUPPRESS_ALERT_EMAILS:
+        return
     if not SEND_EMAIL_ON_RESERVATION_SAVE:
         return
 
@@ -2053,6 +2317,169 @@ def send_reservation_saved_notifications(
         send_booking_alert(access_token, email_subject, "\n".join(details))
         sent_notification_keys.add(notification_key)
         print(f"Reservation-saved email sent for {reservation_id} to {ALERT_EMAIL_TO}")
+
+
+def _run_extranet_booking_refresh_loop(
+    *,
+    use_browser: bool,
+    bookings_by_res_id: dict[str, dict[str, Any]],
+    reservations_to_refresh: set[str],
+    pending_records_by_res_id: dict[str, dict[str, Any]],
+    pending_message_keys_by_res_id: dict[str, set[str]],
+    access_token: str,
+    saved_reservations: list[dict[str, Any]],
+    processed_message_keys_to_add: set[str],
+) -> None:
+    booking_session = get_booking_session()
+    booking_browser = BookingBrowserSession(booking_session, access_token) if use_browser else None
+    cookie_expired_alert_sent = False
+    if booking_browser is not None:
+        if not BOOKING_HEADLESS:
+            ch = BOOKING_BROWSER_CHANNEL or "bundled Chromium (Playwright)"
+            print(
+                "Opening the Booking browser now (Playwright-controlled). "
+                "If Booking asks you to log in or verify, do it in THIS window — "
+                "your normal Edge/Chrome app is separate and its login is not reused here.\n"
+                f"Channel: {ch}; profile: {BOOKING_BROWSER_PROFILE_DIR}",
+                flush=True,
+            )
+        try:
+            booking_browser.start()
+        except NotImplementedError as exc:
+            print(
+                "Playwright could not start the browser driver (asyncio subprocess not supported in this context). "
+                "On Windows this should not happen in the subprocess worker; report Python/playwright versions.",
+                flush=True,
+            )
+            raise RuntimeError(
+                "Booking browser driver failed to start (NotImplementedError)."
+            ) from exc
+    try:
+        first_booking_navigation = True
+        for reservation_id in sorted(
+            reservations_to_refresh,
+            key=lambda value: pending_records_by_res_id.get(value, {}).get("imap_id", ""),
+        ):
+            record = pending_records_by_res_id.get(reservation_id)
+            if not record:
+                continue
+            top_link = record.get("top_link", "")
+            if not top_link:
+                continue
+
+            if not first_booking_navigation:
+                booking_sleep_seconds = get_booking_sleep_seconds()
+                if booking_sleep_seconds > 0:
+                    print(f"Sleeping {booking_sleep_seconds:.1f}s before next Booking page...")
+                    time.sleep(booking_sleep_seconds)
+            first_booking_navigation = False
+
+            try:
+                reservation_details = fetch_booking_reservation_details(
+                    booking_session,
+                    top_link,
+                    browser_session=booking_browser,
+                )
+                merged_record = dict(bookings_by_res_id.get(reservation_id, {}))
+                merged_record.update(record)
+                merged_record.update(reservation_details)
+                merged_record["reservation_id"] = reservation_id or merged_record.get("reservation_id", "")
+                merged_record.pop("reservation_fetch_error", None)
+                bookings_by_res_id[merged_record["reservation_id"]] = merged_record
+                saved_reservations.append(merged_record)
+                processed_message_keys_to_add.update(pending_message_keys_by_res_id.pop(reservation_id, set()))
+                print(f"Upserted booking {merged_record['reservation_id']}")
+                if BOOKING_PUSH_EACH_RESERVATION and not BOOKING_STANDALONE and API_ENDPOINT_URL:
+                    try:
+                        push_bookings_slice([merged_record], reconcile=False)
+                    except Exception as push_exc:
+                        print(
+                            f"Could not POST this reservation to the API "
+                            f"({merged_record.get('reservation_id', '')}): {push_exc}",
+                            flush=True,
+                        )
+            except BookingSessionChallengeError as exc:
+                print(f"Booking session challenge while opening {top_link}: {exc}")
+                if not cookie_expired_alert_sent:
+                    try:
+                        send_booking_alert(
+                            access_token,
+                            "Booking scraper alert: Login or verification required",
+                            "The Booking scraper detected a Booking verification / 2FA page.\n\n"
+                            f"Detected while opening reservation link: {top_link}\n"
+                            f"Error: {exc}\n\n"
+                            "Headless mode cannot click WAF/2FA in your normal browser. Use BOOKING_HEADLESS=0 once, "
+                            "complete the check in the Playwright window, or refresh BOOKING_COOKIE_HEADER from DevTools "
+                            "after you see the reservation page in Chrome.",
+                        )
+                        cookie_expired_alert_sent = True
+                        print(f"Login/verification alert email sent to {ALERT_EMAIL_TO}")
+                    except Exception as mail_exc:
+                        print(f"Could not send login/verification alert email: {mail_exc}")
+                record["reservation_fetch_error"] = str(exc)
+                failed_record = dict(bookings_by_res_id.get(reservation_id, {}))
+                failed_record.update(record)
+                bookings_by_res_id[reservation_id] = failed_record
+                print(
+                    f"Skipped saving booking {reservation_id} (verification/WAF). "
+                    "Continuing with other reservations."
+                )
+                flush_scrape_progress(bookings_by_res_id, checkpoint=f"error {reservation_id}")
+                continue
+            except BookingCookieExpiredError as exc:
+                print(f"Booking session expired while opening {top_link}: {exc}")
+                if not cookie_expired_alert_sent:
+                    try:
+                        alert_details = (
+                            f"Detected while opening reservation link: {top_link}\n"
+                            f"Error: {exc}"
+                        )
+                        if "login page" in str(exc).lower():
+                            send_booking_alert(
+                                access_token,
+                                "Booking scraper alert: Login required",
+                                "The Booking scraper detected a Booking login page.\n\n"
+                                f"{alert_details}\n\n"
+                                "Log in to Booking and run the scraper again.",
+                            )
+                        else:
+                            send_cookie_expired_alert(
+                                access_token,
+                                alert_details,
+                            )
+                        cookie_expired_alert_sent = True
+                        print(f"Booking auth alert email sent to {ALERT_EMAIL_TO}")
+                    except Exception as mail_exc:
+                        print(f"Could not send Booking auth alert email: {mail_exc}")
+                print(
+                    f"Skipped saving booking {reservation_id} because Booking auth expired. "
+                    "It will be retried after you renew the cookie."
+                )
+                flush_scrape_progress(bookings_by_res_id, checkpoint=f"auth expired {reservation_id}")
+                break
+            except NotImplementedError as exc:
+                record["reservation_fetch_error"] = "NotImplementedError: asyncio subprocess (browser driver)"
+                failed_record = dict(bookings_by_res_id.get(reservation_id, {}))
+                failed_record.update(record)
+                bookings_by_res_id[reservation_id] = failed_record
+                print(
+                    "Fatal: Playwright cannot spawn the browser driver here (NotImplementedError). "
+                    "Stopping extranet refresh instead of retrying every reservation.",
+                    flush=True,
+                )
+                flush_scrape_progress(bookings_by_res_id, checkpoint=f"fatal driver {reservation_id}")
+                break
+            except Exception as exc:
+                record["reservation_fetch_error"] = str(exc)
+                failed_record = dict(bookings_by_res_id.get(reservation_id, {}))
+                failed_record.update(record)
+                bookings_by_res_id[reservation_id] = failed_record
+                detail = str(exc).strip() or f"{type(exc).__name__} (no message)"
+                print(f"Could not fetch reservation page for {top_link}: {detail}")
+                flush_scrape_progress(bookings_by_res_id, checkpoint=f"fetch error {reservation_id}")
+    finally:
+        if booking_browser is not None:
+            booking_browser.close()
 
 
 def fetch_booking_messages(
@@ -2215,108 +2642,46 @@ def fetch_booking_messages(
     )
     print(f"Refreshing {len(reservations_to_refresh)} active bookings from Booking extranet")
 
-    booking_session = get_booking_session()
-    booking_browser = (
-        BookingBrowserSession(booking_session, access_token)
-        if BOOKING_FETCH_MODE == "browser"
-        else None
-    )
-    cookie_expired_alert_sent = False
-    try:
-        first_booking_navigation = True
-        for reservation_id in sorted(
-            reservations_to_refresh,
-            key=lambda value: pending_records_by_res_id.get(value, {}).get("imap_id", ""),
-        ):
-            record = pending_records_by_res_id.get(reservation_id)
-            if not record:
-                continue
-            top_link = record.get("top_link", "")
-            if not top_link:
-                continue
-
-            if not first_booking_navigation:
-                booking_sleep_seconds = get_booking_sleep_seconds()
-                if booking_sleep_seconds > 0:
-                    print(f"Sleeping {booking_sleep_seconds:.1f}s before next Booking page...")
-                    time.sleep(booking_sleep_seconds)
-            first_booking_navigation = False
-
-            try:
-                reservation_details = fetch_booking_reservation_details(
-                    booking_session,
-                    top_link,
-                    browser_session=booking_browser,
-                )
-                merged_record = dict(bookings_by_res_id.get(reservation_id, {}))
-                merged_record.update(record)
-                merged_record.update(reservation_details)
-                merged_record["reservation_id"] = reservation_id or merged_record.get("reservation_id", "")
-                merged_record.pop("reservation_fetch_error", None)
-                bookings_by_res_id[merged_record["reservation_id"]] = merged_record
-                saved_reservations.append(merged_record)
-                processed_message_keys_to_add.update(pending_message_keys_by_res_id.pop(reservation_id, set()))
-                print(f"Upserted booking {merged_record['reservation_id']}")
-            except BookingSessionChallengeError as exc:
-                print(f"Booking session challenge while opening {top_link}: {exc}")
-                if not cookie_expired_alert_sent:
-                    try:
-                        send_booking_alert(
-                            access_token,
-                            "Booking scraper alert: Login or verification required",
-                            "The Booking scraper detected a Booking verification / 2FA page.\n\n"
-                            f"Detected while opening reservation link: {top_link}\n"
-                            f"Error: {exc}\n\n"
-                            "Open Booking in the scraper browser, complete verification, and run the scraper again.",
-                        )
-                        cookie_expired_alert_sent = True
-                        print(f"Login/verification alert email sent to {ALERT_EMAIL_TO}")
-                    except Exception as mail_exc:
-                        print(f"Could not send login/verification alert email: {mail_exc}")
+    if reservations_to_refresh:
+        use_browser = BOOKING_FETCH_MODE == "browser"
+        loop_kwargs = dict(
+            use_browser=use_browser,
+            bookings_by_res_id=bookings_by_res_id,
+            reservations_to_refresh=reservations_to_refresh,
+            pending_records_by_res_id=pending_records_by_res_id,
+            pending_message_keys_by_res_id=pending_message_keys_by_res_id,
+            access_token=access_token,
+            saved_reservations=saved_reservations,
+            processed_message_keys_to_add=processed_message_keys_to_add,
+        )
+        if use_browser:
+            if sys.platform == "win32":
                 print(
-                    f"Skipped saving booking {reservation_id} because Booking asked for browser verification. "
-                    "It will be retried after the challenge is cleared."
+                    "Windows: running Booking browser refresh in an isolated subprocess "
+                    "(Playwright's driver needs the process main thread; a worker thread hits NotImplementedError).",
+                    flush=True,
                 )
-                break
-            except BookingCookieExpiredError as exc:
-                print(f"Booking session expired while opening {top_link}: {exc}")
-                if not cookie_expired_alert_sent:
-                    try:
-                        alert_details = (
-                            f"Detected while opening reservation link: {top_link}\n"
-                            f"Error: {exc}"
-                        )
-                        if "login page" in str(exc).lower():
-                            send_booking_alert(
-                                access_token,
-                                "Booking scraper alert: Login required",
-                                "The Booking scraper detected a Booking login page.\n\n"
-                                f"{alert_details}\n\n"
-                                "Log in to Booking and run the scraper again.",
-                            )
-                        else:
-                            send_cookie_expired_alert(
-                                access_token,
-                                alert_details,
-                            )
-                        cookie_expired_alert_sent = True
-                        print(f"Booking auth alert email sent to {ALERT_EMAIL_TO}")
-                    except Exception as mail_exc:
-                        print(f"Could not send Booking auth alert email: {mail_exc}")
-                print(
-                    f"Skipped saving booking {reservation_id} because Booking auth expired. "
-                    "It will be retried after you renew the cookie."
+                ctx = multiprocessing.get_context("spawn")
+                with concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=ctx) as executor:
+                    out = executor.submit(_playwright_extranet_process_entry, loop_kwargs).result()
+                _merge_extranet_process_result(
+                    bookings_by_res_id,
+                    saved_reservations,
+                    processed_message_keys_to_add,
+                    out,
                 )
-                break
-            except Exception as exc:
-                record["reservation_fetch_error"] = str(exc)
-                failed_record = dict(bookings_by_res_id.get(reservation_id, {}))
-                failed_record.update(record)
-                bookings_by_res_id[reservation_id] = failed_record
-                print(f"Could not fetch reservation page for {top_link}: {exc}")
-    finally:
-        if booking_browser is not None:
-            booking_browser.close()
+            else:
+
+                def _playwright_extranet_worker() -> None:
+                    _prime_playwright_worker_event_loop()
+                    _run_extranet_booking_refresh_loop(**loop_kwargs)
+
+                with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="booking_pw"
+                ) as executor:
+                    executor.submit(_playwright_extranet_worker).result()
+        else:
+            _run_extranet_booking_refresh_loop(**loop_kwargs)
 
     processed_message_keys.update(processed_message_keys_to_add)
     return bookings_by_res_id, processed_message_keys, applied_events, saved_reservations
@@ -2325,6 +2690,12 @@ def fetch_booking_messages(
 def run_once():
     started_at = datetime.now(timezone.utc)
     save_runner_status("running", started_at=started_at.isoformat())
+    if API_ENDPOINT_URL and not BOOKING_STANDALONE:
+        print(
+            f"Ingest endpoint: {API_ENDPOINT_URL} (Bearer set: {bool(API_BEARER_TOKEN)}). "
+            "On Django, set BOOKING_COM_INGEST_SECRET to the same value as API_BEARER_TOKEN.",
+            flush=True,
+        )
     bookings_by_res_id = load_booking_state()
     if PROCESS_EVENTS_AFTER_LAST_SAVED_EMAIL:
         event_cutoff_at = load_last_saved_email_datetime(bookings_by_res_id)
@@ -2343,6 +2714,7 @@ def run_once():
     save_processed_message_keys(processed_message_keys)
     save_current_bookings_json(bookings_by_res_id)
     save_current_bookings_csv(bookings_by_res_id)
+    write_scraped_reservations_report(bookings_by_res_id)
     save_last_saved_email_datetime(saved_reservations)
     access_token = get_access_token()
     try:
@@ -2364,6 +2736,7 @@ def run_once():
     print(f"Reservations successfully saved this run: {len(saved_reservations)}")
     print(f"Current active bookings saved to: {JSON_FILE}")
     print(f"Current active bookings saved to: {CSV_FILE}")
+    print(f"Formatted full scrape report: {SCRAPED_RESERVATIONS_REPORT_FILE}")
 
     if applied_events:
         print("\nFirst result:")
@@ -2381,7 +2754,37 @@ def run_once():
 
 
 def main():
+    if BOOKING_SUPPRESS_ALERT_EMAILS:
+        print(
+            "BOOKING_SUPPRESS_ALERT_EMAILS=1: scraper will not send login/challenge/cookie/"
+            "reservation-saved/bot-failure alert emails.",
+            flush=True,
+        )
+    if BOOKING_PUSH_EACH_RESERVATION and not BOOKING_STANDALONE:
+        print(
+            "BOOKING_PUSH_EACH_RESERVATION=1: each successful scrape POSTs to API with reconcile=false; "
+            "end-of-run still sends full snapshot.",
+            flush=True,
+        )
+    if not BOOKING_REQUEUE_FAILED_FETCHES:
+        print(
+            "BOOKING_REQUEUE_FAILED_FETCHES=0: rows with reservation_fetch_error are not re-queued for extranet "
+            "(use for new-email-only runs; set to 1 to retry failed fetches).",
+            flush=True,
+        )
+    if not BOOKING_PERSIST_COOKIE_HEADER_TO_ENV:
+        print(
+            "BOOKING_PERSIST_COOKIE_HEADER_TO_ENV=0: will not rewrite BOOKING_COOKIE_HEADER in .env "
+            "(set to 1 to auto-save cookies from the Playwright session).",
+            flush=True,
+        )
+    if BOOKING_STANDALONE and API_ENDPOINT_URL.strip():
+        print(
+            "Note: BOOKING_STANDALONE=1 — API_ENDPOINT_URL is set but Stayline ingest will still be skipped.",
+            flush=True,
+        )
     if not RUN_FOREVER:
+        print("Single run (RUN_FOREVER=0); exiting after one pass.", flush=True)
         run_once()
         return
 
@@ -2420,4 +2823,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    multiprocessing.freeze_support()
+    if multiprocessing.current_process().name == "MainProcess":
+        main()

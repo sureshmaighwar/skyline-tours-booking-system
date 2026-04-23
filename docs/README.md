@@ -24,7 +24,7 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [AUTO_SYNC_MONITORING.md](AUTO_SYNC_MONITORING.md) | Logs, Celery task results, DB checks, troubleshooting |
 | [COMPLETE_PROJECT_GUIDE.md](COMPLETE_PROJECT_GUIDE.md) | **Full project guide** — APIs, auth, security, DB, mobile, design, shared (module-by-module) |
 | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | Module-by-module analysis: backend config & apps, mobile, shared |
-| [FILE_STRUCTURE.md](FILE_STRUCTURE.md) | Complete project file tree and URL mount points |
+| [FILE_STRUCTURE.md](FILE_STRUCTURE.md) | **Canonical** file tree + URL mount points (includes `booking.com_scraping`, admin/contact/emails apps) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, data flow, tech stack |
 | [API_REFERENCE.md](API_REFERENCE.md) | REST API endpoints reference |
 | [ADMIN_GUIDE.md](ADMIN_GUIDE.md) | Admin dashboard: stats, bookings, rooms, system health, settings |

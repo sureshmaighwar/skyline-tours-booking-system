@@ -96,6 +96,79 @@ Run the scraper:
 python main.py
 ```
 
+## Standalone scrape (no Stayline / website API) + one formatted file
+
+Use this when you only want Booking.com data on disk — **no** `POST` to your Django ingest API.
+
+```env
+BOOKING_STANDALONE=1
+RUN_FOREVER=0
+# Optional: clear API lines or leave them; they are ignored while BOOKING_STANDALONE=1
+BOOKING_SCRAPED_REPORT_FILE=scraped_reservations_report.json
+```
+
+After **every** run (single or watcher loop), the scraper writes **`output/scraped_reservations_report.json`** (or whatever name you set under `OUTPUT_DIR`) with:
+
+- `generated_at`, `summary` (row counts, how many have `reservation_fetch_error`)
+- `reservations`: sorted list of objects with **alphabetically sorted keys** and **pretty-printed JSON** (`indent=2`)
+
+Other outputs (`booking_links.json`, `booking_links.csv`, `bookings_state.json`) are unchanged.
+
+### Why logging in inside Chrome does not “fix” the scraper
+
+The scraper uses **Playwright** with its own profile (`.booking_browser_profile` by default). That is **not** the same browser as your daily Chrome/Edge. When you open the alert link and log in there, **only that window’s session** changes — headless Playwright still has its own cookies until you either:
+
+- paste a fresh **`BOOKING_COOKIE_HEADER`** from DevTools on a page where you are already logged in, or  
+- run with **`BOOKING_HEADLESS=0`** once and complete WAF / login **in the window Playwright opens**.
+
+### `.env` no longer rewritten every run (cookie persistence)
+
+By default **`BOOKING_PERSIST_COOKIE_HEADER_TO_ENV=0`**: the scraper **does not** overwrite `BOOKING_COOKIE_HEADER` in `.env` after each successful page (this used to cause constant churn). Set **`BOOKING_PERSIST_COOKIE_HEADER_TO_ENV=1`** only if you want the old auto-save behaviour.
+
+### WAF / verification on many requests
+
+Booking may show **AWS WAF or verification** after some navigations. In **headless** mode you cannot click through it. The scraper now **caps how long it waits** on that screen (`BOOKING_HEADLESS_CHALLENGE_WAIT_SECONDS`, default 120) and **continues with the next reservation** instead of stopping the whole batch after one failure.
+
+### Quiet runs (no alert emails)
+
+```env
+BOOKING_SUPPRESS_ALERT_EMAILS=1
+```
+
+Skips **all** scraper-driven Gmail alerts: login required, verification, cookie expired, reservation-saved, and bot-failure emails. IMAP + scraping still run.
+
+### Live file + incremental API push
+
+While extranet refresh runs, the scraper updates **`bookings_state.json`** and **`scraped_reservations_report.json`** after **each** reservation (crash-safe). The final line at end of run still prints the report path once.
+
+```env
+BOOKING_PUSH_EACH_RESERVATION=1
+BOOKING_STANDALONE=0
+API_ENDPOINT_URL=http://127.0.0.1:8000/api/integrations/booking-com/ingest/
+API_BEARER_TOKEN=<same as BOOKING_COM_INGEST_SECRET>
+```
+
+Each successful row is **POSTed immediately** with `"reconcile": false` so Django does not mass-cancel other OTA rows. **End of run** still sends the **full snapshot** (server default reconcile applies unless you add `"reconcile": false` to that path later).
+
+Optional: `BOOKING_CHECKPOINT_PRINTS=1` prints a short line after each checkpoint (otherwise checkpoints are silent except `Pushed N row(s)...` when incremental API is on).
+
+### Read scraper JSON from the backend
+
+If the API server can read the same file the scraper writes (bind-mount or shared path), set in **Django** `.env`:
+
+```env
+BOOKING_COM_SCRAPER_REPORT_PATH=E:/path/to/booking.com_scraping/output/scraped_reservations_report.json
+```
+
+Then:
+
+```http
+GET /api/integrations/booking-com/report/
+Authorization: Bearer <BOOKING_COM_INGEST_SECRET>
+```
+
+Returns the same JSON object as the file (or 404 if path missing / file absent).
+
 ## 24/7 Watcher Mode
 
 To keep the scraper running continuously:

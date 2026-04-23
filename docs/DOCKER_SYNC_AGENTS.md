@@ -196,6 +196,7 @@ docker compose -f docker-compose.agents.yml logs -f website-sync
 **5) API seedha test (optional)**
 
 - Booking ingest: `POST https://<api>/api/integrations/booking-com/ingest/` with header `Authorization: Bearer <BOOKING_COM_INGEST_SECRET>` — scraper yehi karta hai.
+- Optional **read scraper export from API**: mount `booking.com_scraping/output/scraped_reservations_report.json` (or copy path) and set Django **`BOOKING_COM_SCRAPER_REPORT_PATH`**, then `GET /api/integrations/booking-com/report/` with the same Bearer secret returns that JSON.
 - CardLock: `POST https://<api>/api/integrations/cardlock/events/` with header `X-Cardlock-Ingest-Key: <CARDLOCK_INGEST_SECRET>` — agent yehi bhejta hai.
 
 Agar ye endpoints curl/Postman se **401** dein to pehle secrets align karo; **200/201** + body se confirm hota hai ke Django accept kar raha hai.
