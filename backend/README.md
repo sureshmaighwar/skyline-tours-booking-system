@@ -69,9 +69,11 @@ Copy `../.env.example` to `../.env` and set values. See [INSTALLATION_GUIDE.md](
 - `/admin/` — Django admin  
 - `/api/auth/` — accounts  
 - `/api/rooms/` — rooms  
-- `/api/bookings/` — bookings  
-- `/api/locks/`, `/api/door-locks/` — door_locks  
-- `/api/payments/` — payments  
+- `/api/reservations/` — bookings (reservations API)  
+- `/api/locks/` — door_locks  
+- `/api/transactions/` — payments (ledger + gateway + webhook)  
+- `/api/integrations/booking-com/ingest/`, `.../report/` — OTA ingest (service auth)  
+- `/api/integrations/cardlock/` — CardLock ingest  
 - `/api/maintenance/` — maintenance  
 
 Full endpoint list: [docs/API_REFERENCE.md](../docs/API_REFERENCE.md).

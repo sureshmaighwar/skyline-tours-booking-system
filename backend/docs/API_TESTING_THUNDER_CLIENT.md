@@ -153,46 +153,49 @@ Jahan **Auth** likha hai wahan header mein `Authorization: Bearer <access>` zaro
 
 ---
 
-### Bookings — `/api/bookings/`
+### Reservations — `/api/reservations/`
 
 | API | Method | Full URL | Body / Notes |
 |-----|--------|----------|--------------|
-| List my bookings | GET | `http://127.0.0.1:8000/api/bookings/` | — Auth |
-| Create booking | POST | `http://127.0.0.1:8000/api/bookings/` | `{"room_id":"<uuid>","check_in_date":"2025-03-01","check_out_date":"2025-03-03","guest_count":2,"special_requests":""}` — Auth |
-| Booking detail | GET | `http://127.0.0.1:8000/api/bookings/<uuid>/` | — Auth |
-| Cancel booking | POST/DELETE | `http://127.0.0.1:8000/api/bookings/<uuid>/cancel/` (if exists) | — Auth |
-| Holds list | GET | `http://127.0.0.1:8000/api/bookings/holds/` | — Auth |
-| Create hold | POST | `http://127.0.0.1:8000/api/bookings/holds/` | Body per serializer — Auth |
-| Reviews list | GET | `http://127.0.0.1:8000/api/bookings/reviews/` | — Auth |
-| Create review | POST | `http://127.0.0.1:8000/api/bookings/reviews/` | `{"booking":"<uuid>","rating":5,"comment":"Great stay"}` — Auth |
+| List my reservations | GET | `http://127.0.0.1:8000/api/reservations/` | — Auth |
+| Create reservation | POST | `http://127.0.0.1:8000/api/reservations/` | Body per `ReservationCreateSerializer` / guest serializer — Auth optional for guest flow |
+| Quick create | POST | `http://127.0.0.1:8000/api/reservations/create/` | Body per `ReservationQuickCreateSerializer` |
+| Reservation detail | GET | `http://127.0.0.1:8000/api/reservations/<pk>/` | Integer reservation **pk** — Auth |
+| Cancel | POST | `http://127.0.0.1:8000/api/reservations/<pk>/cancel/` | — Auth |
+| Invoice | GET | `http://127.0.0.1:8000/api/reservations/<pk>/invoice/` | — Auth |
+| Holds list | GET | `http://127.0.0.1:8000/api/reservations/holds/` | — Auth |
+| Create hold | POST | `http://127.0.0.1:8000/api/reservations/holds/` | Body per serializer — Auth |
+| Reviews list | GET | `http://127.0.0.1:8000/api/reservations/reviews/` | — Auth |
+| Create review | POST | `http://127.0.0.1:8000/api/reservations/reviews/` | `{"reservation_id":<pk>,"rating":5,"comment":"Great stay"}` — Auth |
 
 ---
 
-### Door Locks — `/api/locks/` (ya `/api/door-locks/`)
+### Door locks — `/api/locks/`
 
 | API | Method | Full URL | Body / Notes |
 |-----|--------|----------|--------------|
-| List locks | GET | `http://127.0.0.1:8000/api/locks/` | — Auth (admin/staff) |
-| Unlock | POST | `http://127.0.0.1:8000/api/locks/<room_uuid>/unlock/` | `{}` — Auth, user must have confirmed booking for that room |
-| Lock | POST | `http://127.0.0.1:8000/api/locks/<room_uuid>/lock/` | `{}` — Auth |
-| Lock status | GET | `http://127.0.0.1:8000/api/locks/<room_uuid>/status/` | — Auth |
-| Card register | POST | `http://127.0.0.1:8000/api/locks/<room_uuid>/card/` | Body per serializer — Auth |
-| Card delete | DELETE | `http://127.0.0.1:8000/api/locks/<room_uuid>/card/<card_id>/` | — Auth |
-| Access logs | GET | `http://127.0.0.1:8000/api/locks/<room_uuid>/access-logs/` | — Auth |
-| Generate temp code | POST | `http://127.0.0.1:8000/api/locks/<room_uuid>/generate-code/` | Optional: `{"duration_minutes":60}` — Auth |
+| List locks | GET | `http://127.0.0.1:8000/api/locks/` | Lock-admin only |
+| Unlock | POST | `http://127.0.0.1:8000/api/locks/<pk>/unlock/` | `{}` — Auth; `pk` = `DoorLock.id`; user must pass `user_can_access_lock` |
+| Lock | POST | `http://127.0.0.1:8000/api/locks/<pk>/lock/` | `{}` — Auth |
+| Lock status | GET | `http://127.0.0.1:8000/api/locks/<pk>/status/` | — Auth |
+| Card register | POST | `http://127.0.0.1:8000/api/locks/<pk>/card/` | Body per serializer — lock admin |
+| Card remove | POST | `http://127.0.0.1:8000/api/locks/<pk>/card/remove/` | `{"card_id":"..."}` — lock admin |
+| Access logs | GET | `http://127.0.0.1:8000/api/locks/<pk>/access_logs/` | — Auth |
+| Generate temp code | POST | `http://127.0.0.1:8000/api/locks/<pk>/generate-code/` | Optional: `{"duration_minutes":60}` — Auth |
 
 ---
 
-### Payments — `/api/payments/`
+### Payments / transactions — `/api/transactions/`
 
 | API | Method | Full URL | Body / Notes |
 |-----|--------|----------|--------------|
-| List payments | GET | `http://127.0.0.1:8000/api/payments/` | — Auth |
-| Create payment | POST | `http://127.0.0.1:8000/api/payments/create/` | `{"booking_id":"<uuid>","amount":"100.00",...}` — Auth |
-| Payment detail | GET | `http://127.0.0.1:8000/api/payments/<id>/` | — Auth |
-| Verify payment | POST | `http://127.0.0.1:8000/api/payments/<id>/verify/` | — Auth |
-| Refund | POST | `http://127.0.0.1:8000/api/payments/<id>/refund/` | Optional: `{"amount":"50.00"}` — Auth |
-| Webhook (gateway) | POST | `http://127.0.0.1:8000/api/payments/webhook/` | Gateway-specific body + signature header; usually no Bearer token |
+| Ledger payment | POST | `http://127.0.0.1:8000/api/transactions/create/` | `CreateLedgerPaymentSerializer` fields (e.g. `reservation_id`, `amount`, …) — Auth |
+| List payments | GET | `http://127.0.0.1:8000/api/transactions/payments/` | — Auth |
+| Gateway create | POST | `http://127.0.0.1:8000/api/transactions/payments/create/` | `{"reservation_id":1,"callback_url":"...","payment_method":"credit_card"}` — Auth |
+| Payment detail | GET | `http://127.0.0.1:8000/api/transactions/payments/<uuid>/` | Payment **uuid** — Auth |
+| Verify | POST | `http://127.0.0.1:8000/api/transactions/payments/<uuid>/verify/` | — Auth |
+| Refund | POST | `http://127.0.0.1:8000/api/transactions/payments/<uuid>/refund/` | Optional: `{"amount":"50.00"}` — Auth |
+| Webhook (gateway) | POST | `http://127.0.0.1:8000/api/transactions/webhook/` | Gateway-specific body + signature header; usually no Bearer token |
 
 ---
 
@@ -202,7 +205,7 @@ Jahan **Auth** likha hai wahan header mein `Authorization: Bearer <access>` zaro
 |-----|--------|----------|--------------|
 | List schedules | GET | `http://127.0.0.1:8000/api/maintenance/` | — Auth |
 | Create | POST | `http://127.0.0.1:8000/api/maintenance/` | Body per serializer — Auth |
-| Detail / Update / Delete | GET/PUT/PATCH/DELETE | `http://127.0.0.1:8000/api/maintenance/<id>/` | — Auth |
+| Detail / Update / Delete | GET/PUT/PATCH/DELETE | `http://127.0.0.1:8000/api/maintenance/<pk>/` | Integer id — Auth |
 
 ---
 
@@ -248,12 +251,12 @@ Jahan **Auth** likha hai wahan header mein `Authorization: Bearer <access>` zaro
    - Headers: `Authorization: Bearer <paste_access_here>`  
    - Send → 200 + JSON list.
 
-3. **Create booking:**  
+3. **Create reservation:**  
    - Method: `POST`  
-   - URL: `http://127.0.0.1:8000/api/bookings/`  
+   - URL: `http://127.0.0.1:8000/api/reservations/`  
    - Headers: `Authorization: Bearer <access>`, `Content-Type: application/json`  
-   - Body: `{"room_id":"<room_uuid>","check_in_date":"2025-03-10","check_out_date":"2025-03-12","guest_count":1}`  
-   - Send → 201 + booking object.
+   - Body: match your serializer (e.g. room + dates + `guest_count`)  
+   - Send → 201 + reservation object.
 
 ---
 

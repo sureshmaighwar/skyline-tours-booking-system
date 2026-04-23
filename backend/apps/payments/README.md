@@ -14,15 +14,17 @@ Payment records and Skyline payment gateway integration: create payment, verify,
 
 ---
 
-## API (prefix: `/api/payments/`)
+## API (prefix: `/api/transactions/`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `` | List current user's payments (via their bookings) |
-| GET | `<uuid>/` | Retrieve payment |
-| POST | `create/` | Initiate payment (body: `booking_uuid`, optional `callback_url`, `payment_method`); returns payment + optional `gateway_redirect_url` |
-| POST | `<uuid>/verify/` | Verify with gateway and update Payment/Booking |
-| POST | `<uuid>/refund/` | Refund (body: optional `amount`) |
+| POST | `create/` | Record a completed **ledger** payment (`CreateLedgerPaymentSerializer`; updates reservation payment state) |
+| GET | `payments/` | List current user's gateway payments |
+| GET | `payments/<uuid>/` | Retrieve payment |
+| POST | `payments/create/` | Initiate gateway payment (body: `reservation_id`, optional `callback_url`, `payment_method`); returns payment + optional `gateway_redirect_url` |
+| POST | `payments/<uuid>/verify/` | Verify with gateway and update Payment / reservation |
+| POST | `payments/<uuid>/refund/` | Refund (body: optional `amount`) |
+| GET | `logs/`, `types/`, `sources/` | Transaction metadata (read-only viewsets) |
 | POST | `webhook/` | Gateway webhook (AllowAny, CSRF exempt) |
 
 ---

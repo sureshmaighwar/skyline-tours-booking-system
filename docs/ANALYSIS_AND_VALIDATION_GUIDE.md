@@ -47,7 +47,7 @@ skyline_booking/
 | File | Purpose |
 |------|--------|
 | **settings.py** | DB (PostgreSQL), Redis cache, Celery broker/result, Channels layer, JWT (simplejwt), REST_FRAMEWORK (auth, pagination, throttle), CORS, CSRF, security headers, AUTH_USER_MODEL=accounts.User, email, locks, payments. |
-| **urls.py** | Root URL config: `/admin/`, `/api/health/`, `/metrics/`, `/api/auth/`, `/api/rooms/`, `/api/bookings/`, `/api/locks/`, `/api/door-locks/`, `/api/payments/`, `/api/maintenance/`, `/api/admin/`, `/api/contact/`, `/api/faqs/`. |
+| **urls.py** | Root URL config: `/admin/`, `/api/health/`, `/api/integrations/booking-com/ingest/`, `.../report/`, `/metrics/`, `/api/auth/`, `/api/rooms/`, `/api/reservations/`, `/api/locks/`, `/api/transactions/`, `/api/maintenance/`, `/api/admin/`, `/api/integrations/cardlock/`, `/api/contact/`, `/api/faqs/`. |
 | **views.py** | Health check (`/api/health/` — DB ping, 200/503), metrics (Prometheus-style plain text). |
 | **wsgi.py** | WSGI application for Gunicorn/uWSGI. |
 | **asgi.py** | ASGI: HTTP → Django app; WebSocket → Channels with JWT auth, rate limit, inactivity timeout. |
@@ -105,55 +105,60 @@ skyline_booking/
 
 ---
 
-#### Bookings — `apps.bookings` — `/api/bookings/`
+#### Reservations — `apps.bookings` — `/api/reservations/`
 
 | Method | Endpoint | Auth | Description | Returns |
 |--------|----------|------|-------------|--------|
-| GET | / | Yes | Current user's bookings | Paginated list |
-| POST | / | Yes | Create booking (room, check_in_date, check_out_date, guest_count, etc.) | Booking object |
-| GET | \<id\>/ | Yes | Booking detail | Booking object |
-| PATCH | \<id\>/ | Yes | Partial update | Booking object |
-| POST | \<id\>/cancel/ | Yes | Cancel booking | Updated booking |
+| GET | / | Yes | Current user's reservations | Paginated list |
+| POST | / | Mixed | Create reservation (serializer depends on guest vs auth) | Reservation object |
+| POST | create/ | Mixed | Quick-create (`create_reservation`) | Reservation payload |
+| GET | \<pk\>/ | Yes | Reservation detail (integer `pk`) | Reservation object |
+| PATCH | \<pk\>/ | Yes | Partial update (staff rules apply) | Reservation object |
+| POST | \<pk\>/cancel/ | Yes | Cancel reservation | Success payload |
+| GET | \<pk\>/invoice/ | Yes | Invoice summary JSON | Object |
 | GET | holds/ | Yes | List holds | List |
 | POST | holds/ | Yes | Create hold (Celery expiry) | Hold object |
-| GET/POST/PUT/DELETE | holds/\<id\>/ | Yes | Hold CRUD | Hold object |
+| GET/POST/PUT/DELETE | holds/\<pk\>/ | Yes | Hold CRUD | Hold object |
 | GET | reviews/ | Yes | List reviews | List |
-| POST | reviews/ | Yes | Create review | Review object |
-| GET/PUT/PATCH/DELETE | reviews/\<id\>/ | Yes | Review CRUD | Review object |
+| POST | reviews/ | Yes | Create review (`reservation_id` in body) | Review object |
+| GET/PUT/PATCH/DELETE | reviews/\<pk\>/ | Yes | Review CRUD | Review object |
 
-**Security:** User sees only own bookings/holds/reviews; create booking requires valid room and dates.
-
----
-
-#### Door Locks — `apps.door_locks` — `/api/locks/` or `/api/door-locks/`
-
-| Method | Endpoint | Auth | Description | Returns |
-|--------|----------|------|-------------|--------|
-| GET | / | Yes | List locks (rooms with locks) | List |
-| POST | \<uuid:room_id\>/unlock/ | Yes | Unlock room | Status |
-| POST | \<uuid:room_id\>/lock/ | Yes | Lock room | Status |
-| GET | \<uuid:room_id\>/status/ | Yes | Lock status | Object |
-| POST | \<uuid:room_id\>/card/ | Yes | Register card | Object |
-| DELETE | \<uuid:room_id\>/card/\<card_id\>/ | Yes | Delete card | 204 |
-| GET | \<uuid:room_id\>/access-logs/ | Yes | Access logs | List |
-| POST | \<uuid:room_id\>/generate-code/ | Yes | Generate code | Object |
-
-**Security:** Throttle (lock_control 10/min); user must have access to room (e.g. active booking).
+**Security:** User sees only own reservations/holds/reviews unless staff; create requires valid room and dates.
 
 ---
 
-#### Payments — `apps.payments` — `/api/payments/`
+#### Door locks — `apps.door_locks` — `/api/locks/`
 
 | Method | Endpoint | Auth | Description | Returns |
 |--------|----------|------|-------------|--------|
-| GET | / | Yes | List user's payments | List |
-| GET | \<uuid\>/ | Yes | Payment detail | Object |
-| POST | create/ | Yes | Body: booking_uuid, callback_url, payment_method | Payment/redirect |
-| POST | \<uuid\>/verify/ | Yes | Verify with gateway | Object |
-| POST | \<uuid\>/refund/ | Yes | Body: optional amount | Object |
+| GET | / | Yes (lock admin) | List locks | Paginated list |
+| GET | \<pk\>/ | Yes | Lock detail (`DoorLock` id) | Object |
+| POST | \<pk\>/unlock/ | Yes | Unlock | Status |
+| POST | \<pk\>/lock/ | Yes | Lock | Status |
+| GET | \<pk\>/status/ | Yes | Lock status | Object |
+| POST | \<pk\>/card/ | Yes (lock admin) | Register card | Object |
+| POST | \<pk\>/card/remove/ | Yes (lock admin) | Body: `card_id` | Message |
+| GET | \<pk\>/access_logs/ | Yes | Access logs | List / paginated |
+| POST | \<pk\>/generate-code/ | Yes | Generate temporary code | Object |
+
+**Security:** Throttle on unlock/lock; `user_can_access_lock` for non-admin actions.
+
+---
+
+#### Payments / transactions — `apps.payments` — `/api/transactions/`
+
+| Method | Endpoint | Auth | Description | Returns |
+|--------|----------|------|-------------|--------|
+| POST | create/ | Yes | Record completed **ledger** payment | Object |
+| GET | payments/ | Yes | List user's gateway payments | List |
+| GET | payments/\<uuid\>/ | Yes | Payment detail | Object |
+| POST | payments/create/ | Yes | Initiate gateway payment | Payment / redirect |
+| POST | payments/\<uuid\>/verify/ | Yes | Verify with gateway | Object |
+| POST | payments/\<uuid\>/refund/ | Yes | Body: optional amount | Object |
+| GET | logs/, types/, sources/ | Yes | Transaction metadata | Lists |
 | POST | webhook/ | No (CSRF exempt) | Gateway webhook (signature verified) | 200 |
 
-**Security:** Webhook validates signature (PAYMENT_WEBHOOK_SECRET); user can only access own payments.
+**Security:** Webhook validates signature (`PAYMENT_WEBHOOK_SECRET`); user can only access own payments.
 
 ---
 
@@ -163,12 +168,12 @@ skyline_booking/
 |--------|----------|------|-------------|--------|
 | GET | / | Yes | List schedules | List |
 | POST | / | Yes | Create (scheduled_by = user) | Object |
-| GET | \<uuid\>/ | Yes | Detail | Object |
-| PUT/PATCH | \<uuid\>/ | Yes | Update | Object |
-| DELETE | \<uuid\>/ | Yes | Delete | 204 |
-| POST | \<uuid\>/start/ | Yes | Status → in_progress | Object |
-| POST | \<uuid\>/complete/ | Yes | Status → completed | Object |
-| POST | \<uuid\>/cancel/ | Yes | Status → cancelled | Object |
+| GET | \<pk\>/ | Yes | Detail (integer id) | Object |
+| PUT/PATCH | \<pk\>/ | Yes | Update | Object |
+| DELETE | \<pk\>/ | Yes | Delete | 204 |
+| POST | \<pk\>/start/ | Yes | Status → in_progress | Object |
+| POST | \<pk\>/complete/ | Yes | Status → completed | Object |
+| POST | \<pk\>/cancel/ | Yes | Status → cancelled | Object |
 
 ---
 
@@ -460,9 +465,11 @@ docker compose up -d
 | /metrics/ | config.views | No |
 | /api/auth/* | accounts | Mixed (register/login no; me yes) |
 | /api/rooms/* | rooms | Most public |
-| /api/bookings/* | bookings | Yes |
-| /api/locks/*, /api/door-locks/* | door_locks | Yes |
-| /api/payments/* | payments | Yes except webhook |
+| /api/reservations/* | bookings | Mixed (list/create rules per view) |
+| /api/locks/* | door_locks | Yes |
+| /api/transactions/* | payments | Yes except webhook |
+| /api/integrations/booking-com/* | bookings (ingest views) | Bearer ingest secret / staff rules for report |
+| /api/integrations/cardlock/* | door_locks | Shared secret (see settings) |
 | /api/maintenance/* | maintenance | Yes |
 | /api/admin/* | admin | Admin dashboard user |
 | /api/contact/ | contact | No |

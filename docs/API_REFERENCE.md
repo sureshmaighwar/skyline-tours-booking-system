@@ -45,6 +45,7 @@ Mounted from `apps.bookings.urls`. Primary model is **Reservation** (legacy code
 | POST | `/api/reservations/` | Create via viewset where supported |
 | GET/PATCH/PUT/DELETE | `/api/reservations/<pk>/` | Retrieve / update reservation by **integer** `pk` |
 | POST | `/api/reservations/<pk>/cancel/` | Cancel reservation |
+| GET | `/api/reservations/<pk>/invoice/` | Invoice summary |
 | GET/POST | `/api/reservations/holds/` | List / create holds |
 | GET/PUT/PATCH/DELETE | `/api/reservations/holds/<pk>/` | Hold detail |
 | GET/POST | `/api/reservations/reviews/` | List / create reviews |
@@ -61,18 +62,19 @@ Mounted from `apps.bookings.urls`. Primary model is **Reservation** (legacy code
 
 ---
 
-## 4. Door locks — `/api/locks/` or `/api/door-locks/`
+## 4. Door locks — `/api/locks/`
 
-All use **room UUID** in path. Authenticated.
+Uses **lock** integer `pk` (`DoorLock.id`) in path. **List** is lock-admin only; unlock/status/etc. require `user_can_access_lock`. **CardLock** ingest: `POST /api/integrations/cardlock/events/`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/locks/<uuid:room_id>/unlock/` | Unlock room |
-| POST | `/api/locks/<uuid:room_id>/lock/` | Lock room |
-| GET | `/api/locks/<uuid:room_id>/status/` | Lock status (battery, firmware, etc.) |
-| POST | `/api/locks/<uuid:room_id>/card/` | Register card (body: card_id, etc.) |
-| DELETE | `/api/locks/<uuid:room_id>/card/<card_id>/` | Delete card |
-| GET | `/api/locks/<uuid:room_id>/access-logs/` | Access logs for that lock |
+| POST | `/api/locks/<pk>/unlock/` | Unlock |
+| POST | `/api/locks/<pk>/lock/` | Lock |
+| GET | `/api/locks/<pk>/status/` | Lock status (battery, firmware, etc.) |
+| POST | `/api/locks/<pk>/card/` | Register card (lock admin) |
+| POST | `/api/locks/<pk>/card/remove/` | Deactivate card (body: `card_id`; lock admin) |
+| GET | `/api/locks/<pk>/access_logs/` | Access logs for that lock |
+| POST | `/api/locks/<pk>/generate-code/` | Temporary access code |
 
 ---
 
@@ -82,10 +84,12 @@ Mounted from `apps.payments.urls` (not `/api/payments/`).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/transactions/create/` | Initiate payment |
-| GET | `/api/transactions/payments/` | List payments (viewset) |
-| GET | `/api/transactions/payments/<pk>/` | Payment detail |
-| … | `/api/transactions/payments/...` | Verify / refund actions as exposed on `PaymentViewSet` |
+| POST | `/api/transactions/create/` | Record completed **ledger** payment (not gateway redirect) |
+| GET | `/api/transactions/payments/` | List gateway payments (current user) |
+| GET | `/api/transactions/payments/<uuid>/` | Payment detail (`Payment.uuid`) |
+| POST | `/api/transactions/payments/create/` | Initiate gateway payment (`reservation_id`, optional `callback_url`, `payment_method`) |
+| POST | `/api/transactions/payments/<uuid>/verify/` | Verify with gateway |
+| POST | `/api/transactions/payments/<uuid>/refund/` | Refund (optional `amount`) |
 | GET | `/api/transactions/logs/` | Transaction log list |
 | GET | `/api/transactions/types/` | Transaction types |
 | GET | `/api/transactions/sources/` | Transaction sources |
@@ -99,26 +103,31 @@ Mounted from `apps.payments.urls` (not `/api/payments/`).
 |--------|----------|-------------|
 | GET | `/api/maintenance/` | List maintenance schedules |
 | POST | `/api/maintenance/` | Create schedule (scheduled_by set from request user) |
-| GET | `/api/maintenance/<uuid>/` | Retrieve by UUID |
-| PUT/PATCH | `/api/maintenance/<uuid>/` | Update schedule |
-| DELETE | `/api/maintenance/<uuid>/` | Delete schedule |
-| POST | `/api/maintenance/<uuid>/start/` | Set status to in_progress |
-| POST | `/api/maintenance/<uuid>/complete/` | Set status to completed |
-| POST | `/api/maintenance/<uuid>/cancel/` | Set status to cancelled |
+| GET | `/api/maintenance/<pk>/` | Retrieve by integer id |
+| PUT/PATCH | `/api/maintenance/<pk>/` | Update schedule |
+| DELETE | `/api/maintenance/<pk>/` | Delete schedule |
+| POST | `/api/maintenance/<pk>/start/` | Set status to in_progress |
+| POST | `/api/maintenance/<pk>/complete/` | Set status to completed |
+| POST | `/api/maintenance/<pk>/cancel/` | Set status to cancelled |
 
 ---
 
-## 7. Staff admin API — `/api/admin/`
+## 7. Admin
 
-JWT + staff role. Reservations CRUD, stats, customers, rooms, reports, system health, etc. See [ADMIN_GUIDE.md](ADMIN_GUIDE.md).
-
-## 8. Django admin site
-
-- **`/admin/`** — Django built-in admin (superuser); manage models directly.
+- **Django Admin:** `/admin/` — login with superuser; manage all models (users, rooms, bookings, payments, maintenance, locks, etc.).
 
 ---
 
-## 8. Pagination and filtering
+## 9. Contact & FAQs
+
+| Prefix | Description |
+|--------|-------------|
+| `/api/contact/` | Public contact |
+| `/api/faqs/` | FAQs |
+
+---
+
+## 10. Pagination and filtering
 
 - **DRF:** PageNumberPagination (default page size 20); override in settings or per-viewset.
 - **Rooms:** django-filter for room list (e.g. `check_in_date`, `check_out_date`, status, room type); search and ordering via DRF.

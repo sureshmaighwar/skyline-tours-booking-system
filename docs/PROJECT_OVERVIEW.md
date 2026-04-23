@@ -48,9 +48,9 @@ There is **no separate `frontend/`** folder; the main client is the **mobile** a
 |-----|----------------|----------------|------------|
 | **accounts** | User, EmailVerificationToken, PasswordResetToken, AuthProvider | Registration, login (JWT), logout, me, change-password, verify-email, forgot-password, reset-password, OAuth (Google/Facebook); throttling; lockout | `/api/auth/` |
 | **rooms** | RoomType, Amenity, Room, RoomStatus | Room catalog, types, amenities, availability check, featured; filters (price, type, availability) | `/api/rooms/` |
-| **bookings** | Booking, BookingHold, Review, PaymentStatus, BookingStatus | Reservations, holds, reviews; Celery: release holds, confirmation/reminder emails; signals for WebSocket | `/api/bookings/` |
-| **door_locks** | DoorLock, AccessLog, etc. | Unlock/lock/status by room, card register/delete, access logs, generate temp code; LockService (MQTT/HTTP); encryption | `/api/locks/`, `/api/door-locks/` |
-| **payments** | Payment, PaymentStatus | Create/verify/refund payment; gateway integration; webhook; Celery: timeout, reminders | `/api/payments/` |
+| **bookings** | Booking, BookingHold, Review, PaymentStatus, BookingStatus | Reservations, holds, reviews; Celery: release holds, confirmation/reminder emails; signals for WebSocket | `/api/reservations/`; Booking.com scraper: `/api/integrations/booking-com/ingest/`, `.../report/` |
+| **door_locks** | DoorLock, AccessLog, etc. | Unlock/lock/status by lock id, card register/remove, access logs, generate temp code; LockService (MQTT/HTTP); encryption | `/api/locks/`; CardLock ingest: `/api/integrations/cardlock/events/` |
+| **payments** | Payment, PaymentStatus | Ledger + gateway payments, verify/refund, webhook; transaction logs/types/sources; Celery: timeout, reminders | `/api/transactions/` |
 | **maintenance** | MaintenanceSchedule | CRUD maintenance schedules (cleaning, repair, inspection, deep_clean) | `/api/maintenance/` |
 | **admin** | — (uses other apps) | Dashboard: stats, bookings trend, revenue, occupancy; admin bookings/rooms/customers/reports/settings; staff-only | `/api/admin/` |
 | **emails** | — | Email services (templates, SendGrid/console); Celery tasks: welcome, booking confirmation, payment receipt, reminder, checkout thankyou | (called by other apps) |
@@ -121,9 +121,9 @@ Reusable TypeScript used by **mobile** (and future web if added): **types/**, **
 
 1. **Auth:** User registers/logs in via `/api/auth/` → JWT issued → mobile stores tokens → `Authorization: Bearer <access>` on requests.
 2. **Rooms:** List/filter rooms, availability check → `/api/rooms/`.
-3. **Bookings:** Create hold (optional) → create booking → `/api/bookings/`; confirmation email via Celery.
-4. **Payments:** Create payment → gateway redirect → webhook updates Payment and Booking → `/api/payments/`.
-5. **Locks:** Unlock/lock/status by room (user must have confirmed booking) → `/api/locks/`.
+3. **Reservations:** Create hold (optional) → create reservation → `/api/reservations/` (and optional `POST /api/reservations/create/`); confirmation email via Celery.
+4. **Payments:** Record ledger payment or initiate gateway payment under `/api/transactions/` → webhook updates `Payment` / reservation → `POST /api/transactions/webhook/`.
+5. **Locks:** Unlock/lock/status by **lock** id (user must be allowed for that lock) → `/api/locks/<pk>/`.
 6. **Admin:** Staff/superuser → dashboard, bookings, rooms, customers, reports → `/api/admin/`.
 
 ---
