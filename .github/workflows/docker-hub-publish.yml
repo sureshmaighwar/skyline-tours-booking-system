@@ -1,11 +1,11 @@
-# Build and push backend + db + frontend + sync agent images to Docker Hub (manual trigger).
+# Build and push backend + db + frontend + Booking.com scraper image to Docker Hub (manual trigger).
 #
 # GitHub → Settings → Secrets and variables → Actions:
 #   DOCKERHUB_USERNAME — Docker Hub username or org
 #   DOCKERHUB_TOKEN     — Docker Hub access token (not your main password)
 #
-# Also builds: skyline-booking-com-scraper, skyline-cardlock-sync-agent (same secrets).
-# Path-triggered agent-only builds: .github/workflows/docker-hub-sync-agents.yml
+# Also builds: skyline-booking-com-scraper (same secrets).
+# Path-triggered scraper-only builds: .github/workflows/docker-hub-sync-agents.yml
 #
 # After push, update docker-compose.hub.yml image: lines if your namespace differs.
 name: Docker Hub publish
@@ -21,7 +21,6 @@ env:
   DB_IMAGE: skyline-db
   FRONTEND_IMAGE: skyline-frontend
   BOOKING_SCRAPER_IMAGE: skyline-booking-com-scraper
-  CARDLOCK_AGENT_IMAGE: skyline-cardlock-sync-agent
 
 jobs:
   build-push:
@@ -83,16 +82,5 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BOOKING_SCRAPER_IMAGE }}:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BOOKING_SCRAPER_IMAGE }}:sha-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push CardLock website_sync agent (MDBTools ODBC)
-        uses: docker/build-push-action@v5
-        with:
-          context: ./website_sync
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CARDLOCK_AGENT_IMAGE }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CARDLOCK_AGENT_IMAGE }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

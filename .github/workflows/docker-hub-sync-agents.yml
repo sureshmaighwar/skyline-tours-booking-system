@@ -1,4 +1,4 @@
-# Build and push: skyline-booking-com-scraper + skyline-cardlock-sync-agent
+# Build and push: skyline-booking-com-scraper
 #
 # Secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (same as docker-hub-publish.yml)
 #
@@ -10,26 +10,18 @@ on:
     branches: [main, master]
     paths:
       - "booking.com_scraping/**"
-      - "website_sync/**"
       - "docker-compose.agents.yml"
       - ".github/workflows/docker-hub-sync-agents.yml"
 
 permissions:
   contents: read
 
+env:
+  BOOKING_SCRAPER_IMAGE: skyline-booking-com-scraper
+
 jobs:
   build-push:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: booking-com-scraper
-            context: ./booking.com_scraping
-            image: skyline-booking-com-scraper
-          - name: website-sync
-            context: ./website_sync
-            image: skyline-cardlock-sync-agent
     steps:
       - uses: actions/checkout@v4
 
@@ -42,13 +34,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push ${{ matrix.name }}
+      - name: Build and push Booking.com scraper
         uses: docker/build-push-action@v5
         with:
-          context: ${{ matrix.context }}
+          context: ./booking.com_scraping
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:sha-${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BOOKING_SCRAPER_IMAGE }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BOOKING_SCRAPER_IMAGE }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
