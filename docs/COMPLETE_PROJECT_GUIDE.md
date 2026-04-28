@@ -216,7 +216,7 @@ For full schema and setup, see [DATABASE_SETUP](DATABASE_SETUP.md).
 - **UI:** NativeWind (Tailwind), React Native Paper, custom components in `src/components/ui/`.
 - **State:** Zustand (auth, booking, rooms, payment, language, wishlist, etc.).
 - **API:** Axios in `src/services/api.ts` (base URL, JWT from auth store).
-- **i18n:** react-i18next; locales en, ar, ur; RTL for Arabic; persistence via AsyncStorage.
+- **i18n:** react-i18next; 12 locales (en + de, fr, es, ko, ja, zh-Hans, da, el, tr, it, ru); LTR only; persistence via AsyncStorage. See `docs/MULTILINGUAL_SETUP.md`.
 
 ### 7.2 App structure (Expo Router)
 

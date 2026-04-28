@@ -159,6 +159,10 @@ docker push YOUR_DOCKERHUB_USER/skyline-frontend:latest
 
 **Windows (cmd):** set variables with `set VAR=...` then same `docker build` with `%VAR%` as in [DOCKER_HUB_BUILD_PUSH.md](DOCKER_HUB_BUILD_PUSH.md).
 
+### 6.2a Local static export (`npm run web:build`, NativeWind)
+
+From **`mobile/`**, a static web bundle for hosting or Docker prep uses **`npm run web:build`**. That runs **`scripts/export-web.js`**, which sets **`EXPO_PLATFORM=web`** for the child process before **`npx expo export -p web`**. The flag keeps Babel from applying **`nativewind/babel`** on the web export path, avoiding the Metro/PostCSS async error: *Use process(css).then(cb) to work with async plugins*. Use the same script in CI or custom build steps if you previously called **`expo export -p web`** directly.
+
 ### 6.3 Run updated frontend on server
 
 ```bash

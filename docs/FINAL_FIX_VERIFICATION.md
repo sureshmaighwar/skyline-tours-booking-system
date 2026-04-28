@@ -33,14 +33,14 @@ This document summarizes the fixes applied across **fix_prompt_01** through **fi
 
 **Language dropdown:**
 
-- **LanguageSwitcher** (`src/components/ui/LanguageSwitcher.tsx`) opens a **Modal** on click with options EN, عربي, اردو.
-- Selection calls `changeLanguage`, `setStoredLanguage`, and optionally `I18nManager.forceRTL` for Arabic.
+- **LanguageSwitcher** (`src/components/ui/LanguageSwitcher.tsx`) opens a **Modal** on click with the supported locales (12 languages; see `docs/MULTILINGUAL_SETUP.md`).
+- Selection calls `changeLanguage` and `setStoredLanguage`; RTL is only applied when the active locale is RTL (currently none).
 - Trigger has `hitSlop`; dropdown uses `onStartShouldSetResponder` so taps inside don’t close the modal.
 
 **How to verify:**
 
 1. **Register** — Tap country/phone code area; list opens; choose a country; code and label update.
-2. **Header** — Tap language label (e.g. EN); modal opens; choose عربي or اردو; app language and RTL (for Arabic) update; persist after refresh.
+2. **Header** — Tap language label (e.g. EN); modal opens; choose another language (e.g. DE, FR); UI strings update; persist after refresh.
 
 ---
 

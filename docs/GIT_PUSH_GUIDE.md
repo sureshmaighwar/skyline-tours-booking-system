@@ -41,6 +41,12 @@ python path\to\skyline_booking\git_helper.py push origin main
 
 ---
 
+### Expo web static build (NativeWind)
+
+Before pushing frontend changes that affect the web bundle, validate a local export from **`mobile/`**: **`npm run web:build`** runs **`scripts/export-web.js`**, which sets **`EXPO_PLATFORM=web`** for **`expo export -p web`** (required for NativeWind on web). See [BACKEND_AND_FRONTEND_LIVE_DEPLOY.md](BACKEND_AND_FRONTEND_LIVE_DEPLOY.md) section 6.2a.
+
+---
+
 ## Branch strategy
 
 | Branch | Purpose |

@@ -36,6 +36,9 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/INSTALLATION_GUIDE.md** | Step-by-step installation (Python, Postgres, Redis, Node, venv, migrate, .env, servers, Celery, Docker) |
 | **docs/DATABASE_SETUP.md** | Database creation, credentials, Django migrations, table list |
 | **docs/MOBILE_ARCHITECTURE.md** | Mobile app: navigation, state, API, offline strategy, security |
+| **docs/MULTILINGUAL_SETUP.md** | Expo i18n: 12 LTR locales, `npm run i18n:fill-locales`, keys, testing, translator notes |
+| **docs/AUTO_LANGUAGE_DETECTION.md** | Cold-start locale: browser/device detection, AsyncStorage prefs, manual override, 7-day auto cache, testing |
+| **docs/POLICIES_TERMS_IMPLEMENTATION.md** | Legal hub routes (`/(tabs)/policies/*`), `policyEnBundle.ts`, footer/settings/checkout links, legal review checklist |
 | **docs/MOBILE_MIGRATION_GUIDE.md** | Why React Native, what changed, what stayed same |
 | **docs/CODE_SHARING_GUIDE.md** | What lives in shared vs platform-specific; imports; testing |
 | **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
