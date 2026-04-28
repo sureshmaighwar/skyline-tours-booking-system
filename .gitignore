@@ -89,3 +89,6 @@ website_sync/config.json
 # One-off / generated local (do not commit)
 backend/_tmp_check_ota.py
 backend/phone_normalization_report.json
+# Mistaken duplicate of repo root under backend (nested copy)
+backend/skyline_booking/
+

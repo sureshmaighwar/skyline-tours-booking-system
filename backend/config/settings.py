@@ -87,6 +87,14 @@ ALLOWED_HOSTS = [
 if DEBUG and "host.docker.internal" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("host.docker.internal")
 
+# Nginx / another reverse proxy terminates TLS; Gunicorn sees HTTP on a unix socket or loopback.
+# Set TRUST_BEHIND_PROXY=1 and send X-Forwarded-Proto / Host from Nginx so is_secure(), CSRF, and
+# SECURE_SSL_REDIRECT behave correctly.
+_TRUST_BEHIND_PROXY = os.environ.get("TRUST_BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes")
+if _TRUST_BEHIND_PROXY:
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # Application definition (accounts must be before auth for AUTH_USER_MODEL)
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -602,14 +610,27 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-request-id",
     "x-csrftoken",
 ]
-# CSRF trusted origins (same as CORS for form submissions from frontend)
+# CSRF trusted origins (same as CORS for form submissions from frontend / admin login)
 _csrf_origins = os.environ.get("CSRF_TRUSTED_ORIGINS", "").strip()
-CSRF_TRUSTED_ORIGINS = _csrf_origins.split(",") if _csrf_origins else [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8081",
-    "http://127.0.0.1:8081",
-]
+if _csrf_origins:
+    CSRF_TRUSTED_ORIGINS = [x.strip() for x in _csrf_origins.split(",") if x.strip()]
+elif DEBUG:
+    CSRF_TRUSTED_ORIGINS = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+    ]
+else:
+    # Production: avoid silently trusting only localhost. Prefer CSRF_TRUSTED_ORIGINS in .env;
+    # else derive from FRONTEND_URL and PAYMENT_CALLBACK_BASE_URL when they are absolute URLs.
+    _csrf_fb: list[str] = []
+    for _u in (FRONTEND_URL, PAYMENT_CALLBACK_BASE_URL):
+        _v = (_u or "").strip().rstrip("/")
+        if _v.startswith("http://") or _v.startswith("https://"):
+            if _v not in _csrf_fb:
+                _csrf_fb.append(_v)
+    CSRF_TRUSTED_ORIGINS = _csrf_fb
 # Allow Expo and custom scheme (no origin for mobile deep links)
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "false").lower() in ("true", "1", "yes")
 if not CORS_ALLOW_ALL_ORIGINS:
@@ -664,9 +685,19 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "true").lower() in ("true", "1", "yes")
+    # Behind Nginx: prefer terminating redirects at Nginx; Django redirect needs correct proxy proto.
+    _ssl_redirect_default = "false" if _TRUST_BEHIND_PROXY else "true"
+    _ssl_redirect_raw = os.environ.get("SECURE_SSL_REDIRECT", _ssl_redirect_default)
+    SECURE_SSL_REDIRECT = _ssl_redirect_raw.strip().lower() in ("true", "1", "yes")
 else:
     SECURE_SSL_REDIRECT = False
+
+# django check --deploy: W008 expects SECURE_SSL_REDIRECT=True. When TLS terminates at Nginx and
+# SECURE_SSL_REDIRECT=False (redirect only at Nginx), silence W008. Optional extra codes: env CSV.
+_silenced = [x.strip() for x in os.environ.get("DJANGO_SILENCED_SYSTEM_CHECKS", "").split(",") if x.strip()]
+if not DEBUG and _TRUST_BEHIND_PROXY and not SECURE_SSL_REDIRECT and "security.W008" not in _silenced:
+    _silenced.append("security.W008")
+SILENCED_SYSTEM_CHECKS = _silenced
 
 # Logging: request and security loggers; INFO in production, DEBUG in development
 LOGGING = {
