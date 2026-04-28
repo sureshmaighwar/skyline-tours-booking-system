@@ -13,6 +13,7 @@ import {
 } from "react-native";
 
 import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
 
 import { RoomCard, Button } from "@/components/ui";
 import { colors, spacing, typography } from "@/components/ui/theme";
@@ -21,6 +22,7 @@ const PLACEHOLDER_ROOMS: { id: number; room_number: string; room_type: { id: num
 
 export default function RoomsListScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -48,10 +50,14 @@ export default function RoomsListScreen() {
     <View style={styles.container}>
       <View style={styles.toolbar}>
         <Pressable style={styles.toolbarBtn} onPress={() => setFilterOpen(!filterOpen)}>
-          <Text style={styles.toolbarBtnText}>Filter</Text>
+          <Text style={styles.toolbarBtnText}>{t("rooms_index.filter")}</Text>
         </Pressable>
         <Pressable style={styles.toolbarBtn} onPress={() => setSortBy(sortBy === "price" ? "name" : "price")}>
-          <Text style={styles.toolbarBtnText}>Sort: {sortBy}</Text>
+          <Text style={styles.toolbarBtnText}>
+            {t("rooms_index.sort_label", {
+              by: sortBy === "price" ? t("rooms_index.sort_value_price") : t("rooms_index.sort_value_name"),
+            })}
+          </Text>
         </Pressable>
       </View>
 
@@ -64,9 +70,9 @@ export default function RoomsListScreen() {
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No rooms yet</Text>
-            <Text style={styles.emptySubtitle}>Rooms will appear here when the API is connected.</Text>
-            <Button title="Refresh" onPress={onRefresh} variant="outline" size="sm" style={styles.emptyBtn} />
+            <Text style={styles.emptyTitle}>{t("rooms_index.empty_title")}</Text>
+            <Text style={styles.emptySubtitle}>{t("rooms_index.empty_subtitle")}</Text>
+            <Button title={t("rooms_index.refresh")} onPress={onRefresh} variant="outline" size="sm" style={styles.emptyBtn} />
           </View>
         }
         renderItem={({ item }) => (

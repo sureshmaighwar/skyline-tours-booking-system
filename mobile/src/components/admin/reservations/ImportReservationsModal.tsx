@@ -141,18 +141,21 @@ export function ImportReservationsModal({ visible, onClose, onImported, labelFor
     if (Platform.OS !== "web" || typeof window === "undefined" || !visible) return;
     if (step !== "pick" && step !== "preview") return;
 
-    const onDragEnter = (e: DragEvent) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    const onDragEnter = (e: Event) => {
+      const de = e as DragEvent;
+      de.preventDefault();
+      if (de.dataTransfer) de.dataTransfer.dropEffect = "copy";
     };
-    const onDragOver = (e: DragEvent) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    const onDragOver = (e: Event) => {
+      const de = e as DragEvent;
+      de.preventDefault();
+      if (de.dataTransfer) de.dataTransfer.dropEffect = "copy";
     };
-    const onDrop = (e: DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const f = e.dataTransfer?.files?.[0];
+    const onDrop = (e: Event) => {
+      const de = e as DragEvent;
+      de.preventDefault();
+      de.stopPropagation();
+      const f = de.dataTransfer?.files?.[0];
       if (f) queuePreviewFromWebDrop(f);
     };
 

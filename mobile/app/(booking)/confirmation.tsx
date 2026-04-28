@@ -4,7 +4,7 @@
  */
 import React, { useState } from "react";
 
-import { View, Text, ScrollView, StyleSheet, I18nManager, Platform } from "react-native";
+import { View, Text, ScrollView, StyleSheet, I18nManager, Platform, Pressable } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -58,6 +58,16 @@ export default function ConfirmationScreen() {
             <Text style={styles.infoText}>{t("auth.email")}: {guestEmail}</Text>
             <Text style={styles.infoText}>{t("ui.room")}: {room}</Text>
             <Text style={styles.infoHint}>{t("booking.checkin_instruction")}</Text>
+          </View>
+          <View style={[styles.policyLinks, isRTL && styles.actionsRTL]}>
+            <Text style={styles.policyLinksNote}>{t("policies.cta.confirmation_note")}</Text>
+            <Pressable onPress={() => router.push("/(tabs)/policies/terms")}>
+              <Text style={styles.policyLinksLink}>{t("policies.cta.view_terms")}</Text>
+            </Pressable>
+            <Text style={styles.policyLinksNote}> · </Text>
+            <Pressable onPress={() => router.push("/(tabs)/policies/privacy")}>
+              <Text style={styles.policyLinksLink}>{t("policies.cta.view_privacy")}</Text>
+            </Pressable>
           </View>
           <View style={[styles.actions, isRTL && styles.actionsRTL]}>
             <Button
@@ -206,6 +216,16 @@ const styles = StyleSheet.create({
   },
   infoText: { ...typography.sm, color: colors.gray700, marginBottom: 2 },
   infoHint: { ...typography.xs, color: colors.gray600, marginTop: 6 },
+  policyLinks: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    marginBottom: spacing[4],
+  },
+  policyLinksNote: { ...typography.sm, color: colors.gray600 },
+  policyLinksLink: { ...typography.sm, fontWeight: "600", color: colors.primary, textDecorationLine: "underline" },
   message: {
     ...typography.sm,
     color: colors.gray600,

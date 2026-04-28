@@ -37,7 +37,7 @@ export interface InputProps extends Omit<React.ComponentProps<typeof TextInput>,
   rightIcon?: React.ReactNode;
   secureTextEntry?: boolean;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
-  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "decimal-pad" | "url";
+  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "decimal-pad" | "url" | "number-pad";
   accessibilityLabel?: string;
   accessibilityLabelPasswordVisible?: string;
   accessibilityLabelPasswordHidden?: string;

@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     color: colors.gray900,
   },
   row: { flexDirection: "row", flexWrap: "wrap", gap: spacing[2], marginBottom: spacing[4] },
-  section: { ...typography.md, fontWeight: "700", marginBottom: spacing[2] },
+  section: { ...typography.base, fontWeight: "700", marginBottom: spacing[2] },
   empty: { ...typography.sm, color: colors.gray600 },
   card: {
     flexDirection: "row",

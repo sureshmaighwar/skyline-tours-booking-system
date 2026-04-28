@@ -471,7 +471,7 @@ export default function RoomDetailScreen() {
       {!isDesktop && (
         <View style={[styles.stickyBar, isRTL && styles.stickyBarRTL]}>
           <View>
-            <Text style={styles.stickyLabel}>Stayline price</Text>
+            <Text style={styles.stickyLabel}>{t("room_detail.stayline_price")}</Text>
             <Text style={styles.stickyPrice}>{formatCurrency(priceNum)}</Text>
             <Text style={styles.stickyPerNight}>{t("rooms.per_night")}</Text>
           </View>

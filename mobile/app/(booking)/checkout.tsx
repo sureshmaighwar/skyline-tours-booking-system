@@ -713,6 +713,16 @@ export default function CheckoutScreen() {
                       />
                       <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("booking.terms_agree")}</Text>
                     </Pressable>
+                    <View style={[styles.legalLinksRow, isRTL && styles.rowReverse]}>
+                      <Text style={styles.legalLinksNote}>{t("policies.cta.checkout_note")}</Text>
+                      <Pressable onPress={() => router.push("/(tabs)/policies/terms")} hitSlop={6}>
+                        <Text style={styles.legalLinksLink}>{t("policies.cta.view_terms")}</Text>
+                      </Pressable>
+                      <Text style={styles.legalLinksNote}> · </Text>
+                      <Pressable onPress={() => router.push("/(tabs)/policies/privacy")} hitSlop={6}>
+                        <Text style={styles.legalLinksLink}>{t("policies.cta.view_privacy")}</Text>
+                      </Pressable>
+                    </View>
                     <Pressable
                       style={[styles.checkboxRow, isRTL && styles.rowReverse]}
                       onPress={() => setNewsletterSubscription(!newsletterSubscription)}
@@ -1323,6 +1333,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   checkboxRow: { flexDirection: "row", alignItems: "center", marginTop: 12, gap: 10 },
+  legalLinksRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  legalLinksNote: { fontSize: 13, color: colors.gray600 },
+  legalLinksLink: { fontSize: 13, fontWeight: "600", color: colors.primary, textDecorationLine: "underline" },
   checkboxLabel: { flex: 1, fontSize: 14, color: colors.gray800 },
   summaryHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   iconBtn: { padding: 8, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },

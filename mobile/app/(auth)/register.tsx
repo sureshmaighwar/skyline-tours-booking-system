@@ -346,10 +346,26 @@ export default function RegisterScreen() {
               <View style={[styles.checkbox, termsAgree && styles.checkboxChecked, isRTL && styles.checkboxRTL]}>
                 {termsAgree && <MaterialCommunityIcons name="check" size={14} color="#fff" />}
               </View>
-              <View style={styles.termsTextRow}>
+              <View style={[styles.termsTextRow, { flexWrap: "wrap" }]}>
                 <Text style={styles.termsPrefix}>{t("auth.terms_agree_prefix")}</Text>
-                <Pressable onPress={() => router.push("/(auth)/terms")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })} accessibilityRole="link" accessibilityLabel={t("auth.terms_link")}>
+                <Pressable
+                  onPress={() => router.push("/(tabs)/policies/terms")}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+                  accessibilityRole="link"
+                  accessibilityLabel={t("auth.terms_link")}
+                >
                   <Text style={styles.termsLink}>{t("auth.terms_link")}</Text>
+                </Pressable>
+                <Text style={styles.termsPrefix}>{t("auth.terms_and_privacy_mid")}</Text>
+                <Pressable
+                  onPress={() => router.push("/(tabs)/policies/privacy")}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+                  accessibilityRole="link"
+                  accessibilityLabel={t("auth.privacy_link_label")}
+                >
+                  <Text style={styles.termsLink}>{t("auth.privacy_link_label")}</Text>
                 </Pressable>
               </View>
               {errors.terms_agree ? <Text style={styles.errorText}>{t(errors.terms_agree)}</Text> : null}

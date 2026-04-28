@@ -19,6 +19,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 
+import { normalizeAppLocale, type SupportedLocale } from "@/i18n";
+
 import { Button, Badge, ConfirmDialog } from "@/components/ui";
 import { EditReservationModal } from "@/components/admin/reservations/EditReservationModal";
 import { colors, spacing, radius, typography } from "@/components/ui/theme";
@@ -36,12 +38,25 @@ import { openExternalUrl } from "@/utils/openExternalUrl";
 
 const REFETCH_MS = 30_000;
 
+const BCP47_BY_APP_LOCALE: Record<SupportedLocale, string> = {
+  en: "en-US",
+  de: "de-DE",
+  fr: "fr-FR",
+  es: "es-ES",
+  ko: "ko-KR",
+  ja: "ja-JP",
+  "zh-Hans": "zh-CN",
+  da: "da-DK",
+  el: "el-GR",
+  tr: "tr-TR",
+  it: "it-IT",
+  ru: "ru-RU",
+};
+
 function useLocale(): string {
   const { i18n } = useTranslation();
-  const lang = (i18n.language || "en").split("-")[0];
-  if (lang === "ar") return "ar";
-  if (lang === "ur") return "ur";
-  return "en";
+  const n = normalizeAppLocale(i18n.language);
+  return BCP47_BY_APP_LOCALE[n] ?? "en-US";
 }
 
 function formatStayDate(iso: string, locale: string): string {

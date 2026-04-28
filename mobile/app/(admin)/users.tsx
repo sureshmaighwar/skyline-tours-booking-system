@@ -2581,6 +2581,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 48,
   },
+  tdCellClip: { flex: 1, minWidth: 0, overflow: "hidden" },
   td: { ...typography.sm, fontWeight: "700", color: colors.gray900, flexShrink: 1 },
   tdMuted: { ...typography.sm, fontWeight: "700", color: colors.gray700, flexShrink: 1 },
   tdEmail: {
