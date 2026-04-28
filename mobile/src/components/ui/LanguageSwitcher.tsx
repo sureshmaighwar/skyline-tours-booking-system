@@ -1,8 +1,8 @@
 /**
- * Language switcher: EN, AR, UR. Opens on click, persists to AsyncStorage,
- * updates i18n so all app text re-renders. RTL applied for Arabic.
+ * Language switcher: supported LTR locales, scrollable sheet, persists to AsyncStorage,
+ * updates i18n. RTL toggling removed (no RTL-only locales in this build).
  */
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 
 import {
   View,
@@ -12,6 +12,7 @@ import {
   Platform,
   I18nManager,
   Modal,
+  ScrollView,
   type ViewStyle,
 } from "react-native";
 
@@ -26,13 +27,24 @@ import {
   type SupportedLocale,
 } from "@/i18n";
 
-const LABELS: Record<SupportedLocale, string> = {
-  en: "EN",
-  ar: "عربي",
-  ur: "اردو",
-};
+type Row = { code: SupportedLocale; native: string; flag: string };
 
-// Backend set-language endpoint optional; language is persisted client-side only to avoid 404.
+const LOCALE_ROWS: Row[] = [
+  { code: "en", native: "English", flag: "🇬🇧" },
+  { code: "de", native: "Deutsch", flag: "🇩🇪" },
+  { code: "fr", native: "Français", flag: "🇫🇷" },
+  { code: "es", native: "Español", flag: "🇪🇸" },
+  { code: "ko", native: "한국어", flag: "🇰🇷" },
+  { code: "ja", native: "日本語", flag: "🇯🇵" },
+  { code: "zh-Hans", native: "简体中文", flag: "🇨🇳" },
+  { code: "da", native: "Dansk", flag: "🇩🇰" },
+  { code: "el", native: "Ελληνικά", flag: "🇬🇷" },
+  { code: "tr", native: "Türkçe", flag: "🇹🇷" },
+  { code: "it", native: "Italiano", flag: "🇮🇹" },
+  { code: "ru", native: "Русский", flag: "🇷🇺" },
+];
+
+const ROW_BY_CODE = Object.fromEntries(LOCALE_ROWS.map((r) => [r.code, r])) as Record<SupportedLocale, Row>;
 
 type LanguageSwitcherProps = {
   /** Full-width field style (e.g. Settings page) — matches SettingsSelect trigger. */
@@ -40,7 +52,7 @@ type LanguageSwitcherProps = {
 };
 
 export function LanguageSwitcher({ fullWidth }: LanguageSwitcherProps) {
-  const { language, changeLanguage: setLang } = useTranslation();
+  const { t, language } = useTranslation();
   const [open, setOpen] = useState(false);
 
   const handleSelect = useCallback(
@@ -49,22 +61,25 @@ export function LanguageSwitcher({ fullWidth }: LanguageSwitcherProps) {
       if (locale === language) return;
       try {
         await setI18nLanguage(locale);
-        await setStoredLanguage(locale);
-        setLang(locale);
-        if (Platform.OS !== "web" && locale === "ar" && !I18nManager.isRTL) {
-          I18nManager.forceRTL(true);
-        } else if (Platform.OS !== "web" && locale !== "ar" && I18nManager.isRTL) {
+        await setStoredLanguage(locale, "manual");
+        if (Platform.OS !== "web" && I18nManager.isRTL) {
           I18nManager.forceRTL(false);
         }
-      } catch (_) {
-        // Still update UI; storage may fail
+      } catch {
+        /* storage may fail; UI still updated */
       }
     },
-    [language, setLang]
+    [language]
   );
 
-  const currentLabel = LABELS[language as SupportedLocale] ?? "EN";
-  const isRTL = I18nManager.isRTL;
+  const current = ROW_BY_CODE[language] ?? ROW_BY_CODE.en;
+  const triggerLabel = fullWidth ? `${current.flag} ${current.native}` : `${current.flag} ${current.native}`;
+  const isRtlLayout = I18nManager.isRTL;
+
+  const a11yLanguageLabel = useMemo(
+    () => t("nav.language", { defaultValue: "Language" }),
+    [t]
+  );
 
   return (
     <View style={[styles.wrap, fullWidth && styles.wrapFull]} collapsable={false}>
@@ -79,11 +94,11 @@ export function LanguageSwitcher({ fullWidth }: LanguageSwitcherProps) {
         ]}
         hitSlop={fullWidth ? undefined : { top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityRole="button"
-        accessibilityLabel={`Language: ${currentLabel}. Tap to change.`}
+        accessibilityLabel={`${a11yLanguageLabel}: ${current.native}. Tap to change.`}
         accessibilityState={{ expanded: open }}
       >
         <Text style={[styles.triggerText, fullWidth && styles.triggerTextField]} numberOfLines={1}>
-          {currentLabel}
+          {triggerLabel}
         </Text>
         {fullWidth ? (
           <MaterialCommunityIcons name="chevron-down" size={22} color={colors.gray600} />
@@ -102,37 +117,51 @@ export function LanguageSwitcher({ fullWidth }: LanguageSwitcherProps) {
         <Pressable
           style={[
             fullWidth ? styles.modalBackdropCentered : styles.modalBackdrop,
-            !fullWidth && isRTL && styles.modalBackdropRTL,
+            !fullWidth && isRtlLayout && styles.modalBackdropRTL,
           ]}
           onPress={() => setOpen(false)}
-          accessibilityLabel="Close language menu"
+          accessibilityLabel={t("common.close")}
         >
           <View
             style={[styles.dropdown, fullWidth && styles.dropdownSheet]}
             onStartShouldSetResponder={() => true}
           >
-            {SUPPORTED_LANGUAGES.map((loc) => (
-              <Pressable
-                key={loc}
-                onPress={() => handleSelect(loc)}
-                style={({ pressed }) => [
-                  styles.option,
-                  loc === language && styles.optionActive,
-                  pressed && styles.optionPressed,
-                ]}
-                accessibilityRole="menuitem"
-                accessibilityState={{ selected: loc === language }}
-              >
-                <Text
-                  style={[
-                    styles.optionText,
-                    loc === language && styles.optionTextActive,
-                  ]}
-                >
-                  {LABELS[loc]}
-                </Text>
-              </Pressable>
-            ))}
+            <Text style={styles.sheetTitle}>{a11yLanguageLabel}</Text>
+            <ScrollView
+              style={styles.scrollList}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+            >
+              {SUPPORTED_LANGUAGES.map((loc) => {
+                const row = ROW_BY_CODE[loc];
+                const selected = loc === language;
+                return (
+                  <Pressable
+                    key={loc}
+                    onPress={() => handleSelect(loc)}
+                    style={({ pressed }) => [
+                      styles.option,
+                      selected && styles.optionActive,
+                      pressed && styles.optionPressed,
+                    ]}
+                    accessibilityRole="menuitem"
+                    accessibilityState={{ selected }}
+                  >
+                    <Text style={styles.optionFlag}>{row.flag}</Text>
+                    <Text
+                      style={[styles.optionText, selected && styles.optionTextActive]}
+                      numberOfLines={2}
+                    >
+                      {row.native}
+                    </Text>
+                    {selected ? (
+                      <MaterialCommunityIcons name="check" size={20} color="#1e40af" style={styles.checkIcon} />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
         </Pressable>
       </Modal>
@@ -152,7 +181,7 @@ const styles = StyleSheet.create({
   trigger: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: "#f1f5f9",
     borderRadius: 8,
@@ -160,9 +189,11 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
     gap: 4,
+    maxWidth: Platform.OS === "web" ? 200 : 160,
   },
   triggerField: {
     width: "100%",
+    maxWidth: undefined,
     minHeight: 52,
     paddingHorizontal: spacing[4],
     paddingVertical: 12,
@@ -180,9 +211,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray50,
   },
   triggerText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "600",
     color: "#1e40af",
+    flexShrink: 1,
   },
   triggerTextField: {
     flex: 1,
@@ -195,10 +227,6 @@ const styles = StyleSheet.create({
     color: "#1e40af",
   },
   cursorPointer: Platform.OS === "web" ? ({ cursor: "pointer" } as object) : {},
-  /**
-   * Full-screen centered overlay for Settings (`fullWidth`). Must be defined — if missing,
-   * RN Web collapses the backdrop and the menu appears at the top-left of the viewport.
-   */
   modalBackdropCentered: {
     flex: 1,
     justifyContent: "center",
@@ -245,7 +273,8 @@ const styles = StyleSheet.create({
   dropdown: {
     backgroundColor: "#fff",
     borderRadius: 8,
-    minWidth: 120,
+    minWidth: 260,
+    maxWidth: 340,
     overflow: "hidden",
     ...(Platform.OS === "web"
       ? { boxShadow: "0 4px 12px rgba(0,0,0,0.15)", zIndex: 10001 }
@@ -253,17 +282,31 @@ const styles = StyleSheet.create({
   },
   dropdownSheet: {
     width: "100%",
-    maxWidth: 320,
+    maxWidth: 360,
+    maxHeight: 520,
     borderRadius: radius.xl,
     ...(Platform.OS === "web"
       ? { boxShadow: "0 24px 48px rgba(30, 58, 138, 0.18)" }
       : { elevation: 12 }),
   },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.gray900,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    paddingBottom: spacing[2],
+  },
+  scrollList: {
+    maxHeight: Platform.OS === "web" ? 400 : 360,
+  },
   option: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     minHeight: 48,
-    justifyContent: "center",
+    gap: 10,
   },
   optionActive: {
     backgroundColor: "#eff6ff",
@@ -271,12 +314,21 @@ const styles = StyleSheet.create({
   optionPressed: {
     backgroundColor: "#dbeafe",
   },
+  optionFlag: {
+    fontSize: 20,
+    width: 28,
+    textAlign: "center",
+  },
   optionText: {
+    flex: 1,
     fontSize: 15,
     color: "#334155",
   },
   optionTextActive: {
     color: "#1e40af",
     fontWeight: "600",
+  },
+  checkIcon: {
+    marginStart: 4,
   },
 });
