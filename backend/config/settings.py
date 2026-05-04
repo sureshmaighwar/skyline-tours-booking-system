@@ -110,6 +110,14 @@ if _TRUST_BEHIND_PROXY:
     USE_X_FORWARDED_HOST = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# Nginx / another reverse proxy terminates TLS; Gunicorn sees HTTP on a unix socket or loopback.
+# Set TRUST_BEHIND_PROXY=1 and send X-Forwarded-Proto / Host from Nginx so is_secure(), CSRF, and
+# SECURE_SSL_REDIRECT behave correctly.
+_TRUST_BEHIND_PROXY = os.environ.get("TRUST_BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes")
+if _TRUST_BEHIND_PROXY:
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # Application definition (accounts must be before auth for AUTH_USER_MODEL)
 INSTALLED_APPS = [
     "django.contrib.admin",
