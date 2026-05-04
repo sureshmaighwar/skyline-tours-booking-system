@@ -19,18 +19,6 @@ import {
 } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
-import {
-  useFonts as useNotoFonts,
-  NotoNastaliqUrdu_400Regular,
-  NotoNastaliqUrdu_500Medium,
-  NotoNastaliqUrdu_700Bold,
-} from "@expo-google-fonts/noto-nastaliq-urdu";
-import {
-  useFonts as useTajawalFonts,
-  Tajawal_400Regular,
-  Tajawal_500Medium,
-  Tajawal_700Bold,
-} from "@expo-google-fonts/tajawal";
 import * as Font from "expo-font";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -51,6 +39,7 @@ import { clearTokens } from "@/services/auth.service";
 import {
   api,
   clearProactiveRefreshSchedule,
+  getApiBaseUrlResolved,
   primeAuthSession,
   rescheduleProactiveRefreshFromStorage,
   scheduleProactiveAccessRefresh,
@@ -130,72 +119,10 @@ function AppWithProviders() {
   const user = useAuthStore((s: AuthState) => s.user);
   const { i18n } = useTranslation();
 
-  const localeKey = (() => {
-    const code = i18n.language?.split("-")[0] || "en";
-    return (code === "ar" || code === "ur" ? code : "en") as LocaleFontKey;
-  })();
+  const localeKey: LocaleFontKey = "en";
 
-  /**
-   * Native: preload Tajawal + Noto so in-app language switches work.
-   * Web: do not use useFonts for these — the hook does not reload when the font map changes, and
-   * loading every Google font on English hits the network many times (often causing OTS / decode
-   * errors if a request returns HTML or is blocked). RTL fonts on web are loaded imperatively below.
-   */
-  const [tajawalLoaded] = useTajawalFonts(
-    Platform.OS === "web"
-      ? {}
-      : {
-          Tajawal_400Regular,
-          Tajawal_500Medium,
-          Tajawal_700Bold,
-        },
-  );
-  const [notoLoaded] = useNotoFonts(
-    Platform.OS === "web"
-      ? {}
-      : {
-          NotoNastaliqUrdu_400Regular,
-          NotoNastaliqUrdu_500Medium,
-          NotoNastaliqUrdu_700Bold,
-        },
-  );
-
-  const [webScriptFontsReady, setWebScriptFontsReady] = useState(
-    Platform.OS !== "web" || localeKey === "en",
-  );
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    if (localeKey === "en") {
-      setWebScriptFontsReady(true);
-      return;
-    }
-    let cancelled = false;
-    setWebScriptFontsReady(false);
-    const p =
-      localeKey === "ar"
-        ? Font.loadAsync({
-            Tajawal_400Regular,
-            Tajawal_500Medium,
-            Tajawal_700Bold,
-          })
-        : Font.loadAsync({
-            NotoNastaliqUrdu_400Regular,
-            NotoNastaliqUrdu_500Medium,
-            NotoNastaliqUrdu_700Bold,
-          });
-    void p
-      .catch(() => {
-        /* blocked / bad response — still show UI with fallback stack */
-      })
-      .finally(() => {
-        if (!cancelled) setWebScriptFontsReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [localeKey]);
-
-  const fontsLoaded = Platform.OS === "web" ? webScriptFontsReady : tajawalLoaded && notoLoaded;
+  /** Arabic/Urdu script fonts removed; all locales use the system / web stack above. */
+  const fontsLoaded = true;
 
   /**
    * Web: load Material Community Icons once before any <MaterialCommunityIcons /> mounts.
@@ -236,7 +163,7 @@ function AppWithProviders() {
     const webStack =
       'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
     if (Platform.OS === "web") {
-      const webFamily = localeKey === "en" ? webStack : `${fam.regular}, ${webStack}`;
+      const webFamily = webStack;
       return {
         ...baseTheme,
         fonts: configureFonts({
@@ -254,7 +181,7 @@ function AppWithProviders() {
         bold: { fontFamily: fam.bold },
       },
     };
-  }, [localeKey]);
+  }, []);
 
   const appReady =
     Platform.OS === "web"
@@ -288,7 +215,7 @@ function AppWithProviders() {
   }, [appReady]);
 
   useEffect(() => {
-    setApiBaseUrl(process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000/api");
+    setApiBaseUrl(getApiBaseUrlResolved());
     setTokenGetter(() => token ?? null);
   }, [token]);
 
@@ -375,7 +302,7 @@ function AppWithProviders() {
     );
   }
 
-  const layoutRTL = isRTL(localeKey);
+  const layoutRTL = isRTL(i18n.language);
   const writingDirection: "rtl" | "ltr" = layoutRTL ? "rtl" : "ltr";
   const rootViewStyle: ViewStyle | ViewStyle[] =
     Platform.OS === "web"

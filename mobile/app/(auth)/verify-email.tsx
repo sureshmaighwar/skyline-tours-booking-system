@@ -173,6 +173,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 22,
   },
+  cooldownHint: {
+    fontSize: 13,
+    color: "#64748b",
+    textAlign: "center",
+    marginTop: 8,
+    lineHeight: 18,
+  },
 });
 
 type Phase = "idle" | "submitting" | "success" | "error";

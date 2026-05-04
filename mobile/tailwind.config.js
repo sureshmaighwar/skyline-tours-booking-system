@@ -39,8 +39,6 @@ module.exports = {
       },
       fontFamily: {
         sans: ["System", "Inter", "Poppins", "sans-serif"],
-        arabic: ["Tajawal_400Regular", "Tajawal_500Medium", "Tajawal_700Bold", "System", "sans-serif"],
-        urdu: ["NotoNastaliqUrdu_400Regular", "NotoNastaliqUrdu_500Medium", "NotoNastaliqUrdu_700Bold", "System", "sans-serif"],
       },
       keyframes: {
         "fade-in": { "0%": { opacity: "0" }, "100%": { opacity: "1" } },

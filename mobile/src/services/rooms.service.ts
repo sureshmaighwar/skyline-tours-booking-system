@@ -2,6 +2,7 @@
  * Rooms API: featured rooms and full listing with filters/pagination.
  */
 import { addDays, eachDayOfInterval, format, parseISO } from "date-fns";
+import axios from "axios";
 
 import { roomsPath } from "@/constants/apiPaths";
 import type { Room } from "@/shared";
@@ -113,6 +114,8 @@ export interface RoomDetail extends Room {
   /** Legacy / alternate API key for square footage */
   size_sqft?: number;
   description?: string | null;
+  /** Per-day rows from GET room detail (same as /availability/); use when nested availability URL 404s. */
+  availability_calendar?: AvailabilityDay[];
 }
 
 export async function getRoomById(id: string | number): Promise<RoomDetail> {
@@ -130,13 +133,8 @@ export interface AvailabilityDay {
   status?: "available" | "booked" | "limited";
 }
 
-export async function getRoomAvailability(
-  id: string | number,
-  params?: { check_in?: string; check_out?: string }
-): Promise<AvailabilityDay[]> {
-  requireValidRoomId(id);
-  const res = await api.get<unknown>(roomsPath(`${id}/availability/`), { params });
-  const data = res.data as any;
+function parseAvailabilityResponseBody(resData: unknown): AvailabilityDay[] {
+  const data = resData as any;
   const raw = data?.success !== undefined && data?.data != null ? data.data : data;
   if (Array.isArray(raw)) {
     return raw.map((d: unknown) => {
@@ -162,7 +160,6 @@ export async function getRoomAvailability(
       return { date, available: status === "available", price: o.price as number | undefined, status };
     });
   }
-  // Single range response: { available, check_in, check_out } → one entry per day for calendar
   const checkIn = obj?.check_in;
   const checkOut = obj?.check_out;
   const available = obj?.available === true;
@@ -183,6 +180,32 @@ export async function getRoomAvailability(
     }));
   }
   return [];
+}
+
+/**
+ * GET room availability for a range. Tries with and without trailing slash (some reverse proxies
+ * only match one form).
+ */
+export async function getRoomAvailability(
+  id: string | number,
+  params?: { check_in?: string; check_out?: string }
+): Promise<AvailabilityDay[]> {
+  requireValidRoomId(id);
+  const suffixes = [`${id}/availability/`, `${id}/availability`] as const;
+  let last404: unknown;
+  for (const suffix of suffixes) {
+    try {
+      const res = await api.get<unknown>(roomsPath(suffix), { params });
+      return parseAvailabilityResponseBody(res.data);
+    } catch (e) {
+      if (axios.isAxiosError(e) && e.response?.status === 404) {
+        last404 = e;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw last404 instanceof Error ? last404 : new Error("Room availability not found");
 }
 
 export interface Review {
@@ -240,6 +263,8 @@ export interface CreateReservationPayload {
   guest_name?: string;
   guest_email?: string;
   guest_phone?: string;
+  /** National ID or passport — forwarded to `GuestReservationPayload` when guest fields are set. */
+  guest_id_number?: string;
   agree_to_terms?: boolean;
   newsletter_subscription?: boolean;
 }
@@ -254,6 +279,7 @@ export async function createReservation(payload: CreateReservationPayload): Prom
           full_name: payload.guest_name,
           email: payload.guest_email,
           phone: payload.guest_phone,
+          guest_id_number: (payload.guest_id_number ?? "").trim(),
           agree_to_terms: payload.agree_to_terms ?? true,
           newsletter_subscription: payload.newsletter_subscription ?? true,
         }

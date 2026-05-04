@@ -114,27 +114,22 @@ export default function AdminLayout() {
     <Tabs
       initialRouteName={getAdminInitialRouteName(roleKey)}
       tabBar={renderTabBar}
+      sceneContainerStyle={{
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+        maxWidth: "100%",
+        alignSelf: "stretch",
+      }}
       screenOptions={{
         headerShown: true,
         header: () => <AdminHeader />,
-        sceneContainerStyle: {
-          flex: 1,
-          minHeight: 0,
-          width: "100%",
-          maxWidth: "100%",
-          alignSelf: "stretch",
-        },
         tabBarActiveTintColor: "#1e40af",
         tabBarInactiveTintColor: "#9ca3af",
         tabBarShowLabel: !iconsOnly,
-        tabBarScrollEnabled: true,
         tabBarItemStyle: {
           minWidth: tabItemMinW,
           paddingHorizontal: tinyBar ? 2 : 4,
-        },
-        tabBarContentContainerStyle: {
-          paddingHorizontal: tinyBar ? 4 : 8,
-          alignItems: "center",
         },
         tabBarStyle: {
           borderTopWidth: 1,

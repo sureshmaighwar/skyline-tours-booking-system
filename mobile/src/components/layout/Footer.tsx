@@ -1,5 +1,5 @@
 /**
- * Professional footer: Stayline branding, 4 columns (desktop), Quick Links, Contact, Newsletter, copyright bar.
+ * Compact site footer: brand, link chips (incl. single policies hub), contact, newsletter; Stayline blues.
  */
 import React, { useState } from "react";
 
@@ -22,9 +22,9 @@ import { useRouter } from "expo-router";
 import { FadeInView } from "@/components/ui";
 import { brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
+import { colors, radius, spacing, typography } from "@/components/ui/theme";
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
-const MIN_TOUCH = 44;
 
 const SOCIAL = [
   { id: "facebook", icon: "facebook", url: "https://facebook.com" },
@@ -33,13 +33,13 @@ const SOCIAL = [
   { id: "linkedin", icon: "linkedin", url: "https://linkedin.com" },
 ] as const;
 
-const QUICK_LINKS: { labelKey: string; route: string }[] = [
+/** Site + single policies hub (detail pages live under /policies). */
+const LINK_CHIPS: { labelKey: string; route: string }[] = [
   { labelKey: "nav.home", route: "/(tabs)" },
   { labelKey: "nav.rooms", route: "/(tabs)/rooms" },
   { labelKey: "home.footer.about_us", route: "/(tabs)/about" },
   { labelKey: "nav.contact", route: "/(tabs)/contact" },
-  { labelKey: "home.footer.terms_conditions", route: "/(auth)/terms" },
-  { labelKey: "home.footer.privacy_policy", route: "/(auth)/terms" },
+  { labelKey: "nav.policies", route: "/(tabs)/policies" },
 ];
 
 export function Footer() {
@@ -51,19 +51,9 @@ export function Footer() {
   const currentYear = new Date().getFullYear();
   const isRTL = I18nManager.isRTL;
 
-  const isDesktop = width >= 1024;
-  const isTablet = width >= 768;
+  const isWide = width >= 900;
   const isNarrow = width < 400;
-  const numCols = isDesktop ? 4 : isTablet ? 2 : 1;
-  const footerPadding = isNarrow ? 16 : 24;
-  const colStyle = [
-    styles.col,
-    numCols === 4
-      ? { flex: 1, width: "25%" as any }
-      : numCols === 2
-        ? { flex: 1, width: "50%" as any }
-        : { width: "100%" as any },
-  ];
+  const pad = isNarrow ? spacing[4] : spacing[5];
 
   const handleSubscribe = () => {
     if (!email.trim()) return;
@@ -72,118 +62,113 @@ export function Footer() {
   };
 
   return (
-    <View style={[styles.footer, isRTL && styles.footerRTL, { paddingHorizontal: footerPadding }]}>
-      <FadeInView style={[styles.grid, numCols === 1 && styles.gridSingle]}>
-        {/* Column 1: Brand */}
-        <View style={colStyle}>
-          <View style={[styles.logoRow, isRTL && styles.logoRowRTL]}>
-            <View style={styles.logoCard}>
+    <View style={[styles.footer, isRTL && styles.footerRTL]}>
+      <View style={styles.brandBar} />
+
+      <View style={[styles.inner, { paddingHorizontal: pad, paddingTop: spacing[6], paddingBottom: spacing[5] }]}>
+        <FadeInView style={[styles.mainRow, isWide ? styles.mainRowWide : styles.mainRowStack]}>
+          {/* Brand — logo once; short line only (no duplicate tagline heading). */}
+          <View style={[styles.brandCol, isWide && styles.brandColWide]}>
+            <View style={[styles.logoCard, isRTL && styles.logoCardRtl]}>
               <Image source={brandLogoHorizontalCompact} style={styles.logoImage} resizeMode="contain" />
             </View>
-          </View>
-          <Text style={styles.tagline}>{t("home.footer.tagline")}</Text>
-          <Text style={styles.description}>{t("home.footer.description")}</Text>
-          <View style={[styles.socialRow, isRTL && styles.socialRowRTL]}>
-            {SOCIAL.map(({ id, icon, url }) => (
-              <Pressable
-                key={id}
-                onPress={() => Linking.openURL(url)}
-                hitSlop={HIT_SLOP}
-                style={({ pressed }) => [
-                  styles.socialBtn,
-                  pressed && styles.socialBtnPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={id}
-              >
-                <MaterialCommunityIcons name={icon as any} size={24} color="#475569" />
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {/* Column 2: Quick Links */}
-        <View style={colStyle}>
-          <Text style={styles.colTitle}>{t("home.footer.quick_links")}</Text>
-          {QUICK_LINKS.map(({ labelKey, route }) => (
-            <Pressable
-              key={labelKey}
-              onPress={() => router.push(route as any)}
-              hitSlop={HIT_SLOP}
-              style={({ pressed }) => [styles.linkWrap, pressed && styles.linkPressed]}
-              accessibilityRole="link"
-              accessibilityLabel={t(labelKey)}
-            >
-              <Text style={styles.linkText}>{t(labelKey)}</Text>
-            </Pressable>
-          ))}
-        </View>
-
-        {/* Column 3: Contact */}
-        <View style={colStyle}>
-          <Text style={styles.colTitle}>{t("home.footer.contact")}</Text>
-          <Pressable
-            onPress={() => Linking.openURL("tel:+20 122 1232504")}
-            style={[styles.contactRow, isRTL && styles.contactRowRTL]}
-          >
-            <MaterialCommunityIcons name="phone-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
-            <Text style={styles.contactText}>{t("home.footer.phone")}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")}
-            style={[styles.contactRow, isRTL && styles.contactRowRTL]}
-          >
-            <MaterialCommunityIcons name="email-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
-            <Text style={styles.contactText}>{t("home.footer.email")}</Text>
-          </Pressable>
-          <View style={[styles.contactRow, isRTL && styles.contactRowRTL]}>
-            <MaterialCommunityIcons name="map-marker-outline" size={20} color="#64748b" style={isRTL ? { marginLeft: 12 } : { marginRight: 12 }} />
-            <Text style={styles.contactText}>{t("home.footer.address")}</Text>
-          </View>
-          <Text style={styles.contactText}>{t("home.footer.business_hours")}</Text>
-        </View>
-
-        {/* Column 4: Newsletter */}
-        <View style={colStyle}>
-          <Text style={styles.colTitle}>{t("home.footer.newsletter")}</Text>
-          <Text style={styles.newsletterDesc}>{t("home.footer.newsletter_desc")}</Text>
-          {subscribed ? (
-            <View style={styles.successWrap}>
-              <MaterialCommunityIcons name="check-circle" size={24} color="#86efac" />
-              <Text style={styles.successText}>{t("home.footer.subscribe_success")}</Text>
+            <Text style={[styles.blurb, isRTL && styles.textRTL]} numberOfLines={3}>
+              {t("home.footer.description")}
+            </Text>
+            <View style={[styles.socialRow, isRTL && styles.socialRowRtl]}>
+              {SOCIAL.map(({ id, icon, url }) => (
+                <Pressable
+                  key={id}
+                  onPress={() => Linking.openURL(url)}
+                  hitSlop={HIT_SLOP}
+                  style={({ pressed }) => [styles.socialDot, pressed && styles.socialDotPressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={id}
+                >
+                  <MaterialCommunityIcons name={icon as "facebook"} size={18} color={colors.primary} />
+                </Pressable>
+              ))}
             </View>
-          ) : (
-            <>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder={t("home.footer.newsletter_placeholder")}
-                placeholderTextColor="#9ca3af"
-                style={styles.newsletterInput}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              <Pressable
-                onPress={handleSubscribe}
-                style={({ pressed }) => [styles.subscribeBtn, pressed && styles.subscribeBtnPressed]}
-              >
-                <Text style={styles.subscribeText}>{t("home.footer.subscribe")}</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      </FadeInView>
-
-      {/* Copyright bar */}
-      <View style={[styles.copyrightBar, isRTL && styles.copyrightBarRTL, { marginHorizontal: -footerPadding, paddingHorizontal: footerPadding }]}>
-        <Text style={styles.copyrightText}>© {currentYear} Stayline. {t("home.footer.copyright")}</Text>
-        <View style={[styles.paymentRow, isRTL && styles.paymentRowRTL]}>
-          <Text style={styles.paymentLabel}>{t("home.footer.payment_methods")}</Text>
-          <View style={[styles.paymentIcons, isRTL && styles.paymentIconsRTL]}>
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" />
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" style={{ marginHorizontal: 8 }} />
-            <MaterialCommunityIcons name="credit-card-outline" size={28} color="#94a3b8" />
           </View>
+
+          {/* Links — chips */}
+          <View style={[styles.linksCol, isWide && styles.linksColWide]}>
+            <Text style={[styles.sectionLabel, isRTL && styles.textRTL]}>{t("home.footer.quick_links")}</Text>
+            <View style={[styles.chipWrap, isRTL && styles.chipWrapRtl]}>
+              {LINK_CHIPS.map((l) => (
+                <Pressable
+                  key={l.route}
+                  onPress={() => router.push(l.route as any)}
+                  style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                  accessibilityRole="link"
+                  accessibilityLabel={t(l.labelKey)}
+                >
+                  <Text style={styles.chipText}>{t(l.labelKey)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {/* Contact + newsletter */}
+          <View style={[styles.asideCol, isWide && styles.asideColWide]}>
+            <Text style={[styles.sectionLabel, isRTL && styles.textRTL]}>{t("home.footer.contact")}</Text>
+            <Pressable onPress={() => Linking.openURL("tel:+20 122 1232504")} style={styles.compactLine}>
+              <MaterialCommunityIcons name="phone-outline" size={16} color={colors.primary} />
+              <Text style={[styles.compactLineText, isRTL && styles.textRTL]} numberOfLines={1}>
+                {t("home.footer.phone")}
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")} style={styles.compactLine}>
+              <MaterialCommunityIcons name="email-outline" size={16} color={colors.primary} />
+              <Text style={[styles.compactLineText, isRTL && styles.textRTL]} numberOfLines={1}>
+                {t("home.footer.email")}
+              </Text>
+            </Pressable>
+            <Text style={[styles.addressMini, isRTL && styles.textRTL]} numberOfLines={2}>
+              {t("home.footer.address")}
+            </Text>
+            <Text style={[styles.hoursMini, isRTL && styles.textRTL]}>{t("home.footer.business_hours")}</Text>
+
+            <View style={styles.newsletterBlock}>
+              <Text style={[styles.sectionLabel, isRTL && styles.textRTL, { marginTop: spacing[3] }]}>
+                {t("home.footer.newsletter")}
+              </Text>
+              {subscribed ? (
+                <View style={[styles.successRow, isRTL && styles.successRowRtl]}>
+                  <MaterialCommunityIcons name="check-circle" size={18} color={colors.success} />
+                  <Text style={styles.successText}>{t("home.footer.subscribe_success")}</Text>
+                </View>
+              ) : (
+                <View style={[styles.nlRow, isRTL && styles.nlRowRtl]}>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder={t("home.footer.newsletter_placeholder")}
+                    placeholderTextColor={colors.gray400}
+                    style={[styles.nlInput, isRTL && styles.textRTL]}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                  <Pressable
+                    onPress={handleSubscribe}
+                    style={({ pressed }) => [styles.nlBtn, pressed && styles.nlBtnPressed]}
+                  >
+                    <Text style={styles.nlBtnText}>{t("home.footer.subscribe")}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          </View>
+        </FadeInView>
+      </View>
+
+      <View style={[styles.bottomBar, isRTL && styles.bottomBarRtl, { paddingHorizontal: pad }]}>
+        <Text style={styles.bottomText}>
+          © {currentYear} Stayline · {t("home.footer.copyright")}
+        </Text>
+        <View style={[styles.payIcons, isRTL && styles.payIconsRtl]}>
+          <MaterialCommunityIcons name="credit-card-outline" size={20} color={colors.gray500} />
+          <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.gray500} style={{ marginLeft: spacing[2] }} />
         </View>
       </View>
     </View>
@@ -192,174 +177,195 @@ export function Footer() {
 
 const styles = StyleSheet.create({
   footer: {
-    backgroundColor: "#f1f5f9",
-    paddingTop: 56,
-    paddingBottom: 40,
-    maxWidth: "100%",
+    width: "100%",
+    backgroundColor: "#f4f7fc",
     borderTopWidth: 1,
-    borderColor: "#e2e8f0",
+    borderTopColor: "rgba(30, 64, 175, 0.12)",
   },
   footerRTL: { writingDirection: "rtl" },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginHorizontal: -12,
+  brandBar: {
+    height: 4,
+    width: "100%",
+    backgroundColor: colors.primary,
   },
-  gridSingle: { flexDirection: "column" },
-  col: {
-    marginBottom: 32,
-    paddingHorizontal: 12,
+  inner: {
+    width: "100%",
+    maxWidth: 1120,
+    alignSelf: "center",
+  },
+  mainRow: {
+    gap: spacing[5],
+  },
+  mainRowWide: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    flexWrap: "nowrap",
+  },
+  mainRowStack: {
+    flexDirection: "column",
+  },
+  brandCol: {
+    flexShrink: 0,
+    maxWidth: 280,
+  },
+  brandColWide: { flex: 1.1, minWidth: 200 },
+  logoCard: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: "rgba(30, 64, 175, 0.15)",
+    paddingHorizontal: spacing[2],
+    paddingVertical: spacing[2],
+    marginBottom: spacing[2],
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 8px 24px rgba(30, 64, 175, 0.08)" }
+      : { elevation: 4, shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.12, shadowRadius: 12 }),
+  },
+  logoCardRtl: { alignSelf: "flex-end" },
+  logoImage: { width: 152, height: 52 },
+  blurb: {
+    ...typography.sm,
+    color: colors.gray700,
+    lineHeight: 20,
+    marginBottom: spacing[3],
+  },
+  textRTL: { writingDirection: "rtl", textAlign: "right" },
+  socialRow: { flexDirection: "row", flexWrap: "wrap" },
+  socialRowRtl: { flexDirection: "row-reverse" },
+  socialDot: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginRight: spacing[2],
+    marginBottom: spacing[1],
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: "rgba(30, 64, 175, 0.2)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  socialDotPressed: { backgroundColor: "rgba(30, 64, 175, 0.06)" },
+  linksCol: {
+    flexGrow: 1,
     minWidth: 200,
   },
-  logoRow: {
+  linksColWide: { flex: 1.2, maxWidth: 360 },
+  asideCol: {
+    minWidth: 220,
+  },
+  asideColWide: { flex: 1, maxWidth: 320 },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.1,
+    color: colors.primaryDark,
+    textTransform: "uppercase",
+    marginBottom: spacing[2],
+  },
+  chipWrap: {
     flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 12,
+    flexWrap: "wrap",
+    marginHorizontal: -spacing[1],
   },
-  logoRowRTL: { flexDirection: "row-reverse" },
-  logoCard: {
-    backgroundColor: "rgba(255,255,255,0.96)",
-    borderRadius: 12,
+  chipWrapRtl: { flexDirection: "row-reverse" },
+  chip: {
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[3],
+    borderRadius: radius.full,
+    margin: spacing[1],
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.25)",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 6px 16px rgba(0,0,0,0.18)" }
-      : { elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8 }),
+    borderColor: "rgba(30, 64, 175, 0.22)",
   },
-  logoImage: { width: 220, height: 78 },
-  tagline: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#0f172a",
-    marginBottom: 8,
+  chipPressed: {
+    backgroundColor: "rgba(30, 64, 175, 0.08)",
+    borderColor: colors.primary,
   },
-  description: {
-    fontSize: 14,
-    color: "#475569",
-    lineHeight: 20,
-    marginBottom: 20,
-    maxWidth: 260,
-  },
-  socialRow: {
-    flexDirection: "row",
-    gap: 16,
-  },
-  socialRowRTL: { flexDirection: "row-reverse" },
-  socialBtn: {
-    width: 44,
-    height: 44,
-    minWidth: MIN_TOUCH,
-    minHeight: MIN_TOUCH,
-    borderRadius: 22,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  socialBtnPressed: {
-    backgroundColor: "#e2e8f0",
-  },
-  colTitle: {
-    fontSize: 18,
+  chipText: {
+    ...typography.sm,
     fontWeight: "700",
-    color: "#0f172a",
-    marginBottom: 16,
+    color: colors.primaryDark,
   },
-  linkWrap: {
-    paddingVertical: 6,
-    marginBottom: 6,
-    minHeight: MIN_TOUCH,
-    justifyContent: "center",
-  },
-  linkPressed: { opacity: 0.8 },
-  linkText: {
-    fontSize: 14,
-    color: "#475569",
-    fontWeight: "500",
-  },
-  contactRow: {
+  compactLine: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: spacing[2],
+    gap: spacing[2],
   },
-  contactRowRTL: { flexDirection: "row-reverse" },
-  contactText: {
-    fontSize: 14,
-    color: "#334155",
+  compactLineText: {
+    ...typography.sm,
+    color: colors.gray800,
     flex: 1,
-  },
-  newsletterDesc: {
-    fontSize: 14,
-    color: "#64748b",
-    marginBottom: 16,
-  },
-  newsletterInput: {
-    height: 48,
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: "#111827",
-    marginBottom: 12,
-  },
-  subscribeBtn: {
-    backgroundColor: "#1e40af",
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    alignItems: "center",
-    ...(Platform.OS === "web" ? { boxShadow: "0 2px 8px rgba(30,64,175,0.25)" } : { elevation: 2 }),
-  },
-  subscribeBtnPressed: { opacity: 0.92 },
-  subscribeText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#fff",
-  },
-  successWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  successText: {
-    fontSize: 14,
-    color: "#059669",
     fontWeight: "600",
   },
-  copyrightBar: {
+  addressMini: {
+    ...typography.xs,
+    color: colors.gray600,
+    marginTop: spacing[1],
+    lineHeight: 16,
+  },
+  hoursMini: {
+    ...typography.xs,
+    color: colors.gray500,
+    marginTop: spacing[1],
+    fontWeight: "600",
+  },
+  newsletterBlock: { marginTop: spacing[1] },
+  nlRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    marginTop: spacing[1],
+  },
+  nlRowRtl: { flexDirection: "row-reverse" },
+  nlInput: {
+    flex: 1,
+    minWidth: 120,
+    height: 40,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing[3],
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    fontSize: 14,
+    color: colors.gray900,
+  },
+  nlBtn: {
+    paddingHorizontal: spacing[4],
+    height: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { boxShadow: "0 4px 14px rgba(30,64,175,0.25)" } : { elevation: 2 }),
+  },
+  nlBtnPressed: { opacity: 0.9 },
+  nlBtnText: {
+    ...typography.sm,
+    fontWeight: "800",
+    color: colors.white,
+  },
+  successRow: { flexDirection: "row", alignItems: "center", gap: spacing[2], marginTop: spacing[2] },
+  successRowRtl: { flexDirection: "row-reverse" },
+  successText: { ...typography.sm, color: colors.success, fontWeight: "600", flex: 1 },
+  bottomBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "wrap",
-    backgroundColor: "#e8eef5",
-    marginBottom: -40,
-    paddingVertical: 18,
-    gap: 16,
-    borderTopWidth: 1,
-    borderColor: "#e2e8f0",
+    paddingVertical: spacing[3],
+    backgroundColor: colors.primaryDark,
+    gap: spacing[3],
   },
-  copyrightBarRTL: { flexDirection: "row-reverse" },
-  copyrightText: {
-    fontSize: 14,
-    color: "#64748b",
+  bottomBarRtl: { flexDirection: "row-reverse" },
+  bottomText: {
+    ...typography.xs,
+    color: "rgba(255,255,255,0.82)",
+    flexShrink: 1,
   },
-  paymentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  paymentRowRTL: { flexDirection: "row-reverse" },
-  paymentLabel: {
-    fontSize: 12,
-    color: "#64748b",
-    fontWeight: "500",
-  },
-  paymentIcons: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  paymentIconsRTL: { flexDirection: "row-reverse" },
+  payIcons: { flexDirection: "row", alignItems: "center" },
+  payIconsRtl: { flexDirection: "row-reverse" },
 });

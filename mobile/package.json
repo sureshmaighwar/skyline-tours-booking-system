@@ -12,7 +12,7 @@
     "web": "node scripts/start-web.js",
     "web:clear": "node scripts/start-web.js --clear",
     "tailwind:web": "node scripts/build-web-tailwind.js",
-    "web:build": "expo export -p web",
+    "web:build": "node scripts/export-web.js",
     "build": "eas build",
     "build:dev": "eas build --profile development",
     "build:preview": "eas build --profile preview",
@@ -21,12 +21,11 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
+    "i18n:fill-locales": "node scripts/fill-translation-locales.mjs",
     "test": "jest",
     "clean": "rimraf node_modules .expo dist"
   },
   "dependencies": {
-    "@expo-google-fonts/noto-nastaliq-urdu": "^0.2.3",
-    "@expo-google-fonts/tajawal": "^0.2.3",
     "@react-native-async-storage/async-storage": "1.21.0",
     "@react-native-community/netinfo": "11.1.0",
     "@react-native-picker/picker": "2.6.1",

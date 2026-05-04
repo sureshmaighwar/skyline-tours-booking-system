@@ -35,12 +35,28 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Replace with: return api.post(process.env.EXPO_PUBLIC_GATEWAY_ENDPOINT + '/charge', paymentData);
  */
 export async function processPayment(
-  _paymentData: ProcessPaymentData
+  paymentData: ProcessPaymentData
 ): Promise<ProcessPaymentResult> {
   try {
     return await withRetry(async () => {
-      await delay(2000);
+      // Pay at property / cash — no card gateway; never simulate card failures.
+      if (paymentData.paymentMethod === "cash") {
+        await delay(400);
+        return {
+          success: true,
+          reference: paymentData.reservationReference ?? paymentData.bookingReference,
+        };
+      }
+      // PayPal (or other non-card) — stub success until a real PSP is wired.
+      if (paymentData.paymentMethod === "paypal") {
+        await delay(800);
+        return {
+          success: true,
+          reference: paymentData.reservationReference ?? `STL-${Date.now().toString(36).toUpperCase()}`,
+        };
+      }
 
+      await delay(2000);
       const r = Math.random();
       if (r < 0.8) {
         return {

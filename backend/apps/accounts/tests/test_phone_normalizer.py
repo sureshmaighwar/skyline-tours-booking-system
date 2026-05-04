@@ -14,6 +14,18 @@ def test_region_from_nationality_iso2():
     assert region_from_nationality("AE") == "AE"
 
 
+def test_region_from_nationality_iso2_real_countries_not_blocked():
+    """Mobile app sends phone-picker ISO2 as ``nationality``; these must map for libphonenumber hints."""
+    assert region_from_nationality("DE") == "DE"
+    assert region_from_nationality("FR") == "FR"
+    assert region_from_nationality("AR") == "AR"
+    assert region_from_nationality("UR") == "UR"
+
+
+def test_region_from_nationality_en_still_unmapped():
+    assert region_from_nationality("EN") is None
+
+
 def test_region_from_nationality_text():
     assert region_from_nationality("Egyptian") == "EG"
     assert region_from_nationality("Saudi Arabia") == "SA"

@@ -97,6 +97,8 @@ npm run web             # Web (Expo)
 | [🧪 Backend API testing](backend/docs/API_TESTING_THUNDER_CLIENT.md) | Thunder Client (URLs, body, headers) |
 | [📱 Mobile README](mobile/README.md) | React Native + Expo, EAS build, troubleshooting |
 | [🏗️ Mobile architecture](docs/MOBILE_ARCHITECTURE.md) | Navigation, state, API, offline, security |
+| [⚠️ Misfunctions & remediation](docs/MISFUNCTIONS_AND_REMEDIATION.md) | Known production issues (web deploy, navigation, Reanimated, logout, images, infra) — causes & fixes |
+| [🔐 Security rotation runbook](docs/SECURITY_ROTATION_RUNBOOK.md) | Rotate OAuth, DB, SendGrid, Django secret, CardLock/Booking ingest — ops steps (no secrets in repo) |
 | [📦 Code sharing](docs/CODE_SHARING_GUIDE.md) | Shared vs platform-specific |
 | [🔄 Migration guide](docs/MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
 | [🔀 Push to GitHub](docs/GIT_PUSH_GUIDE.md) | Branches, `push_to_github.bat`, [COMMIT_MANIFEST_2026-04-14.md](docs/COMMIT_MANIFEST_2026-04-14.md) |

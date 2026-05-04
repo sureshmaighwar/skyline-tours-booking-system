@@ -30,7 +30,8 @@ def validate_password_strength(password):
             _("Password must contain at least one number."),
             code="password_no_digit",
         )
-    if not re.search(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>\/?]", password):
+    # Keep in sync with mobile password checklist / zod ``passwordStrong`` (incl. `` ` `` and ~).
+    if not re.search(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>\/?`~]", password):
         raise ValidationError(
             _("Password must contain at least one special character."),
             code="password_no_special",

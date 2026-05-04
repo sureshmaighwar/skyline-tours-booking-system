@@ -25,7 +25,7 @@ import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast, FadeInView } from "@/components/ui";
 import { brandLogoHorizontal } from "@/constants/brandAssets";
-import { login as apiLogin } from "@/services/auth.service";
+import { login as apiLogin, type LoginSuccess } from "@/services/auth.service";
 import type { AuthState } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
 import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
@@ -129,7 +129,7 @@ export default function LoginScreen() {
         } as any);
         return;
       }
-      const { user, token: accessToken } = result;
+      const { user, token: accessToken } = result as LoginSuccess;
       loginStore(user, accessToken);
       if (rememberMe) {
         await AsyncStorage.setItem(REMEMBER_EMAIL_KEY, validation.data.email);

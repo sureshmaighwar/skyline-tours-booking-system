@@ -44,7 +44,7 @@ import { useAuthStore } from "@/store/authStore";
 import { usePaymentStore } from "@/store/paymentStore";
 import { trackEvent } from "@/utils/analytics";
 import { APP_CURRENCY_CODE, formatCurrency } from "@/utils/currency";
-import { getErrorMessage } from "@/utils/errorHandler";
+import { resolveErrorMessageForDisplay } from "@/utils/errorHandler";
 import { resolveApiAssetUrl } from "@/utils/mediaUrl";
 import { isValidRoomLookupId } from "@/utils/roomId";
 import {
@@ -73,6 +73,24 @@ function splitStoredPhone(full: string): { dial: string; national: string } {
     }
   }
   return { dial: DEFAULT_COUNTRY.dialCode, national: trimmed.replace(/\D/g, "") };
+}
+
+/** Local calendar date from `YYYY-MM-DD` (avoids UTC-only parsing quirks). */
+function parseLocalYmd(ymd: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const dt = new Date(y, mo, d);
+  if (Number.isNaN(dt.getTime())) return null;
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo || dt.getDate() !== d) return null;
+  return dt;
+}
+
+function startOfTodayLocal(): Date {
+  const n = new Date();
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate());
 }
 
 function roomTypeLabel(room: RoomDetail | undefined): string {
@@ -160,6 +178,19 @@ export default function CheckoutScreen() {
   } = usePaymentStore();
 
   const fullPhone = `${phoneDial}${phoneNational.replace(/\D/g, "")}`;
+
+  const checkoutDateIssue = useMemo((): "none" | "format" | "order" | "past" => {
+    const ciStr = checkIn.trim();
+    const coStr = checkOut.trim();
+    if (!ciStr || !coStr) return "format";
+    const ci = parseLocalYmd(ciStr);
+    const co = parseLocalYmd(coStr);
+    if (!ci || !co) return "format";
+    if (co.getTime() <= ci.getTime()) return "order";
+    const today = startOfTodayLocal();
+    if (ci.getTime() < today.getTime()) return "past";
+    return "none";
+  }, [checkIn, checkOut]);
 
   const patchError = useCallback((field: string, msg?: string) => {
     setErrors((prev) => {
@@ -261,7 +292,7 @@ export default function CheckoutScreen() {
         fullName: guestFullName.trim(),
         email: guestEmail.trim(),
         phone: fullPhone,
-        idPassport: guestIdPassport || undefined,
+        idPassport: guestIdPassport.trim(),
         specialRequests: specialRequests || undefined,
         termsAgree,
       }),
@@ -355,6 +386,10 @@ export default function CheckoutScreen() {
 
   const goNext = () => {
     if (step === 0 && !validateStep0()) return;
+    if ((step === 0 || step === 1) && checkoutDateIssue !== "none") {
+      runShake();
+      return;
+    }
     if (step === 1 && (!roomIdOk || !room)) return;
     if (step < STEPS - 2) setStep((s) => s + 1);
   };
@@ -373,6 +408,17 @@ export default function CheckoutScreen() {
 
   const handlePayNow = async () => {
     if (!validateStep2() || !roomId || !room) return;
+    if (checkoutDateIssue !== "none") {
+      const msg =
+        checkoutDateIssue === "past"
+          ? t("errors.check_in_past")
+          : checkoutDateIssue === "order"
+            ? t("errors.check_out_before_check_in")
+            : t("errors.invalid_date_format");
+      setErrors((prev) => ({ ...prev, payment: msg }));
+      runShake();
+      return;
+    }
     setProcessing(true);
     setErrors((e) => {
       const { payment: _p, ...rest } = e;
@@ -388,7 +434,8 @@ export default function CheckoutScreen() {
               email: guestEmail.trim(),
               phone: fullPhone,
               address: guestAddress.trim() || undefined,
-              agree_to_terms: termsAgree,
+              guest_id_number: guestIdPassport.trim(),
+              agree_to_terms: termsAgree && paymentTermsAgree,
               newsletter_subscription: newsletterSubscription,
             };
       const { reservation_reference } = await reservationsService.create(
@@ -445,7 +492,7 @@ export default function CheckoutScreen() {
         setErrors((e) => ({ ...e, payment: msg ?? t("errors.server_error") }));
       }
     } catch (e: unknown) {
-      const raw = getErrorMessage(e);
+      const raw = resolveErrorMessageForDisplay(e);
       trackEvent("checkout_submit_failed", { message: raw });
       setPaymentStatus("failed");
       const conflict = /409|conflict|unavailable|not available|booked|duplicate|room_not_available/i.test(raw);
@@ -528,6 +575,27 @@ export default function CheckoutScreen() {
                   defaultValue:
                     "This checkout link does not contain a valid room ID (for example a mistyped URL or an app route used as a room code).",
                 })}
+              </Text>
+              <Pressable
+                onPress={() => router.replace("/(tabs)/rooms")}
+                style={styles.outlineBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.outlineBtnText}>{t("nav.rooms", { defaultValue: "Browse rooms" })}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {roomIdOk && checkoutDateIssue !== "none" && step < 3 ? (
+          <View style={[styles.validationBanner, { marginBottom: 16 }]} accessibilityRole="alert">
+            <MaterialCommunityIcons name="calendar-alert" size={22} color={colors.error} />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={[styles.validationBannerText, { marginBottom: 8 }]}>
+                {checkoutDateIssue === "past"
+                  ? t("errors.check_in_past")
+                  : checkoutDateIssue === "order"
+                    ? t("errors.check_out_before_check_in")
+                    : t("errors.invalid_date_format")}
               </Text>
               <Pressable
                 onPress={() => router.replace("/(tabs)/rooms")}
@@ -685,9 +753,13 @@ export default function CheckoutScreen() {
                     <Input
                       label={t("booking.id_passport")}
                       value={guestIdPassport}
-                      onChangeText={setGuestIdPassport}
+                      onChangeText={(v) => {
+                        setGuestIdPassport(v);
+                        if (guestInfoSchema.shape.idPassport.safeParse(v.trim()).success) patchError("idPassport");
+                      }}
                       placeholder={t("booking.id_passport")}
                       accessibilityLabel={t("booking.id_passport")}
+                      error={errors.idPassport}
                       leftIcon={<MaterialCommunityIcons name="card-account-details-outline" size={22} color={colors.gray500} />}
                     />
                     <Text style={[styles.textAreaLabel, isRTL && styles.textRTL]}>{t("booking.special_requests")}</Text>
@@ -713,6 +785,16 @@ export default function CheckoutScreen() {
                       />
                       <Text style={[styles.checkboxLabel, isRTL && styles.textRTL]}>{t("booking.terms_agree")}</Text>
                     </Pressable>
+                    <View style={[styles.legalLinksRow, isRTL && styles.rowReverse]}>
+                      <Text style={styles.legalLinksNote}>{t("policies.cta.checkout_note")}</Text>
+                      <Pressable onPress={() => router.push("/(tabs)/policies/terms")} hitSlop={6}>
+                        <Text style={styles.legalLinksLink}>{t("policies.cta.view_terms")}</Text>
+                      </Pressable>
+                      <Text style={styles.legalLinksNote}> · </Text>
+                      <Pressable onPress={() => router.push("/(tabs)/policies/privacy")} hitSlop={6}>
+                        <Text style={styles.legalLinksLink}>{t("policies.cta.view_privacy")}</Text>
+                      </Pressable>
+                    </View>
                     <Pressable
                       style={[styles.checkboxRow, isRTL && styles.rowReverse]}
                       onPress={() => setNewsletterSubscription(!newsletterSubscription)}
@@ -990,7 +1072,15 @@ export default function CheckoutScreen() {
                   {errors.payment ? (
                     <View style={styles.paymentErrBox}>
                       <Text style={styles.errorText}>{errors.payment}</Text>
-                      <Text style={styles.errorHint}>{t("booking.payment_retry_hint")}</Text>
+                      <Text style={styles.errorHint}>
+                        {paymentMethod === "card"
+                          ? t("booking.payment_retry_hint", {
+                              defaultValue: "Check your card details or try another payment method.",
+                            })
+                          : t("booking.payment_retry_hint_no_card", {
+                              defaultValue: "Please try again or contact support if the problem continues.",
+                            })}
+                      </Text>
                       <Pressable onPress={handlePayNow} style={styles.retryBtn} accessibilityRole="button">
                         <Text style={styles.retryBtnText}>{t("common.retry")}</Text>
                       </Pressable>
@@ -1088,17 +1178,22 @@ export default function CheckoutScreen() {
                 onPress={() => {
                   const blocked =
                     (!canProceedStep0 && step === 0) ||
+                    (checkoutDateIssue !== "none" && (step === 0 || step === 1)) ||
                     (step === 1 && ((!room && !roomLoading) || !roomIdOk));
                   if (!blocked) goNext();
                 }}
                 style={[
                   styles.bottomPrimaryWrap,
-                  step === 1 && ((!room && !roomLoading) || !roomIdOk) && styles.bottomPrimaryDisabled,
+                  ((step === 0 || step === 1) && checkoutDateIssue !== "none") ||
+                    (step === 1 && ((!room && !roomLoading) || !roomIdOk))
+                    ? styles.bottomPrimaryDisabled
+                    : null,
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{
                   disabled:
                     (!canProceedStep0 && step === 0) ||
+                    (checkoutDateIssue !== "none" && (step === 0 || step === 1)) ||
                     (step === 1 && ((!room && !roomLoading) || !roomIdOk)),
                 }}
               >
@@ -1106,6 +1201,7 @@ export default function CheckoutScreen() {
                   style={[
                     styles.primaryBtn,
                     ((!canProceedStep0 && step === 0) ||
+                      (checkoutDateIssue !== "none" && (step === 0 || step === 1)) ||
                       (step === 1 && ((!room && !roomLoading) || !roomIdOk))) &&
                       styles.primaryBtnDisabled,
                   ]}
@@ -1120,13 +1216,24 @@ export default function CheckoutScreen() {
             ) : (
               <AnimatedButton
                 onPress={() => {
-                  if (!isProcessing) void handlePayNow();
+                  if (!isProcessing && checkoutDateIssue === "none") void handlePayNow();
                 }}
-                style={[styles.bottomPrimaryWrap, isProcessing && styles.bottomPrimaryDisabled]}
+                style={[
+                  styles.bottomPrimaryWrap,
+                  (isProcessing || checkoutDateIssue !== "none") && styles.bottomPrimaryDisabled,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel={t("payment.pay_now")}
+                accessibilityState={{
+                  disabled: isProcessing || checkoutDateIssue !== "none",
+                }}
               >
-                <View style={[styles.primaryBtn, isProcessing && styles.primaryBtnDisabled]}>
+                <View
+                  style={[
+                    styles.primaryBtn,
+                    (isProcessing || checkoutDateIssue !== "none") && styles.primaryBtnDisabled,
+                  ]}
+                >
                   {isProcessing ? (
                     <ActivityIndicator color={colors.white} />
                   ) : (
@@ -1323,6 +1430,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   checkboxRow: { flexDirection: "row", alignItems: "center", marginTop: 12, gap: 10 },
+  legalLinksRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  legalLinksNote: { fontSize: 13, color: colors.gray600 },
+  legalLinksLink: { fontSize: 13, fontWeight: "600", color: colors.primary, textDecorationLine: "underline" },
   checkboxLabel: { flex: 1, fontSize: 14, color: colors.gray800 },
   summaryHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   iconBtn: { padding: 8, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },

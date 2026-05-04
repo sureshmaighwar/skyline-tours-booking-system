@@ -5,7 +5,7 @@
 
 import React from "react";
 
-import { ViewStyle, StyleProp, ViewProps , Pressable } from "react-native";
+import { ViewStyle, StyleProp, ViewProps, Pressable, Platform } from "react-native";
 
 import Animated, {
   useReducedMotion,
@@ -30,6 +30,7 @@ import {
 } from "@/utils/animations";
 
 const DURATION_MS = 350;
+const IS_WEB = Platform.OS === "web";
 
 type AnimatedViewProps = ViewProps & {
   children: React.ReactNode;
@@ -40,7 +41,7 @@ type AnimatedViewProps = ViewProps & {
 
 export function FadeInView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : fadeIn}
@@ -55,7 +56,7 @@ export function FadeInView({ children, style, reduceMotion: reduceProp, ...rest 
 
 export function SlideUpView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : slideUp}
@@ -70,7 +71,7 @@ export function SlideUpView({ children, style, reduceMotion: reduceProp, ...rest
 
 export function SlideDownView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : slideDown}
@@ -85,7 +86,7 @@ export function SlideDownView({ children, style, reduceMotion: reduceProp, ...re
 
 export function SlideLeftView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : slideLeft}
@@ -100,7 +101,7 @@ export function SlideLeftView({ children, style, reduceMotion: reduceProp, ...re
 
 export function SlideRightView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : slideRight}
@@ -115,7 +116,7 @@ export function SlideRightView({ children, style, reduceMotion: reduceProp, ...r
 
 export function ScaleInView({ children, style, reduceMotion: reduceProp, ...rest }: AnimatedViewProps) {
   const reduced = useReducedMotion();
-  const skip = reduced || reduceProp;
+  const skip = reduced || reduceProp || IS_WEB;
   return (
     <Animated.View
       entering={skip ? undefined : scaleIn}
@@ -136,7 +137,7 @@ export function SlideUpViewDelayed({
   ...rest
 }: AnimatedViewProps & { delayMs?: number }) {
   const reduced = useReducedMotion();
-  const entering = reduced ? undefined : FadeInUp.delay(delayMs).duration(DURATION_MS);
+  const entering = reduced || IS_WEB ? undefined : FadeInUp.delay(delayMs).duration(DURATION_MS);
   return (
     <Animated.View entering={entering} style={style} {...rest}>
       {children}
@@ -152,7 +153,7 @@ export function FadeInViewDelayed({
   ...rest
 }: AnimatedViewProps & { delayMs?: number }) {
   const reduced = useReducedMotion();
-  const entering = reduced ? undefined : FadeIn.delay(delayMs).duration(DURATION_MS);
+  const entering = reduced || IS_WEB ? undefined : FadeIn.delay(delayMs).duration(DURATION_MS);
   return (
     <Animated.View entering={entering} style={style} {...rest}>
       {children}

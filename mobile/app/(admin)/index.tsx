@@ -133,7 +133,15 @@ export default function AdminDashboardHome() {
   const recent = recentReservations?.results ?? [];
 
   const statCards: { icon: "door-open" | "login" | "logout" | "cash" | "calendar-month" | "calendar-clock"; value: string; label: string; sub: string; color: string; delay: number; route: string }[] = [
-    { icon: "door-open", value: String(stats?.total_rooms ?? 0), label: t("admin.total_rooms"), sub: `${stats?.occupancy_rate ?? 0}% occupancy`, color: colors.primary, delay: 0, route: "/(admin)/rooms" },
+    {
+      icon: "door-open",
+      value: String(stats?.total_rooms ?? 0),
+      label: t("admin.total_rooms"),
+      sub: t("admin.stat_sub_occupancy", { pct: stats?.occupancy_rate ?? 0 }),
+      color: colors.primary,
+      delay: 0,
+      route: "/(admin)/rooms",
+    },
     { icon: "login", value: String(today?.check_ins ?? 0), label: t("admin.check_ins"), sub: "", color: colors.success, delay: 50, route: "/(admin)/reservations" },
     { icon: "logout", value: String(today?.check_outs ?? 0), label: t("admin.check_outs"), sub: "", color: colors.warning, delay: 100, route: "/(admin)/reservations" },
     { icon: "cash", value: formatCurrency(stats?.revenue ?? 0), label: t("admin.revenue_today"), sub: "", color: colors.primary, delay: 150, route: "/(admin)/reports" },
@@ -170,8 +178,8 @@ export default function AdminDashboardHome() {
       }
     >
       <FadeInViewDelayed>
-        <Text style={styles.welcome}>Welcome, {displayName}</Text>
-        <Text style={styles.role}>{roleLabel}</Text>
+        <Text style={styles.welcome}>{t("admin.dashboard_welcome", { name: displayName })}</Text>
+        <Text style={styles.role}>{t("admin.dashboard_role", { role: roleLabel })}</Text>
       </FadeInViewDelayed>
 
       <View style={[styles.statRow, { flexDirection: rowDir }]}>
@@ -217,7 +225,7 @@ export default function AdminDashboardHome() {
 
       {byRoomType.length > 0 && (
         <View style={{ marginBottom: 24 }}>
-          <Text style={adminStyles.sectionTitle}>{t("admin.occupancy_rate")} by type</Text>
+          <Text style={adminStyles.sectionTitle}>{t("admin.occupancy_by_type_title")}</Text>
           <View style={adminStyles.card}>
             {byRoomType.map((rt: any, idx: number) => (
               <View
@@ -273,37 +281,37 @@ export default function AdminDashboardHome() {
         <Text style={adminStyles.sectionTitle}>{t("admin.system_health_summary")}</Text>
         <View style={adminStyles.card}>
           <View style={[adminStyles.listItem, adminStyles.listItemLast]}>
-            <Text style={adminStyles.statLabel}>Database</Text>
+            <Text style={adminStyles.statLabel}>{t("system_health.database")}</Text>
             <View style={!health ? styles.healthBadgeNeutral : health.database?.online ? styles.healthBadge : styles.healthBadgeBad}>
               <Text style={!health ? styles.healthTextNeutral : health.database?.online ? styles.healthText : styles.healthTextBad}>
-                {!health ? "—" : health.database?.online ? "Online" : "Offline"}
+                {!health ? "—" : health.database?.online ? t("system_health.online") : t("system_health.offline")}
               </Text>
             </View>
           </View>
           <View style={[adminStyles.listItem, adminStyles.listItemLast]}>
-            <Text style={adminStyles.statLabel}>API</Text>
+            <Text style={adminStyles.statLabel}>{t("system_health.api")}</Text>
             <View style={!health ? styles.healthBadgeNeutral : health.api?.online !== false ? styles.healthBadge : styles.healthBadgeBad}>
               <Text style={!health ? styles.healthTextNeutral : health.api?.online !== false ? styles.healthText : styles.healthTextBad}>
-                {!health ? "—" : health.api?.online !== false ? "Online" : "Offline"}
+                {!health ? "—" : health.api?.online !== false ? t("system_health.online") : t("system_health.offline")}
               </Text>
             </View>
           </View>
           <View style={[adminStyles.listItem, adminStyles.listItemLast]}>
-            <Text style={adminStyles.statLabel}>Redis</Text>
+            <Text style={adminStyles.statLabel}>{t("system_health.redis")}</Text>
             <View style={!health ? styles.healthBadgeNeutral : health.redis?.online ? styles.healthBadge : styles.healthBadgeBad}>
               <Text style={!health ? styles.healthTextNeutral : health.redis?.online ? styles.healthText : styles.healthTextBad}>
                 {!health
                   ? "—"
                   : health.redis?.online
                     ? health.redis.backend === "locmem"
-                      ? "Local cache"
-                      : "Online"
-                    : "Offline"}
+                      ? t("system_health.redis_local_cache")
+                      : t("system_health.online")
+                    : t("system_health.offline")}
               </Text>
             </View>
           </View>
           <View style={[adminStyles.listItem, adminStyles.listItemLast]}>
-            <Text style={adminStyles.statLabel}>Celery</Text>
+            <Text style={adminStyles.statLabel}>{t("system_health.celery")}</Text>
             <View
               style={
                 !health
@@ -329,10 +337,10 @@ export default function AdminDashboardHome() {
                 {!health
                   ? "—"
                   : health.celery?.broker_reachable === false
-                    ? "Broker down"
+                    ? t("admin.health_celery_broker_down")
                     : health.celery?.online
-                      ? `Workers ${health.celery.workers_online ?? 0}`
-                      : "No worker"}
+                      ? t("admin.health_celery_workers", { count: health.celery.workers_online ?? 0 })
+                      : t("admin.health_celery_no_worker")}
               </Text>
             </View>
           </View>

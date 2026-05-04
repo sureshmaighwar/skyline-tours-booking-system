@@ -9,6 +9,7 @@ from rest_framework.fields import empty
 
 from apps.bookings.models import Review, Platform, RoomPlatform
 
+from .availability_calendar import default_detail_calendar_days
 from .models import RoomType, Amenity, Room, RoomImage, RoomStatus, Building
 
 # (model_field, display label) — order matches typical UI grouping
@@ -243,9 +244,14 @@ class RoomDetailSerializer(RoomListSerializer):
     """Adds guest-facing description when `rooms` has no dedicated description column."""
 
     description = serializers.SerializerMethodField()
+    availability_calendar = serializers.SerializerMethodField()
 
     class Meta(RoomListSerializer.Meta):
-        fields = list(RoomListSerializer.Meta.fields) + ["description"]
+        fields = list(RoomListSerializer.Meta.fields) + ["description", "availability_calendar"]
+
+    def get_availability_calendar(self, obj):
+        """~90 nights from server today; same logic as GET …/availability/ (for SPA when that path 404s)."""
+        return default_detail_calendar_days(obj)
 
     def get_description(self, obj):
         for rp in obj.room_platforms.all():

@@ -192,7 +192,7 @@ export default function BookingDetailScreen() {
             <Text className="text-sm text-gray-500">
               {t("ui.payment")}: {payUi}
             </Text>
-            <Text className="text-sm text-gray-500">Status: {lifecycle}</Text>
+            <Text className="text-sm text-gray-500">{t("bookings.status_line", { status: lifecycle })}</Text>
           </View>
           {reservation.ota_source ? (
             <View className="mt-4 pt-4 border-t border-gray-200">

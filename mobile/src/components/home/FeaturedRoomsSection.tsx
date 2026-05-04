@@ -22,6 +22,7 @@ import { useReducedMotion } from "react-native-reanimated";
 
 import { RoomCard, Button } from "@/components/ui";
 import type { Room } from "@/shared";
+import { getErrorMessage } from "@/utils/errorHandler";
 
 const MAX_ROOMS = 6;
 const AUTO_MS = 5500;
@@ -31,10 +32,12 @@ const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1631049307264-da0ec9d7
 export interface FeaturedRoomsSectionProps {
   rooms: Room[];
   isLoading?: boolean;
+  /** When the featured query failed, pass the error so the message is not always "network". */
+  fetchError?: unknown;
   onRetry?: () => void;
 }
 
-export function FeaturedRoomsSection({ rooms, isLoading, onRetry }: FeaturedRoomsSectionProps) {
+export function FeaturedRoomsSection({ rooms, isLoading, fetchError, onRetry }: FeaturedRoomsSectionProps) {
   const router = useRouter();
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
@@ -100,9 +103,10 @@ export function FeaturedRoomsSection({ rooms, isLoading, onRetry }: FeaturedRoom
   }
 
   if (n === 0 && onRetry) {
+    const msg = fetchError != null ? getErrorMessage(fetchError) : t("errors.network_error");
     return (
       <View style={[styles.section, { paddingHorizontal: padding }]}>
-        <Text style={styles.muted}>{t("errors.network_error")}</Text>
+        <Text style={styles.muted}>{msg}</Text>
         <Button title={t("common.retry")} onPress={onRetry} variant="outline" size="sm" />
       </View>
     );

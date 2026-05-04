@@ -229,7 +229,14 @@ class RegisterSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"mobile": (err or "Invalid mobile number. Use E.164 (e.g. +201004911165).")}
                 )
-            attrs["phone"] = norm or ""
+            norm_val = (norm or "").strip()
+            attrs["phone"] = norm_val
+            if norm_val and User.objects.filter(phone=norm_val).exists():
+                raise serializers.ValidationError(
+                    {
+                        "mobile": "An account with this phone number already exists. Please sign in or use a different number."
+                    }
+                )
         attrs.pop("auth_provider", None)
         attrs.setdefault("role", UserRole.CUSTOMER)
         return attrs

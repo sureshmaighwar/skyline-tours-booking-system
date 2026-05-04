@@ -18,3 +18,14 @@ export function isCompactPhone(width: number): boolean {
 export function isSmallTablet(width: number): boolean {
   return width >= 400 && width < 768;
 }
+
+/**
+ * Width for guest `MobileNavDrawer` on web (native drawer uses a fixed ~280).
+ * Keeps the panel usable on very narrow viewports without exceeding the screen.
+ */
+export function getDrawerWidth(screenWidth: number): number {
+  const horizontalPad = 24;
+  const preferred = 280;
+  const max = 320;
+  return Math.min(max, preferred, Math.max(240, screenWidth - horizontalPad));
+}

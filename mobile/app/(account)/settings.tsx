@@ -326,6 +326,23 @@ export default function SettingsScreen() {
               />
             </SectionCard>
 
+            <SectionCard title={t("profile.policies_section_title")} icon="file-document-outline" delay={(d += 50)}>
+              <Text style={[styles.pickerLabel, isRTL && styles.textRTL, { marginBottom: spacing[3] }]}>
+                {t("profile.policies_section_body")}
+              </Text>
+              <Pressable
+                style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.88 }]}
+                onPress={() => router.push("/(tabs)/policies")}
+                accessibilityRole="button"
+              >
+                <View style={styles.linkIconBubble}>
+                  <MaterialCommunityIcons name="gavel" size={22} color={colors.primary} />
+                </View>
+                <Text style={styles.linkText}>{t("profile.policies_open_hub")}</Text>
+                <MaterialCommunityIcons name="chevron-right" size={22} color={colors.gray400} />
+              </Pressable>
+            </SectionCard>
+
             <SectionCard title={t("profile.privacy_section")} icon="eye-outline" delay={(d += 50)}>
               <Row
                 label={t("profile.profile_visibility")}

@@ -69,10 +69,7 @@
       "output": "single",
       "favicon": "./assets/images/favicon-32x32.png"
     },
-    "fonts": [
-      "Tajawal (Arabic)",
-      "Noto Nastaliq Urdu (Urdu)"
-    ],
+    "fonts": [],
     "plugins": [
       "expo-router",
       "expo-secure-store",

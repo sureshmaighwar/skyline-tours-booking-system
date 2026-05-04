@@ -1,0 +1,34 @@
+# Install: sudo cp gunicorn.service.example /etc/systemd/system/stayline-gunicorn.service
+# Edit User, Group, paths, and EnvironmentFile to match your server.
+# Then: sudo systemctl daemon-reload && sudo systemctl enable --now stayline-gunicorn
+
+[Unit]
+Description=Stayline Skyline Gunicorn (Django WSGI)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=stayline
+Group=www-data
+WorkingDirectory=/var/www/stayline/skyline_booking/backend
+Environment=PATH=/var/www/stayline/skyline_booking/backend/.venv/bin
+EnvironmentFile=-/var/www/stayline/skyline_booking/.env
+ExecStartPre=/bin/mkdir -p /var/www/stayline/skyline_booking/backend/logs
+ExecStart=/var/www/stayline/skyline_booking/backend/.venv/bin/gunicorn \
+    --bind unix:/var/www/stayline/skyline_booking/backend/gunicorn.sock \
+    --umask 007 \
+    --workers 3 \
+    --threads 2 \
+    --timeout 120 \
+    --access-logfile - \
+    --error-logfile /var/www/stayline/skyline_booking/backend/logs/gunicorn_error.log \
+    config.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=5
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

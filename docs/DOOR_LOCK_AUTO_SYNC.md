@@ -45,7 +45,7 @@ python manage.py sync_cardlock_mdb
 ```env
 CARDLOCK_INGEST_SECRET=... # for HTTP ingest from website_sync
 CARDLOCK_DATABASE_PATH=D:/path/CardLock.mdb # optional: Django MDB poll
-CARDLOCK_DATABASE_PASSWORD=pradlock            # default matches website_sync agent
+CARDLOCK_DATABASE_PASSWORD=                  # set in .env only if your MDB is password-protected
 CARDLOCK_ODBC_DRIVER=Microsoft Access Driver (*.mdb, *.accdb)
 # Celery Beat: interval seconds; 0 = disable beat task
 CARDLOCK_INGEST_BEAT_INTERVAL_SECONDS=120

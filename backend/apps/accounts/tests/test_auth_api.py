@@ -84,6 +84,27 @@ class RegisterViewTests(AuthAPITestCase):
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_register_duplicate_phone_fails(self):
+        User.objects.create_user(
+            username="hasphone",
+            email="hasphone@example.com",
+            password=_strong_password(),
+            phone="+12025550123",
+        )
+        data = {
+            "username": "otherphone",
+            "email": "otherphone@example.com",
+            "password": _strong_password(),
+            "password_confirm": _strong_password(),
+            "firstname": "N",
+            "lastname": "ew",
+            "mobile": "+12025550123",
+        }
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        errs = response.data.get("errors") or {}
+        self.assertIn("mobile", errs)
+
     def test_register_weak_password_fails(self):
         data = {
             "username": "u",

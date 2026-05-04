@@ -411,7 +411,8 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             if not attrs["guest_first_name"]:
                 attrs["guest_first_name"] = parts[0] if parts else ""
             if not attrs["guest_last_name"]:
-                attrs["guest_last_name"] = parts[1] if len(parts) > 1 else ""
+                # Single-token names must still yield a last name for guest validation.
+                attrs["guest_last_name"] = parts[1] if len(parts) > 1 else (parts[0] if parts else "")
 
         if not is_authenticated:
             if not guest_email:

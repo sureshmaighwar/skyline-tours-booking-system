@@ -15,11 +15,14 @@ __pycache__/
 dist/
 build/
 
-# Environment
+# Environment and secrets (never commit real credentials)
 .env
 .env.local
 .env.*.local
 .env.production
+secrets/
+*.pem
+*.crt
 !.env.example
 !.env.development
 !.env.staging
@@ -89,3 +92,10 @@ website_sync/config.json
 # One-off / generated local (do not commit)
 backend/_tmp_check_ota.py
 backend/phone_normalization_report.json
+
+# Accidental copies (do not commit)
+backend/default
+backend/skyline_booking/
+
+# Windows / editor duplicate env filenames (often contain secrets)
+*Copy.env

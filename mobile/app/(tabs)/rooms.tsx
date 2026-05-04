@@ -16,6 +16,7 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import axios from "axios";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -31,6 +32,7 @@ import {
   type SortOption,
   type ViewMode,
 } from "@/store/roomsStore";
+import { getErrorMessage } from "@/utils/errorHandler";
 
 const PAD = 24;
 const GAP = 24;
@@ -197,6 +199,7 @@ export default function RoomsScreen() {
     data,
     isLoading,
     isError,
+    error,
     refetch,
     isRefetching,
     fetchNextPage,
@@ -234,14 +237,21 @@ export default function RoomsScreen() {
   }, [clearFilters, refetch]);
 
   if (isError && rooms.length === 0) {
+    let errIcon: "wifi-off" | "cloud-alert-outline" | "alert-circle-outline" = "wifi-off";
+    if (axios.isAxiosError(error)) {
+      const st = error.response?.status;
+      if (st !== undefined && st >= 500) errIcon = "cloud-alert-outline";
+      else if (st !== undefined) errIcon = "alert-circle-outline";
+    }
+    const errMessage = getErrorMessage(error);
     return (
       <View style={styles.screen}>
         <Header title={t("rooms.title")} />
         <RoomsPageHeader />
         <View style={styles.errorState}>
-          <MaterialCommunityIcons name="wifi-off" size={64} color="#9ca3af" />
+          <MaterialCommunityIcons name={errIcon} size={64} color="#9ca3af" />
           <Text style={styles.errorTitle}>{t("rooms.error_title")}</Text>
-          <Text style={styles.errorMessage}>{t("errors.network_error")}</Text>
+          <Text style={styles.errorMessage}>{errMessage}</Text>
           <Button
             title={t("rooms.error_retry")}
             onPress={() => refetch()}

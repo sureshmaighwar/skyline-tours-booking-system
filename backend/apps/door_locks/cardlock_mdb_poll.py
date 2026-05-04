@@ -156,9 +156,7 @@ def sync_roominfo_from_access_db(
     if not path.is_file():
         return {"skipped": True, "reason": "database file not found", "path": str(path)}
 
-    password = password if password is not None else getattr(
-        settings, "CARDLOCK_DATABASE_PASSWORD", "pradlock"
-    )
+    password = password if password is not None else getattr(settings, "CARDLOCK_DATABASE_PASSWORD", "")
     driver = (driver if driver is not None else getattr(
         settings, "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
     )).strip()
@@ -296,9 +294,7 @@ def load_roominfo_rows_from_mdb(
     if not path.is_file():
         raise FileNotFoundError(str(path))
 
-    password = password if password is not None else getattr(
-        settings, "CARDLOCK_DATABASE_PASSWORD", "pradlock"
-    )
+    password = password if password is not None else getattr(settings, "CARDLOCK_DATABASE_PASSWORD", "")
     driver = (driver if driver is not None else getattr(
         settings, "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
     )).strip()

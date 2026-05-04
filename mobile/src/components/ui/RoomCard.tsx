@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 
 import type { Room } from "@/shared";
+import { isAllowedExternalImageUrl, resolveRoomImageUrls } from "@/utils/mediaUrl";
 import { formatCurrency } from "@/utils/currency";
 
 import { Badge } from "./Badge";
@@ -99,7 +100,7 @@ export function RoomCard({
   const placeholderUri = featuredPlaceholderUri ?? DEFAULT_ROOM_IMAGE;
   const images =
     Array.isArray(room.images) && room.images.length > 0
-      ? room.images.map((im) => (typeof im === "string" ? im : im.image_url))
+      ? resolveRoomImageUrls(room.images.map((im) => (typeof im === "string" ? im : im.image_url)))
       : [placeholderUri];
   const roomType =
     typeof room.room_type === "object" && room.room_type != null
@@ -158,7 +159,10 @@ export function RoomCard({
         >
           {images.map((uri, i) => {
             const raw = typeof uri === "string" ? uri : String(uri);
-            const src = (brokenImages[i] || isProbablyNotImageUrl(raw)) ? placeholderUri : raw;
+            const src =
+              brokenImages[i] || isProbablyNotImageUrl(raw) || !isAllowedExternalImageUrl(raw)
+                ? placeholderUri
+                : raw;
             return (
               <Image
                 key={i}

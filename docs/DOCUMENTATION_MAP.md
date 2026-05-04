@@ -36,11 +36,14 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/INSTALLATION_GUIDE.md** | Step-by-step installation (Python, Postgres, Redis, Node, venv, migrate, .env, servers, Celery, Docker) |
 | **docs/DATABASE_SETUP.md** | Database creation, credentials, Django migrations, table list |
 | **docs/MOBILE_ARCHITECTURE.md** | Mobile app: navigation, state, API, offline strategy, security |
+| **docs/MULTILINGUAL_SETUP.md** | Expo i18n: 12 LTR locales, `npm run i18n:fill-locales`, keys, testing, translator notes |
+| **docs/AUTO_LANGUAGE_DETECTION.md** | Cold-start locale: browser/device detection, AsyncStorage prefs, manual override, 7-day auto cache, testing |
+| **docs/POLICIES_TERMS_IMPLEMENTATION.md** | Legal hub routes (`/(tabs)/policies/*`), `policyEnBundle.ts`, footer/settings/checkout links, legal review checklist |
 | **docs/MOBILE_MIGRATION_GUIDE.md** | Why React Native, what changed, what stayed same |
 | **docs/CODE_SHARING_GUIDE.md** | What lives in shared vs platform-specific; imports; testing |
 | **docs/editor/README.md** | Editor/Cursor-related exports (project structure, prompts); optional |
 | **docs/GIT_PUSH_GUIDE.md** | Push to GitHub: branch strategy (main, backend, frontend, shared, docs), meaningful commits, script |
-| **docs/DEPLOYMENT_GUIDE.md** | Step-by-step deployment (Docker, Nginx, SSL, scripts, CI/CD) |
+| **docs/DEPLOYMENT_GUIDE.md** | Step-by-step deployment (Docker, Nginx, SSL, scripts, CI/CD, VPS Expo Web same-domain, section 13 git pull on live VPS) |
 | **docs/BACKEND_AND_FRONTEND_LIVE_DEPLOY.md** | **Backend + Expo web live deploy** — env vars, which files matter, Hub vs Git deploy, build-args, commands, DNS/HTTPS, CI gaps |
 | **docs/OPERATIONS_AND_CI_CD.md** | **Infrastructure & CI/CD** — PostgreSQL, Redis, Celery, Docker Hub, GitHub Actions, deploy secrets, troubleshooting (English) |
 | **docs/BACKUP_RESTORE.md** | Database and media backup/restore, S3, retention |
@@ -50,6 +53,12 @@ Single reference for **where each piece of documentation lives**. All paths are 
 | **docs/DOCKER_HUB_TEST.md** | Hub images ko test/verify: web container, health, migrate, logs |
 | **docs/DOCKER_SYNC_AGENTS.md** | Docker images for `booking.com_scraping` + `website_sync`, Compose, GitHub → Docker Hub, API wiring |
 | **docs/ANALYSIS_AND_VALIDATION_GUIDE.md** | Full project analysis (backend, mobile, Docker, env) + step-by-step local validation guide |
+| **docs/MISFUNCTIONS_AND_REMEDIATION.md** | **Known misfunctions** (web deploy, navigation #185, Reanimated web, logout 400, images, Redis/Celery) — symptoms, causes, code vs ops fixes |
+| **docs/SECURITY_ROTATION_RUNBOOK.md** | **Credential rotation runbook** — secret categories (no values), Google/Booking/Postgres/SendGrid/JWT/CardLock, VPS `.env`, verification |
+| **docs/SECURITY_ROTATION_GUIDE.md** | Short pointer → `SECURITY_ROTATION_RUNBOOK.md` |
+| **docs/CHANGELOG_FIX.md** | Security / config fix log (complement to main changelog) |
+| **DOCS/SECURITY_ROTATION_RUNBOOK.md** | Pointer to `docs/SECURITY_ROTATION_RUNBOOK.md` |
+| **DOCS/SECURITY_ROTATION_GUIDE.md** | Pointer to `docs/SECURITY_ROTATION_GUIDE.md` |
 | **docs/COMPLETE_PROJECT_GUIDE.md** | **Single comprehensive guide** — backend apps, APIs, auth, security, DB, mobile, design, shared, env (module-by-module) |
 | **docs/REDIS_SETUP_WINDOWS.md** | Redis on Windows: Docker, WSL, Memurai; ties to `REDIS_URL` and `docs/INSTALLATION_GUIDE.md` |
 | **backend/docs/MIGRATION_GUIDE.md** | Database migration strategy and schema alignment notes |

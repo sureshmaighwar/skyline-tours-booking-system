@@ -4,6 +4,11 @@
 import { reservationsPath } from "@/constants/apiPaths";
 import type { Reservation, ReservationWithRoom } from "@/lib/types";
 import { getErrorMessage, withRetry } from "@/utils/errorHandler";
+
+function rethrowWithCause(error: unknown): never {
+  const msg = getErrorMessage(error);
+  throw new Error(msg, { cause: error });
+}
 import { reservationReferenceFromId } from "@/utils/reservationDisplay";
 
 import { api } from "./api";
@@ -62,6 +67,8 @@ export interface GuestReservationPayload {
   address?: string;
   agree_to_terms: boolean;
   newsletter_subscription?: boolean;
+  /** National ID or passport — required by API for guest bookings (min 5 characters). */
+  guest_id_number: string;
 }
 
 export interface StaffReservationUpdatePayload {
@@ -90,6 +97,19 @@ export interface CreateReservationResult {
   reservation: Reservation;
 }
 
+/** Map one "full name" field to API guest_first_name / guest_last_name (required for anonymous bookings). */
+function guestNamesFromFullName(fullName: string): { guest_first_name: string; guest_last_name: string } {
+  const s = fullName.trim().replace(/\s+/g, " ");
+  if (!s) return { guest_first_name: "", guest_last_name: "" };
+  const i = s.indexOf(" ");
+  if (i === -1) {
+    return { guest_first_name: s, guest_last_name: s };
+  }
+  const first = s.slice(0, i);
+  const last = s.slice(i + 1).trim();
+  return { guest_first_name: first, guest_last_name: last || first };
+}
+
 function buildCreateBody(
   data: CreateReservationPayload,
   guest?: GuestReservationPayload
@@ -104,10 +124,15 @@ function buildCreateBody(
   };
   if (data.platform_id !== undefined) body.platform_id = data.platform_id;
   if (guest) {
-    body.guest_name = guest.full_name;
+    const trimmedName = guest.full_name.trim();
+    body.guest_name = trimmedName;
+    const { guest_first_name, guest_last_name } = guestNamesFromFullName(trimmedName);
+    body.guest_first_name = guest_first_name;
+    body.guest_last_name = guest_last_name;
     body.guest_email = guest.email.trim().toLowerCase();
     body.guest_phone = guest.phone.trim();
     body.guest_address = guest.address?.trim() || "";
+    body.guest_id_number = (guest.guest_id_number || "").trim();
     body.agree_to_terms = guest.agree_to_terms;
     body.newsletter_subscription = guest.newsletter_subscription ?? true;
   }
@@ -227,7 +252,7 @@ export const reservationsService = {
       const results = Array.isArray(payload) ? (payload as ReservationWithRoom[]) : [];
       return { results, count: results.length, next: null, previous: null };
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -238,7 +263,7 @@ export const reservationsService = {
       if (payload) return payload as ReservationWithRoom;
       return response.data as ReservationWithRoom;
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -263,7 +288,7 @@ export const reservationsService = {
         reservation,
       };
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -285,7 +310,7 @@ export const reservationsService = {
         reservation,
       };
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -301,7 +326,7 @@ export const reservationsService = {
       }
       return normalizeReservation(response.data);
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -316,7 +341,7 @@ export const reservationsService = {
       );
       return await fetchReservationById(id);
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -329,7 +354,7 @@ export const reservationsService = {
       const payload = unwrap<unknown>(response) ?? response.data;
       return normalizeReservation(payload);
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -342,7 +367,7 @@ export const reservationsService = {
       const payload = unwrap<unknown>(response) ?? response.data;
       return normalizeReservation(payload);
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 
@@ -355,7 +380,7 @@ export const reservationsService = {
       const payload = unwrap<unknown>(response) ?? response.data;
       return normalizeReservation(payload);
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      rethrowWithCause(error);
     }
   },
 };
@@ -369,7 +394,7 @@ export async function getReservationInvoice(id: string | number): Promise<Reserv
     if (payload) return payload;
     return (response.data as { data?: ReservationInvoiceData }).data ?? (response.data as ReservationInvoiceData);
   } catch (error) {
-    throw new Error(getErrorMessage(error));
+    rethrowWithCause(error);
   }
 }
 
@@ -403,6 +428,6 @@ export async function linkGuestReservationToAccount(input: {
       reservation: d?.reservation ? normalizeReservation(d.reservation) : undefined,
     };
   } catch (error) {
-    throw new Error(getErrorMessage(error));
+    rethrowWithCause(error);
   }
 }

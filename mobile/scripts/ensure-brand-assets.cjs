@@ -62,6 +62,15 @@ for (const rel of bundledRelative) {
 fs.mkdirSync(publicRoot, { recursive: true });
 
 const faviconFallback = path.join(imagesRoot, "favicon-32x32.png");
+const squareLogoFallback = path.join(imagesRoot, "full-logo", "stayline-logo-square-512x512.png");
+
+function fileSizeSafe(absPath) {
+  try {
+    return fs.statSync(absPath).size;
+  } catch {
+    return 0;
+  }
+}
 
 for (const name of publicMirrorNames) {
   const fromImages = path.join(imagesRoot, name.startsWith("android-chrome") ? `icon/${name}` : name);
@@ -71,6 +80,33 @@ for (const name of publicMirrorNames) {
   } else if (!fs.existsSync(destPublic) && fs.existsSync(faviconFallback)) {
     fs.copyFileSync(faviconFallback, destPublic);
     console.log("ensure-brand-assets: mirrored to public/", name, "(fallback favicon-32x32)");
+  }
+}
+
+// If icon PNGs are placeholders (1x1), replace them using the real square logo when available.
+const iconTargets = [
+  path.join(imagesRoot, "icon", "android-chrome-192x192.png"),
+  path.join(imagesRoot, "icon", "android-chrome-512x512.png"),
+  path.join(imagesRoot, "favicon-32x32.png"),
+  path.join(imagesRoot, "favicon-16x16.png"),
+  path.join(imagesRoot, "apple-touch-icon.png"),
+];
+if (fs.existsSync(squareLogoFallback) && fileSizeSafe(squareLogoFallback) > 1024) {
+  for (const target of iconTargets) {
+    const s = fileSizeSafe(target);
+    if (s > 0 && s < 500) {
+      fs.copyFileSync(squareLogoFallback, target);
+      console.log(
+        "ensure-brand-assets: replaced placeholder icon with square-logo fallback:",
+        path.relative(mobileRoot, target)
+      );
+    }
+  }
+  // Re-mirror resolved icons to public/ for browser tab + PWA links.
+  for (const name of publicMirrorNames) {
+    const fromImages = path.join(imagesRoot, name.startsWith("android-chrome") ? `icon/${name}` : name);
+    const destPublic = path.join(publicRoot, name);
+    if (fs.existsSync(fromImages)) fs.copyFileSync(fromImages, destPublic);
   }
 }
 

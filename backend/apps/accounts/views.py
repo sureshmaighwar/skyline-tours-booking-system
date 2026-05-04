@@ -5,6 +5,7 @@ import logging
 import threading
 from django.conf import settings
 from django.contrib.auth import get_user_model, authenticate
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -141,33 +142,60 @@ class RegisterView(APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        user = ser.save()
-        token = create_email_verification_token(user)
-        # Queue emails; never let email failures cause 500 — registration always succeeds
+        # One atomic unit: if JWT/profile serialization fails, roll back user + verification row
+        # so the client never sees "network error" while a stray account was created.
+        try:
+            with transaction.atomic():
+                user = ser.save()
+                token = create_email_verification_token(user)
+                refresh = RefreshToken.for_user(user)
+                access = str(refresh.access_token)
+                refresh_s = str(refresh)
+                u = user_auth_dict(user)
+                profile = ProfileSerializer(user).data
+                payload = {
+                    "success": True,
+                    "message": "Registration successful. Please check your email for verification.",
+                    "access": access,
+                    "refresh": refresh_s,
+                    "user": u,
+                    "data": {
+                        "user": profile,
+                        "email": user.email,
+                        "tokens": {"access": access, "refresh": refresh_s},
+                    },
+                }
+                if getattr(settings, "DEBUG", False):
+                    payload["data"] = {**payload["data"], "verification_token": token}
+        except IntegrityError:
+            logger.warning("Registration integrity error (duplicate email/username)", exc_info=True)
+            return Response(
+                {
+                    "success": False,
+                    "message": "An account with this email already exists.",
+                    "errors": {
+                        "email": ["An account with this email already exists. Please sign in instead."],
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as e:
+            logger.exception("Registration failed after validation: %s", e)
+            return Response(
+                {
+                    "success": False,
+                    "message": "Registration could not be completed. Please try again in a moment.",
+                    "errors": {"non_field_errors": ["Server error during sign-up. Please try again."]},
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Queue emails after commit; failures must not change HTTP outcome
         try:
             _queue_verification_email(user.pk, token)
             self._send_welcome_email(user.pk)
         except Exception as e:
             logger.warning("Registration emails could not be sent for user %s: %s", user.pk, e, exc_info=True)
-        refresh = RefreshToken.for_user(user)
-        access = str(refresh.access_token)
-        refresh_s = str(refresh)
-        u = user_auth_dict(user)
-        profile = ProfileSerializer(user).data
-        payload = {
-            "success": True,
-            "message": "Registration successful. Please check your email for verification.",
-            "access": access,
-            "refresh": refresh_s,
-            "user": u,
-            "data": {
-                "user": profile,
-                "email": user.email,
-                "tokens": {"access": access, "refresh": refresh_s},
-            },
-        }
-        if getattr(settings, "DEBUG", False):
-            payload["data"] = {**payload["data"], "verification_token": token}
         return Response(payload, status=status.HTTP_201_CREATED)
 
     def _send_welcome_email(self, user_id):

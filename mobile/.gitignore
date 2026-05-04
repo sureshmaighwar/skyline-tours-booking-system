@@ -33,4 +33,5 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 
-.env.local
+# Machine translation cache (npm run i18n:fill-locales)
+scripts/.translation-cache/

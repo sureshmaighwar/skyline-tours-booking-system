@@ -1,6 +1,6 @@
 /**
  * Date utilities: formatDate, formatDateTime, getNights, isDateAvailable.
- * Uses date-fns with enUS locale (ar/ur use en for consistent web bundling).
+ * Uses date-fns with enUS locale for consistent web bundling.
  */
 import { format, formatDistanceToNow, differenceInDays, parseISO } from "date-fns";
 import { enUS } from "date-fns/locale";

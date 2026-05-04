@@ -17,6 +17,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 
 from apps.bookings.models import Reservation, Platform, RoomPlatform
 
+from .availability_calendar import availability_calendar_days_for_range
 from .models import Room, RoomType, RoomStatus, RoomImage
 from .serializers import (
     RoomSerializer,
@@ -410,31 +411,17 @@ class RoomViewSet(viewsets.ModelViewSet):
         else:
             check_in = data["check_in"]
             check_out = data["check_out"]
-        available = room.is_available_for(check_in, check_out)
-        if available:
-            from apps.bookings.models import BookingHold
+        span_days = (check_out - check_in).days
+        if span_days > 400:
+            return api_response(
+                success=False,
+                data=None,
+                message="Date range too large (max 400 nights).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
 
-            now = timezone.now()
-            try:
-                has_active_hold = BookingHold.objects.filter(
-                    room=room,
-                    is_active=True,
-                    expires_at__gt=now,
-                ).exists()
-                if has_active_hold:
-                    available = False
-            except Exception:
-                # Missing migration / table in some dev DBs — ignore holds check
-                pass
-        return api_response(
-            success=True,
-            data={
-                "available": available,
-                "check_in": str(check_in),
-                "check_out": str(check_out),
-            },
-            status_code=200,
-        )
+        days_out = availability_calendar_days_for_range(room, check_in, check_out)
+        return api_response(success=True, data=days_out, status_code=200)
 
     @action(detail=False, methods=["get"], url_path="availability-check")
     def availability_check(self, request):

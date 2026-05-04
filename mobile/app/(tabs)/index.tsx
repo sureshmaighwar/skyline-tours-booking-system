@@ -17,7 +17,7 @@ import { Header } from "@/components/layout/Header";
 import { getFeaturedRooms } from "@/services/rooms.service";
 
 export default function ExploreScreen() {
-  const { data: rooms = [], isLoading, isError, refetch, isRefetching } = useQuery({
+  const { data: rooms = [], isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ["rooms", "featured"],
     queryFn: getFeaturedRooms,
     staleTime: 5 * 60 * 1000,
@@ -47,6 +47,7 @@ export default function ExploreScreen() {
         <FeaturedRoomsSection
           rooms={rooms}
           isLoading={isLoading}
+          fetchError={isError ? error : undefined}
           onRetry={isError ? () => refetch() : undefined}
         />
         <AmenitiesSection />

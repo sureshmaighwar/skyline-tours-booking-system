@@ -31,6 +31,10 @@ This folder contains technical documentation for the **Skyline Tours Room Bookin
 | [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) | Step-by-step installation (backend + mobile, Docker, troubleshooting) |
 | [DATABASE_SETUP.md](DATABASE_SETUP.md) | Database creation and Django migrations |
 | [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md) | Mobile app: navigation, state, API, offline, security |
+| [MISFUNCTIONS_AND_REMEDIATION.md](MISFUNCTIONS_AND_REMEDIATION.md) | Known misfunctions: symptoms, root causes, application vs infrastructure remediation |
+| [SECURITY_ROTATION_RUNBOOK.md](SECURITY_ROTATION_RUNBOOK.md) | Credential rotation: categories, providers, VPS steps, verification (no secret values) |
+| [SECURITY_ROTATION_GUIDE.md](SECURITY_ROTATION_GUIDE.md) | Entry point → runbook |
+| [CHANGELOG_FIX.md](CHANGELOG_FIX.md) | Security and configuration fix changelog |
 | [MOBILE_MIGRATION_GUIDE.md](MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
 | [CODE_SHARING_GUIDE.md](CODE_SHARING_GUIDE.md) | Shared vs platform-specific code; imports; testing |
 | [editor/README.md](editor/README.md) | Editor/Cursor-related exports (optional) |

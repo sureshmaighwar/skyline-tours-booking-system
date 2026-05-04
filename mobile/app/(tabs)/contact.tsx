@@ -1,7 +1,7 @@
 /**
  * Contact: hero, contact info, form, map, FAQ, floating WhatsApp + chat. RTL, t() for all text.
  */
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 
 import {
   View,
@@ -30,13 +30,6 @@ import {
   type ContactFormPayload,
   type FaqItem,
 } from "@/services/contact.service";
-
-const DEFAULT_FAQS: FaqItem[] = [
-  { id: 1, question: "How do I modify or cancel my booking?", answer: "Go to Bookings in the app, select your booking, and use Cancel or contact support for changes." },
-  { id: 2, question: "What is the check-in and check-out time?", answer: "Check-in is from 3:00 PM and check-out by 11:00 AM. Early or late options may be available on request." },
-  { id: 3, question: "Which payment methods do you accept?", answer: "We accept major cards, PayPal, and US dollars (USD); some properties also accept cash on arrival or local bank transfer." },
-  { id: 4, question: "Is there free WiFi?", answer: "Yes, high-speed WiFi is included in all our rooms and common areas." },
-];
 
 const SUBJECT_KEYS = ["general", "booking", "payment", "maintenance", "complaint", "other"] as const;
 
@@ -75,7 +68,16 @@ export default function ContactScreen() {
     queryFn: getFaqs,
     staleTime: 5 * 60 * 1000,
   });
-  const faqs = faqItems.length > 0 ? faqItems : DEFAULT_FAQS;
+  const defaultFaqs = useMemo(
+    (): FaqItem[] => [
+      { id: 1, question: t("contact.fallback_faq_1_q"), answer: t("contact.fallback_faq_1_a") },
+      { id: 2, question: t("contact.fallback_faq_2_q"), answer: t("contact.fallback_faq_2_a") },
+      { id: 3, question: t("contact.fallback_faq_3_q"), answer: t("contact.fallback_faq_3_a") },
+      { id: 4, question: t("contact.fallback_faq_4_q"), answer: t("contact.fallback_faq_4_a") },
+    ],
+    [t],
+  );
+  const faqs = faqItems.length > 0 ? faqItems : defaultFaqs;
 
   const submitMutation = useMutation({
     mutationFn: (payload: ContactFormPayload) => submitContactForm(payload),
@@ -146,7 +148,9 @@ export default function ContactScreen() {
 
   const openChat = useCallback(() => {
     // Placeholder: open Tawk.to or similar when configured
-    Linking.openURL(`mailto:info@skylineegypttours.com?subject=${encodeURIComponent(t("contact.title"))}`).catch(() => {});
+    Linking.openURL(
+      `mailto:${t("home.footer.email")}?subject=${encodeURIComponent(t("contact.title"))}`,
+    ).catch(() => {});
   }, [t]);
 
   return (
@@ -182,7 +186,7 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="map-marker" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.address")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>Rock Residence, 8 El Forsen Building-Ankara Street-Sheraton-Heliopolis, Cairo Governorate 1179</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>{t("home.footer.address")}</Text>
               </View>
               <Pressable
                 onPress={() => Linking.openURL("tel:+20 122 1232504")}
@@ -199,10 +203,10 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="phone" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.phone")}</Text>
-                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>+20 122 1232504</Text>
+                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>{t("home.footer.phone")}</Text>
               </Pressable>
               <Pressable
-                onPress={() => Linking.openURL("mailto:info@skylineegypttours.com")}
+                onPress={() => Linking.openURL(`mailto:${t("home.footer.email")}`)}
                 hitSlop={HIT_SLOP}
                 style={({ pressed }) => [
                   styles.contactItemCard,
@@ -216,21 +220,21 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="email-outline" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.email")}</Text>
-                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>info@skylineegypttours.com</Text>
+                <Text style={[styles.contactItemValue, styles.contactItemLink, { textAlign }]}>{t("home.footer.email")}</Text>
               </Pressable>
               <View style={[styles.contactItemCard, styles.contactItemCardWide, isRTL && styles.contactItemCardRTL]}>
                 <View style={styles.contactItemIconWrap}>
                   <MaterialCommunityIcons name="clock-outline" size={24} color="#1e40af" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.business_hours")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>Sunday–Thursday: 9:00–18:00</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>{t("home.footer.business_hours")}</Text>
               </View>
               <View style={[styles.contactItemCard, styles.contactItemCardWide, isRTL && styles.contactItemCardRTL]}>
                 <View style={[styles.contactItemIconWrap, styles.contactItemIconEmergency]}>
                   <MaterialCommunityIcons name="phone-alert" size={24} color="#fff" />
                 </View>
                 <Text style={styles.contactItemLabel}>{t("contact.emergency")}</Text>
-                <Text style={[styles.contactItemValue, { textAlign }]}>+20 122 1232504</Text>
+                <Text style={[styles.contactItemValue, { textAlign }]}>{t("home.footer.phone")}</Text>
               </View>
             </View>
           </View>
@@ -242,10 +246,10 @@ export default function ContactScreen() {
                 <MaterialCommunityIcons name="email-edit-outline" size={26} color="#1e40af" />
               </View>
               <Text style={[styles.formSectionTitle, { textAlign: textAlign as "left" }]}>
-                {t("contact.send_message") || "Send us a message"}
+                {t("contact.send_message", { defaultValue: "Send us a message" })}
               </Text>
               <Text style={[styles.formSectionSubtitle, { textAlign: textAlign as "left" }]}>
-                {t("contact.form_hint") || "Fill in your details and we'll get back to you shortly."}
+                {t("contact.form_hint", { defaultValue: "Fill in your details and we'll get back to you shortly." })}
               </Text>
             </View>
             {successShown ? (
@@ -254,7 +258,9 @@ export default function ContactScreen() {
                   <MaterialCommunityIcons name="check-circle" size={56} color="#16a34a" />
                 </View>
                 <Text style={styles.successTitle}>{t("contact.success")}</Text>
-                <Text style={styles.successSubtitle}>{t("contact.success_subtitle") || "We'll get back to you soon."}</Text>
+                <Text style={styles.successSubtitle}>
+                  {t("contact.success_subtitle", { defaultValue: "We'll get back to you soon." })}
+                </Text>
                 <Button
                   title={t("common.close")}
                   onPress={() => setSuccessShown(false)}
@@ -343,7 +349,9 @@ export default function ContactScreen() {
                 <MaterialCommunityIcons name="map-marker-radius" size={32} color="#1e40af" />
               </View>
               <Text style={styles.mapTitle}>{t("contact.directions")}</Text>
-              <Text style={styles.mapSubtitle}>{t("contact.directions_subtitle") || "Open in Google Maps"}</Text>
+              <Text style={styles.mapSubtitle}>
+                {t("contact.directions_subtitle", { defaultValue: "Open in Google Maps" })}
+              </Text>
             </Pressable>
           </View>
 
@@ -354,7 +362,7 @@ export default function ContactScreen() {
                 <MaterialCommunityIcons name="help-circle-outline" size={26} color="#1e40af" />
               </View>
               <Text style={[styles.faqSectionTitle, { textAlign: textAlign as "left" }]}>
-                {t("faq.title") || "Frequently asked questions"}
+                {t("faq.title", { defaultValue: "Frequently asked questions" })}
               </Text>
             </View>
             {faqLoading ? (
@@ -375,7 +383,7 @@ export default function ContactScreen() {
                 <MaterialCommunityIcons name="share-variant" size={26} color="#1e40af" />
               </View>
               <Text style={[styles.socialSectionTitle, { textAlign: textAlign as "left" }]}>
-                {t("social.follow") || "Follow us"}
+                {t("social.follow", { defaultValue: "Follow us" })}
               </Text>
             </View>
             <View style={[styles.socialRow, rowStyle]}>

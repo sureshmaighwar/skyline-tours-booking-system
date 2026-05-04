@@ -20,6 +20,8 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import axios from "axios";
+import { addDays, startOfDay } from "date-fns";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -44,13 +46,19 @@ import {
   getRooms,
   roomImageUrlList,
   roomImagesFingerprint,
+  type AvailabilityDay,
   type RoomDetail,
 } from "@/services/rooms.service";
 import type { Room } from "@/shared";
 import { formatCurrency } from "@/utils/currency";
+import { toYmdLocal } from "@/utils/dateYmd";
+import { getErrorMessage } from "@/utils/errorHandler";
 import { isValidRoomLookupId } from "@/utils/roomId";
 
 const EMPTY_IMAGES: string[] = [];
+
+/** Match `AvailabilityCalendar` grid length — fetch per-day availability for this window (not only the current booking range). */
+const ROOM_CALENDAR_AVAILABILITY_HORIZON_DAYS = 90;
 
 export default function RoomDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -63,12 +71,8 @@ export default function RoomDetailScreen() {
   const scrollRafRef = useRef<number | null>(null);
   const lastScrollYRef = useRef(0);
 
-  const [checkIn, setCheckIn] = useState(() => new Date());
-  const [checkOut, setCheckOut] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d;
-  });
+  const [checkIn, setCheckIn] = useState(() => startOfDay(new Date()));
+  const [checkOut, setCheckOut] = useState(() => addDays(startOfDay(new Date()), 1));
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -89,21 +93,92 @@ export default function RoomDetailScreen() {
   const roomIdOk = isValidRoomLookupId(roomId);
   const isDesktop = width >= 1024;
 
-  const { data: room, isLoading, isError, refetch, isRefetching } = useQuery<RoomDetail>({
+  const { data: room, isLoading, isError, error, refetch, isRefetching } = useQuery<RoomDetail>({
     queryKey: ["room", "detail", roomId],
     queryFn: () => getRoomById(roomId),
     enabled: !!roomId && roomIdOk,
   });
 
-  const checkInStr = checkIn.toISOString().split("T")[0];
-  const checkOutStr = checkOut.toISOString().split("T")[0];
+  const checkInStr = toYmdLocal(checkIn);
+  const checkOutStr = toYmdLocal(checkOut);
 
-  const { data: availability = [], refetch: refetchAvailability } = useQuery({
-    queryKey: ["room", roomId, "availability", checkInStr, checkOutStr],
-    queryFn: () =>
-      getRoomAvailability(roomId, { check_in: checkInStr, check_out: checkOutStr }),
-    enabled: !!roomId && roomIdOk && !!checkInStr && !!checkOutStr,
+  const calendarAvailabilityRange = useMemo(() => {
+    const start = startOfDay(new Date());
+    return {
+      checkInStr: toYmdLocal(start),
+      checkOutStr: toYmdLocal(addDays(start, ROOM_CALENDAR_AVAILABILITY_HORIZON_DAYS)),
+    };
+  }, []);
+
+  const minStayForRange = room?.min_stay_nights ?? 1;
+
+  const embeddedCalendar = room?.availability_calendar;
+  const hasEmbeddedCalendar =
+    Array.isArray(embeddedCalendar) && embeddedCalendar.length > 0;
+
+  useEffect(() => {
+    if (!roomIdOk) return;
+    const minN = Math.max(1, minStayForRange);
+    const a = startOfDay(checkIn);
+    const b = startOfDay(checkOut);
+    const minB = addDays(a, minN);
+    if (b.getTime() <= a.getTime() || b.getTime() < minB.getTime()) {
+      setCheckOut(minB);
+    }
+  }, [checkIn, checkOut, roomIdOk, minStayForRange]);
+
+  const setCheckInNormalized = useCallback(
+    (d: Date) => {
+      setCheckIn(d);
+      const minN = Math.max(1, room?.min_stay_nights ?? 1);
+      setCheckOut((prev) => {
+        const minB = addDays(startOfDay(d), minN);
+        const pb = startOfDay(prev);
+        if (pb.getTime() <= startOfDay(d).getTime() || pb.getTime() < minB.getTime()) {
+          return minB;
+        }
+        return prev;
+      });
+    },
+    [room?.min_stay_nights]
+  );
+
+  const {
+    data: availabilityBox,
+    refetch: refetchAvailability,
+    isError: isAvailabilityQueryError,
+  } = useQuery({
+    queryKey: [
+      "room",
+      roomId,
+      "availability",
+      "calendar",
+      calendarAvailabilityRange.checkInStr,
+      calendarAvailabilityRange.checkOutStr,
+    ],
+    queryFn: async (): Promise<{ rows: AvailabilityDay[]; endpointMissing: boolean }> => {
+      try {
+        const rows = await getRoomAvailability(roomId, {
+          check_in: calendarAvailabilityRange.checkInStr,
+          check_out: calendarAvailabilityRange.checkOutStr,
+        });
+        return { rows, endpointMissing: false };
+      } catch (e) {
+        if (axios.isAxiosError(e) && e.response?.status === 404) {
+          return { rows: [], endpointMissing: true };
+        }
+        throw e;
+      }
+    },
+    enabled: !!roomId && roomIdOk && !!room && !hasEmbeddedCalendar,
   });
+
+  const availability = hasEmbeddedCalendar
+    ? (embeddedCalendar as AvailabilityDay[])
+    : (availabilityBox?.rows ?? []);
+  const availabilityCalendarUnknown = hasEmbeddedCalendar
+    ? false
+    : (availabilityBox?.endpointMissing ?? false) || isAvailabilityQueryError;
 
   const {
     data: reviewsInfiniteData,
@@ -220,7 +295,7 @@ export default function RoomDetailScreen() {
   if (isError && !room) {
     return (
       <View style={[styles.centered, styles.centeredPad]}>
-        <Text style={styles.errorTextCenter}>{t("errors.network_error")}</Text>
+        <Text style={styles.errorTextCenter}>{getErrorMessage(error)}</Text>
         <Pressable onPress={() => refetch()} style={styles.retryBtn}>
           <Text style={styles.retryBtnText}>{t("common.retry")}</Text>
         </Pressable>
@@ -281,7 +356,7 @@ export default function RoomDetailScreen() {
       pricePerNight={priceNum}
       checkIn={checkIn}
       checkOut={checkOut}
-      setCheckIn={setCheckIn}
+      setCheckIn={setCheckInNormalized}
       setCheckOut={setCheckOut}
       adults={adults}
       children={children}
@@ -376,12 +451,20 @@ export default function RoomDetailScreen() {
             <View onLayout={(e) => { sectionOffsets.current.availability = e.nativeEvent.layout.y; }}>
               <AvailabilityCalendar
                 days={availabilityDays}
+                availabilityUnknown={availabilityCalendarUnknown}
                 minStayNights={detail?.min_stay_nights ?? 1}
                 checkIn={checkIn}
                 checkOut={checkOut}
                 onChangeRange={(ci, co) => {
-                  setCheckIn(ci);
-                  setCheckOut(co);
+                  const minN = Math.max(1, detail?.min_stay_nights ?? 1);
+                  let a = startOfDay(ci);
+                  let b = startOfDay(co);
+                  const minB = addDays(a, minN);
+                  if (b.getTime() <= a.getTime() || b.getTime() < minB.getTime()) {
+                    b = minB;
+                  }
+                  setCheckIn(a);
+                  setCheckOut(b);
                 }}
               />
             </View>
@@ -471,7 +554,7 @@ export default function RoomDetailScreen() {
       {!isDesktop && (
         <View style={[styles.stickyBar, isRTL && styles.stickyBarRTL]}>
           <View>
-            <Text style={styles.stickyLabel}>Stayline price</Text>
+            <Text style={styles.stickyLabel}>{t("room_detail.stayline_price")}</Text>
             <Text style={styles.stickyPrice}>{formatCurrency(priceNum)}</Text>
             <Text style={styles.stickyPerNight}>{t("rooms.per_night")}</Text>
           </View>

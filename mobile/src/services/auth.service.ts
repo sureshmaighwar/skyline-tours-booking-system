@@ -84,7 +84,7 @@ export async function login(credentials: LoginCredentials): Promise<LoginResult>
           email: credentials.email.trim().toLowerCase(),
           password: credentials.password,
         },
-        { timeout: 25000 }
+        { skipAuth: true, timeout: 25000 } as StaylineAxiosRequestConfig
       ),
       { retries: 1 }
     );
@@ -190,6 +190,22 @@ export async function refreshTokens(): Promise<string | null> {
  * POST /auth/logout/ with refresh body (blacklist), then clear local tokens.
  */
 export async function logoutSession(): Promise<void> {
+  const isValidJwtLikeRefresh = (token: string): boolean => {
+    const t = token.trim();
+    if (!t || t.split(".").length !== 3) return false;
+    try {
+      const payloadRaw = t.split(".")[1] ?? "";
+      const base64 = payloadRaw.replace(/-/g, "+").replace(/_/g, "/");
+      if (typeof atob !== "function") return true;
+      const json = atob(base64);
+      const payload = JSON.parse(json) as { exp?: number };
+      if (typeof payload.exp !== "number") return true;
+      return payload.exp * 1000 > Date.now() + 5_000;
+    } catch {
+      return false;
+    }
+  };
+
   let refreshToken: string | null = null;
   if (Platform.OS === "web") {
     refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
@@ -200,7 +216,7 @@ export async function logoutSession(): Promise<void> {
       refreshToken = null;
     }
   }
-  if (refreshToken) {
+  if (refreshToken && isValidJwtLikeRefresh(refreshToken)) {
     try {
       await api.post("/auth/logout/", { refresh: refreshToken });
     } catch {
@@ -287,6 +303,8 @@ export interface RegisterPayload {
   full_name: string;
   email: string;
   phone?: string;
+  /** ISO 3166-1 alpha-2 from phone picker (e.g. EG) — sent as `nationality` hint for E.164 parsing. */
+  phone_country_code?: string;
   password: string;
   terms_agree: boolean;
   marketing_emails?: boolean;
@@ -304,6 +322,153 @@ function usernameFromEmail(email: string): string {
 }
 
 const __DEV__ = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
+
+/** First string from DRF / nested validation error values. */
+function drfFirstErrorString(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const s = drfFirstErrorString(item);
+      if (s) return s;
+    }
+    return undefined;
+  }
+  if (typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    if (typeof o.string === "string" && o.string.trim()) return o.string.trim();
+    if (typeof o.message === "string" && o.message.trim()) return o.message.trim();
+    for (const v of Object.values(o)) {
+      const s = drfFirstErrorString(v);
+      if (s) return s;
+    }
+  }
+  return undefined;
+}
+
+/** Collect human-readable strings from nested DRF error structures (dicts of lists, ErrorDetail JSON, etc.). */
+function collectDrfErrorStrings(value: unknown, depth = 0): string[] {
+  if (depth > 10 || value == null) return [];
+  if (typeof value === "string" && value.trim()) return [value.trim()];
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => collectDrfErrorStrings(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    if (typeof o.string === "string" && o.string.trim()) return [o.string.trim()];
+    if (typeof o.message === "string" && o.message.trim()) return [o.message.trim()];
+    return Object.values(o).flatMap((v) => collectDrfErrorStrings(v, depth + 1));
+  }
+  return [];
+}
+
+const REGISTER_FIELD_ERROR_KEYS = new Set([
+  "mobile",
+  "phone",
+  "email",
+  "username",
+  "password",
+  "password_confirm",
+  "firstname",
+  "first_name",
+  "lastname",
+  "last_name",
+  "nationality",
+  "preferred_language",
+  "non_field_errors",
+]);
+
+/** Coerce axios `response.data` when gateways return JSON as text or HTML-wrapped bodies fail parse. */
+function normalizeRegisterErrorPayload(data: unknown): Record<string, unknown> | undefined {
+  if (data == null) return undefined;
+  if (typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+  if (typeof data === "string") {
+    const t = data.trim();
+    if (t.startsWith("{") || t.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(t) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+      } catch {
+        /* ignore */
+      }
+    }
+    return { detail: data };
+  }
+  return undefined;
+}
+
+/** `errors` map from register 400 body (top-level or wrapped under `data`). */
+function extractRegisterApiErrors(data: unknown): Record<string, unknown> {
+  const d = normalizeRegisterErrorPayload(data);
+  if (!d) return {};
+  const top = d.errors;
+  if (top && typeof top === "object" && !Array.isArray(top)) {
+    const o = top as Record<string, unknown>;
+    if (Object.keys(o).length > 0) return o;
+  }
+  const inner = d.data as Record<string, unknown> | undefined;
+  if (inner) {
+    const nested = inner.errors;
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const no = nested as Record<string, unknown>;
+      if (Object.keys(no).length > 0) return no;
+    }
+    const fe = inner.field_errors ?? inner.validation_errors;
+    if (fe && typeof fe === "object" && !Array.isArray(fe)) return fe as Record<string, unknown>;
+  }
+  const root: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (k === "success" || k === "message" || k === "data" || k === "detail" || k === "errors") continue;
+    if (REGISTER_FIELD_ERROR_KEYS.has(k)) root[k] = v;
+  }
+  if (Object.keys(root).length > 0) return root;
+  return {};
+}
+
+/** First actionable message from any nested ``errors`` object (handles non-empty but oddly shaped maps). */
+function firstMessageFromErrorsMap(errs: Record<string, unknown>): string | undefined {
+  const direct = firstRegisterFieldMessage(errs);
+  if (direct) return direct;
+  const flat = collectDrfErrorStrings(errs);
+  return flat[0];
+}
+
+function firstDetailString(d: Record<string, unknown> | undefined): string | undefined {
+  if (!d) return undefined;
+  const det = d.detail;
+  if (typeof det === "string" && det.trim()) return det.trim();
+  if (Array.isArray(det) && det.length && typeof det[0] === "string") return det[0].trim();
+  const err = d.error;
+  if (typeof err === "string" && err.trim()) return err.trim();
+  return undefined;
+}
+
+function firstRegisterFieldMessage(errs: Record<string, unknown>): string | undefined {
+  const order = [
+    "mobile",
+    "phone",
+    "email",
+    "username",
+    "password_confirm",
+    "password",
+    "firstname",
+    "first_name",
+    "lastname",
+    "last_name",
+    "nationality",
+    "preferred_language",
+    "non_field_errors",
+  ];
+  for (const key of order) {
+    const s = drfFirstErrorString(errs[key]);
+    if (s) return s;
+  }
+  for (const v of Object.values(errs)) {
+    const s = drfFirstErrorString(v);
+    if (s) return s;
+  }
+  return undefined;
+}
 
 export interface RegisterAccountPayload {
   firstname: string;
@@ -326,7 +491,10 @@ async function registerWithBody(
       | { success: true; data: { user: User; email?: string }; message?: string }
       | { success?: boolean; user?: User; access?: string; refresh?: string; message?: string }
       | { success: false; message?: string; errors?: Record<string, string | string[]> }
-    >("/auth/register/", body, { timeout: 25000 });
+    >("/auth/register/", body, {
+      skipAuth: true,
+      timeout: 60_000,
+    } as StaylineAxiosRequestConfig);
 
     const status = response?.status;
     const data = response?.data;
@@ -357,7 +525,8 @@ async function registerWithBody(
     throw new Error("errors.server_error");
   } catch (err: any) {
     const status = err.response?.status;
-    const data = err.response?.data;
+    const rawData = err.response?.data;
+    const data = normalizeRegisterErrorPayload(rawData) ?? rawData;
     const hasResponse = status != null && err.response != null;
 
     if (__DEV__ && err.response) {
@@ -377,20 +546,40 @@ async function registerWithBody(
     }
 
     if (hasResponse && status === 400) {
-      const msg =
-        (typeof data?.message === "string" ? data.message : null) ??
-        (Array.isArray(data?.errors?.email) ? data.errors.email[0] : data?.errors?.email) ??
-        (Array.isArray(data?.email) ? data.email[0] : data?.email) ??
-        (Array.isArray(data?.errors?.username) ? data.errors.username[0] : data?.errors?.username) ??
-        (Array.isArray(data?.username) ? data.username[0] : data?.username) ??
-        (Array.isArray(data?.errors?.password_confirm) ? data.errors.password_confirm[0] : data?.errors?.password_confirm) ??
-        (Array.isArray(data?.password_confirm) ? data.password_confirm[0] : data?.password_confirm) ??
-        (Array.isArray(data?.errors?.password) ? data.errors.password[0] : data?.errors?.password) ??
-        (Array.isArray(data?.password) ? data.password[0] : data?.password) ??
-        (Array.isArray(data?.non_field_errors) ? data.non_field_errors[0] : undefined) ??
-        data?.detail;
-      const s = typeof msg === "string" ? msg : "";
-      if (s.toLowerCase().includes("email") || s.toLowerCase().includes("already exists")) {
+      const d400 = normalizeRegisterErrorPayload(data) ?? (data as Record<string, unknown> | undefined);
+      const errObj = extractRegisterApiErrors(data);
+      let fieldMsg = firstRegisterFieldMessage(errObj);
+      if (!fieldMsg && d400?.errors && typeof d400.errors === "object" && !Array.isArray(d400.errors)) {
+        fieldMsg = firstMessageFromErrorsMap(d400.errors as Record<string, unknown>);
+      }
+      if (!fieldMsg) {
+        fieldMsg = firstDetailString(d400);
+      }
+      const genericMsg =
+        typeof d400?.message === "string" ? String(d400.message).trim() : "";
+      // Prefer field errors / detail over API default "Validation failed." so users see the real reason.
+      const s = fieldMsg || (genericMsg && genericMsg !== "Validation failed." ? genericMsg : "") || "";
+
+      const mobileMsg = drfFirstErrorString(errObj.mobile) ?? drfFirstErrorString(errObj.phone);
+      if (
+        mobileMsg &&
+        (/phone number already exists|use a different number/i.test(mobileMsg) ||
+          (/already exists/i.test(mobileMsg) && /phone|mobile/i.test(mobileMsg)))
+      ) {
+        throw new Error("errors.phone_exists");
+      }
+      if (/phone number already exists|use a different number/i.test(s)) {
+        throw new Error("errors.phone_exists");
+      }
+      if (
+        /invalid phone|phone number is not valid|e\.164|phone number length is invalid|invalid mobile/i.test(s)
+      ) {
+        throw new Error("errors.phone_invalid");
+      }
+      if (/username already exists/i.test(s)) {
+        throw new Error("errors.validation_failed");
+      }
+      if (/email already exists|an account with this email/i.test(s)) {
         throw new Error("errors.email_exists");
       }
       if (s.toLowerCase().includes("password")) {
@@ -398,6 +587,9 @@ async function registerWithBody(
       }
       if (s.length) {
         throw new Error(s);
+      }
+      if (genericMsg) {
+        throw new Error(genericMsg);
       }
       throw new Error("errors.validation_failed");
     }
@@ -422,18 +614,21 @@ export async function register(payload: RegisterPayload): Promise<RegisterResult
   const nameParts = payload.full_name.trim().split(/\s+/).filter(Boolean);
   const firstname = nameParts[0] || "Guest";
   const lastname = nameParts.slice(1).join(" ") || firstname;
-  return registerWithBody(
-    {
-      username: usernameFromEmail(email),
-      email,
-      password: payload.password,
-      password_confirm: payload.password,
-      firstname,
-      lastname,
-      mobile: (payload.phone || "").trim(),
-    },
-    email
-  );
+  const body: Record<string, unknown> = {
+    username: usernameFromEmail(email),
+    email,
+    password: payload.password,
+    password_confirm: payload.password,
+    firstname,
+    lastname,
+    mobile: (payload.phone || "").trim(),
+    product_announcement_opt_in: Boolean(payload.marketing_emails),
+  };
+  const cc = (payload.phone_country_code || "").trim().toUpperCase();
+  if (cc.length === 2 && /^[A-Z]{2}$/.test(cc)) {
+    body.nationality = cc;
+  }
+  return registerWithBody(body, email);
 }
 
 export async function registerAccount(data: RegisterAccountPayload): Promise<RegisterResult> {
@@ -505,10 +700,14 @@ export async function resetPassword(token: string, password: string): Promise<vo
   try {
     await withRetry(
       () =>
-        api.post("/auth/reset-password/", {
-          token: token.trim(),
-          password,
-        }),
+        api.post(
+          "/auth/reset-password/",
+          {
+            token: token.trim(),
+            password,
+          },
+          { skipAuth: true } as StaylineAxiosRequestConfig
+        ),
       { retries: 1 }
     );
   } catch (err: any) {

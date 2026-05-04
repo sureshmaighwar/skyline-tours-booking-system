@@ -229,7 +229,7 @@ skyline_booking/
 | File | Purpose |
 |------|--------|
 | **mobile/index.js** | Entry: sets up env, imports `expo-router/entry` (no global.css to avoid Metro @import issues). |
-| **app/_layout.tsx** | Root layout: PaperProvider, SafeAreaProvider, QueryClientProvider, initI18n, fonts (Tajawal, Noto Urdu), theme, RTL; AppNavigator wraps Stack (expo-router). |
+| **app/_layout.tsx** | Root layout: PaperProvider, SafeAreaProvider, QueryClientProvider, initI18n, theme; AppNavigator wraps Stack (expo-router). |
 | **app/index.tsx** | Redirects to `/(tabs)`. |
 
 ### 3.2 App Routes (Expo Router)
@@ -263,7 +263,7 @@ skyline_booking/
 | **navigation/AppNavigator.tsx** | Redirects unauthenticated to (auth)/login, authenticated in (auth) to (tabs); handles (admin) access. |
 | **navigation/LinkingConfig.ts** | Deep link prefixes (stayline://, https://skylinetours.com). |
 | **navigation/types.ts** | RootStackParamList, AuthStackParamList, MainTabParamList (TypeScript). |
-| **i18n/index.ts** | initI18n, en/ar/ur, RTL for ar, persist language (AsyncStorage). |
+| **i18n/index.ts** | initI18n, 12 LTR locales, legacy ar/ur → en on read, persist language (AsyncStorage). |
 | **hooks/** | useAuth, useTranslation, useWebSocket, useDebounce, usePagination, usePermissions. |
 | **utils/** | date, currency, validation, storage, navigation helpers. |
 | **validators/** | auth, booking, payment, contact, room-import (Zod; i18n error keys). |

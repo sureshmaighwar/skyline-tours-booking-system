@@ -22,6 +22,7 @@ export const MAIN_NAV_ITEMS: MainNavItem[] = [
   { path: "/(tabs)/profile", labelKey: "nav.profile", icon: "account-outline" },
   { path: "/(tabs)/about", labelKey: "nav.about", icon: "information-outline" },
   { path: "/(tabs)/contact", labelKey: "nav.contact", icon: "email-outline" },
+  { path: "/(tabs)/policies", labelKey: "nav.policies", icon: "file-document-outline" },
 ];
 
 export function isNavItemActive(
@@ -42,6 +43,9 @@ export function isNavItemActive(
       (segments[0] === "(tabs)" && segments[1] === "bookings") ||
       p.startsWith("/(tabs)/bookings")
     );
+  }
+  if (itemPath === "/(tabs)/policies") {
+    return p.startsWith("/(tabs)/policies");
   }
   return p.startsWith(itemPath);
 }

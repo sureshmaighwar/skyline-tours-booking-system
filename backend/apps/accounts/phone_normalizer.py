@@ -100,8 +100,11 @@ _NATIONALITY_REGION_MAP: tuple[tuple[str, str], ...] = (
 
 _ISO2_ALIASES = {"UK": "GB"}
 
-# Preferred-language codes stored in ``nationality`` by mistake — do not use for phone parsing.
-_LANGUAGE_CODES_NOT_COUNTRY = frozenset({"EN", "AR", "UR", "FR", "DE"})
+# Values that look like ISO2 but are not countries (avoid using as libphonenumber default_region).
+# Do **not** list real ISO 3166-1 alpha-2 countries here: the mobile app sends the phone picker's
+# country code as ``nationality`` (e.g. DE, FR, AR, UR), and blocking those broke E.164 validation
+# for Germany, France, Argentina, Uruguay, etc.
+_LANGUAGE_CODES_NOT_COUNTRY = frozenset({"EN"})
 
 
 def _e164_digit_count_ok(e164: str) -> bool:

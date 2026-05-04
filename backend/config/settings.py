@@ -11,12 +11,14 @@ from urllib.parse import urlunparse, urlparse
 # Load .env from project root (skyline_booking/.env) if present
 from dotenv import load_dotenv
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
-load_dotenv(ROOT_DIR / ".env")
-if os.environ.get("DOTENV_OVERRIDE", "").lower() in ("1", "true", "yes"):
-    load_dotenv(ROOT_DIR / ".env", override=True)
+# override=True: values in .env must win over pre-set env (e.g. systemd
+# Environment= from an old Postgres tunnel like 127.0.0.1:15432). Without this,
+# load_dotenv leaves stale POSTGRES_* in place and Django never sees the file.
+load_dotenv(ROOT_DIR / ".env", override=True)
 
 
 def _normalize_redis_localhost_on_windows() -> None:
@@ -61,31 +63,52 @@ def _running_tests() -> bool:
 
 # Build paths
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-change-me-in-production-use-env",
-)
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
+
+# SECURITY WARNING: keep the secret key used in production secret!
+# Production: DJANGO_SECRET_KEY is mandatory. Local/tests: dev-only fallback when DEBUG or tests.
+_django_secret = (os.environ.get("DJANGO_SECRET_KEY") or "").strip()
+if _django_secret:
+    SECRET_KEY = _django_secret
+elif DEBUG or _running_tests():
+    SECRET_KEY = "django-insecure-local-dev-only-not-for-production"
+else:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set to a long random value when DJANGO_DEBUG is false."
+    )
 
 # website_sync / CardLock MDB agent: Bearer token or X-Cardlock-Ingest-Key must match this value.
 CARDLOCK_INGEST_SECRET = os.environ.get("CARDLOCK_INGEST_SECRET", "").strip()
 # Optional: Django reads CardLock.mdb directly (Windows + Microsoft Access ODBC driver + pyodbc).
 CARDLOCK_DATABASE_PATH = os.environ.get("CARDLOCK_DATABASE_PATH", "").strip()
-CARDLOCK_DATABASE_PASSWORD = os.environ.get("CARDLOCK_DATABASE_PASSWORD", "pradlock")
+# Never default a real vendor password in code; set CARDLOCK_DATABASE_PASSWORD in .env when needed.
+CARDLOCK_DATABASE_PASSWORD = os.environ.get("CARDLOCK_DATABASE_PASSWORD", "").strip()
 CARDLOCK_ODBC_DRIVER = os.environ.get(
     "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
 ).strip()
 
-ALLOWED_HOSTS = [
-    h.strip()
-    for h in (os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1") or "").split(",")
-    if h.strip()
-]
-if DEBUG and "host.docker.internal" not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append("host.docker.internal")
+# DJANGO_ALLOWED_HOSTS is an alias for ALLOWED_HOSTS (comma-separated). Tests need testserver.
+_allowed_raw = (os.environ.get("DJANGO_ALLOWED_HOSTS") or os.environ.get("ALLOWED_HOSTS", "")).strip()
+if _running_tests():
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+elif _allowed_raw:
+    ALLOWED_HOSTS = [h.strip() for h in _allowed_raw.split(",") if h.strip()]
+elif DEBUG:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".localhost", "host.docker.internal"]
+else:
+    raise ImproperlyConfigured(
+        "ALLOWED_HOSTS or DJANGO_ALLOWED_HOSTS must be set when DJANGO_DEBUG is false "
+        "(comma-separated, e.g. staylinebooking.com,www.staylinebooking.com)."
+    )
+
+# Nginx / another reverse proxy terminates TLS; Gunicorn sees HTTP on a unix socket or loopback.
+# Set TRUST_BEHIND_PROXY=1 and send X-Forwarded-Proto / Host from Nginx so is_secure(), CSRF, and
+# SECURE_SSL_REDIRECT behave correctly.
+_TRUST_BEHIND_PROXY = os.environ.get("TRUST_BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes")
+if _TRUST_BEHIND_PROXY:
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Application definition (accounts must be before auth for AUTH_USER_MODEL)
 INSTALLED_APPS = [
@@ -178,6 +201,13 @@ DATABASES = {
         "OPTIONS": {"connect_timeout": 10},
     }
 }
+
+if not DEBUG and not _running_tests():
+    _pg_pwd = (os.environ.get("POSTGRES_PASSWORD") or "").strip()
+    if not _pg_pwd:
+        raise ImproperlyConfigured(
+            "POSTGRES_PASSWORD must be set when DJANGO_DEBUG is false (empty passwords are not allowed in production)."
+        )
 
 def _channels_redis_url() -> str:
     """
@@ -602,14 +632,27 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-request-id",
     "x-csrftoken",
 ]
-# CSRF trusted origins (same as CORS for form submissions from frontend)
+# CSRF trusted origins (same as CORS for form submissions from frontend / admin login)
 _csrf_origins = os.environ.get("CSRF_TRUSTED_ORIGINS", "").strip()
-CSRF_TRUSTED_ORIGINS = _csrf_origins.split(",") if _csrf_origins else [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8081",
-    "http://127.0.0.1:8081",
-]
+if _csrf_origins:
+    CSRF_TRUSTED_ORIGINS = [x.strip() for x in _csrf_origins.split(",") if x.strip()]
+elif DEBUG:
+    CSRF_TRUSTED_ORIGINS = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+    ]
+else:
+    # Production: avoid silently trusting only localhost. Prefer CSRF_TRUSTED_ORIGINS in .env;
+    # else derive from FRONTEND_URL and PAYMENT_CALLBACK_BASE_URL when they are absolute URLs.
+    _csrf_fb: list[str] = []
+    for _u in (FRONTEND_URL, PAYMENT_CALLBACK_BASE_URL):
+        _v = (_u or "").strip().rstrip("/")
+        if _v.startswith("http://") or _v.startswith("https://"):
+            if _v not in _csrf_fb:
+                _csrf_fb.append(_v)
+    CSRF_TRUSTED_ORIGINS = _csrf_fb
 # Allow Expo and custom scheme (no origin for mobile deep links)
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "false").lower() in ("true", "1", "yes")
 if not CORS_ALLOW_ALL_ORIGINS:
@@ -664,9 +707,19 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "true").lower() in ("true", "1", "yes")
+    # Behind Nginx: prefer terminating redirects at Nginx; Django redirect needs correct proxy proto.
+    _ssl_redirect_default = "false" if _TRUST_BEHIND_PROXY else "true"
+    _ssl_redirect_raw = os.environ.get("SECURE_SSL_REDIRECT", _ssl_redirect_default)
+    SECURE_SSL_REDIRECT = _ssl_redirect_raw.strip().lower() in ("true", "1", "yes")
 else:
     SECURE_SSL_REDIRECT = False
+
+# django check --deploy: W008 expects SECURE_SSL_REDIRECT=True. When TLS terminates at Nginx and
+# SECURE_SSL_REDIRECT=False (redirect only at Nginx), silence W008. Optional extra codes: env CSV.
+_silenced = [x.strip() for x in os.environ.get("DJANGO_SILENCED_SYSTEM_CHECKS", "").split(",") if x.strip()]
+if not DEBUG and _TRUST_BEHIND_PROXY and not SECURE_SSL_REDIRECT and "security.W008" not in _silenced:
+    _silenced.append("security.W008")
+SILENCED_SYSTEM_CHECKS = _silenced
 
 # Logging: request and security loggers; INFO in production, DEBUG in development
 LOGGING = {
