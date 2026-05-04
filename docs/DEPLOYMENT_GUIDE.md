@@ -284,6 +284,22 @@ Use this when the app is **already live** on the server (e.g. under `/var/www/st
 
 **On the Ubuntu VPS (pull and apply):**
 
+**If `git fetch` / `git pull` fails with `fatal: detected dubious ownership`:** Git is protecting you because `/var/www/...` is owned by another user (e.g. `root` or `www-data`) than your SSH user. Pick one approach:
+
+- **Trust this repo path** (one line, run as the same user that will run `git`):
+
+  ```bash
+  git config --global --add safe.directory /var/www/stayline/skyline_booking
+  ```
+
+- **Or align ownership** so your deploy user owns the tree (adjust user and path):
+
+  ```bash
+  sudo chown -R deploy:deploy /var/www/stayline/skyline_booking
+  ```
+
+Do **not** run `git init` on an existing clone; it is not the fix. Use `git remote -v` to confirm `origin`; avoid adding `origin` twice.
+
 ```bash
 # 1) Application source (adjust path if your layout differs)
 cd /var/www/stayline/skyline_booking
