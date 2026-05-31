@@ -1309,6 +1309,22 @@ def _export_transactions_pdf(queryset):
 # --------------- Room Management ---------------
 
 
+def _room_delete_blocked_message(exc: Exception) -> str | None:
+    """Map FK/restrict delete errors to a user-facing bookings/reservations message."""
+    text = str(exc).lower()
+    if (
+        "reservation" in text
+        or "booking" in text
+        or "restricted foreign keys" in text
+        or isinstance(exc, ProtectedError)
+    ):
+        return (
+            "Cannot delete this room while bookings or other records still reference it. "
+            "Cancel or reassign related reservations first."
+        )
+    return None
+
+
 class AdminRoomViewSet(viewsets.ModelViewSet):
     """GET /rooms/, GET /rooms/{id}/, POST /rooms/, PUT/PATCH /rooms/{id}/, DELETE /rooms/{id}/, PUT /rooms/{id}/status/, POST /rooms/bulk-update/, POST /rooms/{id}/maintenance/."""
     permission_classes = [IsAuthenticated, IsAdminDashboardUser]
@@ -1444,6 +1460,10 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        blocked_msg = (
+            "Cannot delete this room while bookings or other records still reference it. "
+            "Cancel or reassign related reservations first."
+        )
         try:
             instance.delete()
         except ProtectedError as exc:
@@ -1451,14 +1471,19 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             return _api_response(
                 success=False,
                 data={"detail": "protected"},
-                message=(
-                    "Cannot delete this room while bookings or other records still reference it. "
-                    "Cancel or reassign related reservations first."
-                ),
+                message=blocked_msg,
                 status_code=status.HTTP_409_CONFLICT,
             )
         except IntegrityError as exc:
             logger.warning("admin room delete integrity: %s", exc)
+            friendly = _room_delete_blocked_message(exc)
+            if friendly:
+                return _api_response(
+                    success=False,
+                    data={"detail": "protected"},
+                    message=friendly,
+                    status_code=status.HTTP_409_CONFLICT,
+                )
             return _api_response(
                 success=False,
                 data={"detail": "integrity"},
