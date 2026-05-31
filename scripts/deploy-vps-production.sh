@@ -146,10 +146,17 @@ deploy_backend() {
 deploy_frontend() {
   log "Frontend: npm ci + web:build..."
   local dist_build="$ROOT_DIR/mobile/dist.build"
+  local mobile_cache="$ROOT_DIR/mobile/.cache"
   rm -rf "$dist_build"
+  # Metro writes to \$TMPDIR; shared /tmp caches from other users cause EACCES for stayline.
+  sudo rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
+  sudo -u stayline mkdir -p "$mobile_cache/tmp"
   sudo -u stayline bash -lc "
     set -e
     cd '$ROOT_DIR/mobile'
+    export TMPDIR='$mobile_cache/tmp'
+    export CI=1
+    export EXPO_PLATFORM=web
     npm ci
     EXPO_PUBLIC_API_URL='$EXPO_API_URL' \
     EXPO_PUBLIC_WEB_URL='$EXPO_WEB_URL' \

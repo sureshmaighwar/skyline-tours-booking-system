@@ -124,7 +124,7 @@ Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
 | `ssh: no key found` | Empty or truncated `PROD_SSH_KEY` | Re-paste full private key with `BEGIN`/`END` lines |
 | `Missing GitHub secrets` | Secret not set in repo **or** `production` environment | Add all five secrets where the deploy job reads them |
 | `fatal: could not read Username for 'https://github.com'` | VPS git remote is HTTPS without stored credentials | Run `bash scripts/setup-vps-git-deploy-key.sh` on VPS; add deploy key on GitHub |
-| `must be owner of table` | DB tables owned by `postgres`, app user is `POSTGRES_USER` | `sudo bash scripts/fix-postgres-ownership.sh` on VPS; deploy user needs `sudo -u postgres psql` |
+| `EACCES` on `/tmp/metro-file-map` | Metro cache in `/tmp` owned by another user | Fixed in deploy script via `TMPDIR=mobile/.cache/tmp`; re-run deploy |
 
 After fixing secrets, re-run: **Actions → Deploy Production → Run workflow**.
 
