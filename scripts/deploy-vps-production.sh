@@ -22,13 +22,31 @@ ROLLBACK_ACTIVE=0
 
 log() { echo "[deploy] $*"; }
 
+# Git runs as stayline (repo owner); HTTPS remotes prompt for password in CI — use SSH deploy key.
+git_as_stayline() {
+  local cmd="$1"
+  sudo -u stayline env GIT_TERMINAL_PROMPT=0 bash -lc "
+    set -e
+    cd '$ROOT_DIR'
+    git config --global --add safe.directory '$ROOT_DIR' 2>/dev/null || true
+    if [ -f /home/stayline/.ssh/github_deploy ]; then
+      export GIT_SSH_COMMAND='ssh -i /home/stayline/.ssh/github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
+    fi
+    $cmd
+  "
+}
+
+current_git_sha() {
+  sudo -u stayline git -C "$ROOT_DIR" rev-parse "$1"
+}
+
 rollback() {
   if [ "$ROLLBACK_ACTIVE" -eq 0 ]; then
     return
   fi
   log "ROLLBACK: restoring previous release..."
   if [ -n "$PREV_GIT_SHA" ]; then
-    git reset --hard "$PREV_GIT_SHA" || true
+    git_as_stayline "git reset --hard '$PREV_GIT_SHA'" || true
   fi
   if [ -d "$ROOT_DIR/mobile/dist.prev" ]; then
     rm -rf "$ROOT_DIR/mobile/dist"
@@ -91,9 +109,8 @@ snapshot_frontend() {
 
 pull_code() {
   log "Pulling origin/$GIT_BRANCH..."
-  git fetch origin "$GIT_BRANCH"
-  git reset --hard "origin/$GIT_BRANCH"
-  log "Now at $(git log -1 --oneline)"
+  git_as_stayline "git fetch origin '$GIT_BRANCH' && git reset --hard 'origin/$GIT_BRANCH'"
+  log "Now at $(sudo -u stayline git -C '$ROOT_DIR' log -1 --oneline)"
 }
 
 deploy_backend() {
@@ -165,12 +182,12 @@ cleanup_success() {
   rm -rf "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old"
   trap - ERR
   ROLLBACK_ACTIVE=0
-  log "Deploy succeeded at $(git rev-parse --short HEAD)"
+  log "Deploy succeeded at $(current_git_sha --short HEAD)"
   log "DB backup: $BACKUP_FILE"
 }
 
 main() {
-  PREV_GIT_SHA="$(git rev-parse HEAD)"
+  PREV_GIT_SHA="$(current_git_sha HEAD)"
   ROLLBACK_ACTIVE=1
   preflight
   backup_database

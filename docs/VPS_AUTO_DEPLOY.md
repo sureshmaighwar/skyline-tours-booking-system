@@ -69,7 +69,21 @@ ssh -i deploy_github deploy@staylinebooking.com "echo ok"
 
 ## Server prerequisites
 
-- `deploy` user with repo ACLs and passwordless sudo for `systemctl restart stayline-gunicorn`, `nginx -t`, `systemctl reload nginx`, and `sudo -u stayline` for backend/npm
+- `deploy` user with repo ACLs and passwordless sudo for `systemctl restart stayline-gunicorn`, `nginx -t`, `systemctl reload nginx`, and `sudo -u stayline` for backend/npm/git
+- **GitHub read access on VPS (one-time):** HTTPS `git pull` prompts for a password and fails in CI. Run once as root:
+
+```bash
+cd /var/www/stayline/skyline_booking
+bash scripts/setup-vps-git-deploy-key.sh
+```
+
+Add the printed public key under **GitHub repo → Settings → Deploy keys** (read-only). Then verify:
+
+```bash
+sudo -u stayline env GIT_SSH_COMMAND="ssh -i /home/stayline/.ssh/github_deploy -o IdentitiesOnly=yes" \
+  git -C /var/www/stayline/skyline_booking fetch origin main
+```
+
 - `backend/.venv`, Node 18+, `pg_dump`, `.env` at repo root
 - Nginx `root` → `mobile/dist`
 
@@ -109,7 +123,7 @@ Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
 | `no such host` / DNS lookup failed | Wrong `PROD_HOST` | Use `staylinebooking.com` or server IP `63.250.35.10` |
 | `ssh: no key found` | Empty or truncated `PROD_SSH_KEY` | Re-paste full private key with `BEGIN`/`END` lines |
 | `Missing GitHub secrets` | Secret not set in repo **or** `production` environment | Add all five secrets where the deploy job reads them |
-| `Permission denied (publickey)` | Public key not on VPS | Add matching `.pub` to `deploy` user `authorized_keys` |
+| `fatal: could not read Username for 'https://github.com'` | VPS git remote is HTTPS without stored credentials | Run `bash scripts/setup-vps-git-deploy-key.sh` on VPS; add deploy key on GitHub |
 
 After fixing secrets, re-run: **Actions → Deploy Production → Run workflow**.
 
