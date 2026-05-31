@@ -5,7 +5,8 @@ name: Deploy Production
 
 on:
   workflow_run:
-    workflows: ["Frontend tests"]
+    # Run after Backend tests (usually the slower job). Gate waits for Frontend too.
+    workflows: ["Backend tests"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -57,25 +58,59 @@ jobs:
               { name: 'Backend tests', file: 'backend-test.yml' },
               { name: 'Frontend tests', file: 'frontend-test.yml' },
             ];
-            for (const wf of workflows) {
-              const { data } = await github.rest.actions.listWorkflowRuns({
-                owner,
-                repo,
-                workflow_id: wf.file,
-                head_sha: headSha,
-                per_page: 10,
-              });
-              const success = data.workflow_runs.some(
-                (run) => run.conclusion === 'success' && run.head_sha === headSha
-              );
-              if (!success) {
-                core.info(`Waiting: ${wf.name} not successful yet for ${headSha}`);
+            const maxAttempts = 36;
+            const delayMs = 10000;
+
+            async function checkWorkflows() {
+              for (const wf of workflows) {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner,
+                  repo,
+                  workflow_id: wf.file,
+                  head_sha: headSha,
+                  per_page: 10,
+                });
+                const runs = data.workflow_runs.filter((run) => run.head_sha === headSha);
+                if (runs.some((run) => run.conclusion === 'success')) {
+                  continue;
+                }
+                if (
+                  runs.some((run) =>
+                    ['failure', 'cancelled', 'timed_out', 'action_required'].includes(
+                      run.conclusion
+                    )
+                  )
+                ) {
+                  return { state: 'failed', name: wf.name };
+                }
+                return { state: 'pending', name: wf.name };
+              }
+              return { state: 'ok' };
+            }
+
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+              const result = await checkWorkflows();
+              if (result.state === 'ok') {
+                core.setOutput('should_deploy', 'true');
+                core.setOutput('head_sha', headSha);
+                core.info(`Both test workflows passed for ${headSha} (attempt ${attempt})`);
+                return;
+              }
+              if (result.state === 'failed') {
+                core.warning(`${result.name} failed for ${headSha}; deploy skipped`);
                 core.setOutput('should_deploy', 'false');
                 return;
               }
+              core.info(
+                `Attempt ${attempt}/${maxAttempts}: waiting for ${result.name} on ${headSha}`
+              );
+              if (attempt < maxAttempts) {
+                await new Promise((resolve) => setTimeout(resolve, delayMs));
+              }
             }
-            core.setOutput('should_deploy', 'true');
-            core.setOutput('head_sha', headSha);
+
+            core.warning(`Timed out waiting for all tests on ${headSha}; deploy skipped`);
+            core.setOutput('should_deploy', 'false');
 
   deploy:
     needs: gate
