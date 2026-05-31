@@ -238,6 +238,33 @@ class TestAdminRoomsAPI:
         assert Room.objects.get(room_number="5041").is_available is False
         assert Room.objects.get(room_number="S01").is_available is True
 
+    def test_import_commit_uses_filesystem_preview_when_cache_cleared(self, admin_client):
+        from django.core.cache import cache
+
+        from apps.admin.views import _delete_room_import_preview
+
+        RoomFactory(room_number="5041", is_available=True)
+        buf = _make_rate_workbook()
+        preview = admin_client.post(
+            "/api/admin/rooms/import/preview/",
+            {
+                "file": ("rates.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                "replace_inventory": "true",
+            },
+            format="multipart",
+        )
+        assert preview.status_code == status.HTTP_200_OK
+        token = (preview.json().get("data") or preview.json()).get("import_token")
+        cache.delete(f"admin_room_import:{token}")
+        commit = admin_client.post(
+            "/api/admin/rooms/import/commit/",
+            {"import_token": token, "replace_inventory": "true"},
+            format="multipart",
+        )
+        assert commit.status_code == status.HTTP_200_OK
+        assert Room.objects.get(room_number="5041").is_available is False
+        _delete_room_import_preview(token)
+
     def test_upsert_room_types_from_catalog(self):
         from apps.rooms.inventory_import import upsert_room_types_from_catalog
 

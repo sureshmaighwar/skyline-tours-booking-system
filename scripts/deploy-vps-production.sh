@@ -179,6 +179,7 @@ deploy_backend() {
     source .venv/bin/activate
     pip install -r requirements.txt -q
     python manage.py migrate --noinput
+    mkdir -p tmp/room_import_previews
     python manage.py collectstatic --noinput
   "
   log "Restarting stayline-gunicorn..."

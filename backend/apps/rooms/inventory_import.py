@@ -14,6 +14,7 @@ from typing import Any
 from django.core.cache import cache
 from django.db import transaction
 
+from apps.core.pg_sequences import fix_import_related_sequences
 from apps.bookings.models import Platform, Reservation, RoomPlatform
 from apps.rooms.catalog_seed import ensure_floors_for_building, get_or_create_default_building
 from apps.rooms.models import Room, RoomStatus, RoomType
@@ -368,7 +369,10 @@ def prune_empty_non_catalog_types(
         if rt.rooms.exists():
             continue
         removed.append(rt.type)
-        rt.delete()
+        try:
+            rt.delete()
+        except Exception:
+            logger.warning("Could not delete orphan room type %s during import", rt.type, exc_info=True)
     return removed
 
 
@@ -512,6 +516,11 @@ def commit_inventory_import(
     deactivate_legacy = opts["deactivate_legacy"]
     deactivate_non_catalog = opts["deactivate_non_catalog"]
     with_platform_prices = opts["with_platform_prices"]
+
+    try:
+        fix_import_related_sequences()
+    except Exception:
+        logger.warning("Could not repair PostgreSQL sequences before import", exc_info=True)
 
     catalog = catalog or DEFAULT_INVENTORY
     preview = preview_inventory_import(

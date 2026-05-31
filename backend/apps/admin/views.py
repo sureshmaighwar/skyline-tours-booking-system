@@ -4,6 +4,7 @@ All under /api/admin/. Permissions: IsAdminDashboardUser; role change & settings
 """
 import csv
 import io
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -135,6 +136,62 @@ BOOKING_COM_IMPORT_MAX_CACHE_ROWS = 8000
 ROOM_IMPORT_CACHE_PREFIX = "admin_room_import:"
 ROOM_IMPORT_CACHE_TTL = 30 * 60
 ROOM_IMPORT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _room_import_preview_dir() -> Path:
+    base = Path(getattr(settings, "BASE_DIR", Path.cwd()))
+    return base / "tmp" / "room_import_previews"
+
+
+def _save_room_import_preview(token: str, payload: dict) -> None:
+    """Filesystem fallback when Redis cache is unavailable or lost between workers."""
+    try:
+        directory = _room_import_preview_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{token}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    except Exception:
+        logger.warning("Room import preview file write failed (token=%s)", token[:8], exc_info=True)
+
+
+def _load_room_import_preview(token: str) -> dict | None:
+    try:
+        path = _room_import_preview_dir() / f"{token}.json"
+        if not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        logger.warning("Room import preview file read failed (token=%s)", token[:8], exc_info=True)
+        return None
+
+
+def _delete_room_import_preview(token: str) -> None:
+    try:
+        path = _room_import_preview_dir() / f"{token}.json"
+        path.unlink(missing_ok=True)
+    except Exception:
+        logger.debug("Room import preview file delete failed (token=%s)", token[:8], exc_info=True)
+
+
+def _catalog_rows_from_cache_payload(raw_catalog: list) -> list:
+    catalog = []
+    for row in raw_catalog:
+        if not row or len(row) < 8:
+            continue
+        catalog.append(
+            (
+                row[0],
+                int(row[1]),
+                Decimal(str(row[2])),
+                row[3],
+                row[4],
+                int(row[5]),
+                Decimal(str(row[6])),
+                int(row[7]),
+            )
+        )
+    return catalog
 
 
 AMENITIES_LIST_CACHE_KEY = "rooms:amenities:list:v4"
@@ -1709,6 +1766,7 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             "options": options,
         }
         cache.set(cache_key, cache_payload, ROOM_IMPORT_CACHE_TTL)
+        _save_room_import_preview(token, cache_payload)
         if cache.get(cache_key) is None:
             logger.warning(
                 "Room import preview cache write failed (token=%s). "
@@ -1729,6 +1787,8 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         request_options = dict(req_opts.validated_data)
 
         cached = cache.get(f"{ROOM_IMPORT_CACHE_PREFIX}{token}") if token else None
+        if not cached and token:
+            cached = _load_room_import_preview(token)
         if not cached:
             upload = request.FILES.get("file")
             if upload:
@@ -1742,22 +1802,19 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 )
             options = merge_import_commit_options(None, request_options)
         else:
-            raw_catalog = cached["catalog"]
-            catalog = [
-                (
-                    row[0],
-                    int(row[1]),
-                    Decimal(str(row[2])),
-                    row[3],
-                    row[4],
-                    int(row[5]),
-                    Decimal(str(row[6])),
-                    int(row[7]),
-                )
-                for row in raw_catalog
-            ]
+            catalog = _catalog_rows_from_cache_payload(cached.get("catalog") or [])
+            if not catalog:
+                upload = request.FILES.get("file")
+                if upload:
+                    parsed = parse_rate_spreadsheet_with_meta(upload)
+                    catalog = parsed["catalog"]
+                else:
+                    return _api_response(
+                        success=False,
+                        message="Import preview data is invalid or empty. Upload the file again.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
             options = merge_import_commit_options(cached.get("options"), request_options)
-            cache.delete(f"{ROOM_IMPORT_CACHE_PREFIX}{token}")
         options = normalize_import_options(options)
         logger.info(
             "Room import commit token=%s cached=%s replace=%s deactivate_non_catalog=%s skip_existing=%s",
@@ -1771,13 +1828,16 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             result = commit_inventory_import(catalog=catalog, options=options)
         except Exception as exc:
             logger.exception("Room import commit failed")
-            from django.db import IntegrityError, ProgrammingError
+            from django.db import ProgrammingError
 
             if isinstance(exc, (IntegrityError, ProgrammingError)):
+                detail = str(exc).strip()
                 message = (
-                    "Import failed due to a database constraint or missing table. "
-                    "Run `python manage.py migrate rooms` and ensure building area > 0."
+                    "Import failed due to a database constraint (often a stale PostgreSQL sequence after restore). "
+                    "On the server run: python manage.py fix_pg_sequences --import-only"
                 )
+                if detail:
+                    message = f"{message} Detail: {detail[:400]}"
             else:
                 message = f"Import failed: {exc}"
             return _api_response(
@@ -1785,6 +1845,9 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 message=message,
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
+        if token:
+            cache.delete(f"{ROOM_IMPORT_CACHE_PREFIX}{token}")
+            _delete_room_import_preview(token)
         _invalidate_room_inventory_cache("import")
         return _api_response(success=True, data=result, message="Import completed.")
 

@@ -46,6 +46,7 @@ Thumbs.db
 *.db
 media/
 staticfiles/
+backend/tmp/
 *.pot
 *.mo
 
