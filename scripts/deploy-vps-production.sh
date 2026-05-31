@@ -136,6 +136,12 @@ ensure_db_ownership() {
 }
 
 install_gunicorn_systemd() {
+  local fix_script="$ROOT_DIR/scripts/restart-gunicorn-vps.sh"
+  if [ -f "$fix_script" ]; then
+    log "Ensuring Gunicorn on 127.0.0.1:8001 (clear port + remove override)..."
+    sudo /usr/bin/bash "$fix_script"
+    return 0
+  fi
   local src="$ROOT_DIR/backend/deploy/stayline-gunicorn.service"
   local dst="/etc/systemd/system/stayline-gunicorn.service"
   if [ ! -f "$src" ]; then

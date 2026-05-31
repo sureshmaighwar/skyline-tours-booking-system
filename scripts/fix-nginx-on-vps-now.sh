@@ -15,7 +15,10 @@ echo "[fix] Remove duplicate nginx site symlink if present"
 rm -f /etc/nginx/sites-enabled/stayline
 
 echo "[fix] Gunicorn -> 127.0.0.1:8001 (no unix socket / AppArmor issues)"
-bash "$ROOT/scripts/install-gunicorn-systemd.sh"
+if ! bash "$ROOT/scripts/restart-gunicorn-vps.sh"; then
+  echo "[fix] Gunicorn restart failed — see errors above"
+  exit 1
+fi
 
 echo "[fix] Nginx site from repo template (TCP upstream)"
 bash "$ROOT/scripts/install-nginx-stayline-vps.sh"
