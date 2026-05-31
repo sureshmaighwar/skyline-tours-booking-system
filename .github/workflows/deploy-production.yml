@@ -113,28 +113,26 @@ jobs:
             exit 1
           fi
 
-      - name: Prepare SSH key
+      - name: Deploy to production (SSH)
         env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
           PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_APP_DIR: ${{ secrets.PROD_APP_DIR }}
         run: |
+          set -euo pipefail
           install -m 700 -d ~/.ssh
           printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/prod_deploy_key
           chmod 600 ~/.ssh/prod_deploy_key
-
-      - name: Deploy to production (SSH)
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          key_path: ~/.ssh/prod_deploy_key
-          port: 22
-          timeout: 60s
-          command_timeout: 15m
-          script: |
-            set -e
-            cd ${{ secrets.PROD_APP_DIR }}
-            test -f scripts/deploy-vps-production.sh || { echo "deploy-vps-production.sh missing"; exit 1; }
-            bash scripts/deploy-vps-production.sh
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/prod_deploy_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            "${PROD_USER}@${PROD_HOST}" \
+            "set -e
+          cd '${PROD_APP_DIR}'
+          test -f scripts/deploy-vps-production.sh || { echo 'deploy-vps-production.sh missing'; exit 1; }
+          bash scripts/deploy-vps-production.sh"
 
       - name: Health check
         run: |
