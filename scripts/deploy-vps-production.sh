@@ -213,9 +213,9 @@ deploy_frontend() {
 reload_nginx() {
   fix_gunicorn_socket_permissions
   local install_nginx="$ROOT_DIR/scripts/install-nginx-stayline-vps.sh"
-  if [ -x "$install_nginx" ] || [ -f "$install_nginx" ]; then
+  if [ -f "$install_nginx" ]; then
     log "Nginx: install site config + reload..."
-    sudo bash "$install_nginx"
+    sudo /usr/bin/bash "$install_nginx"
   else
     sudo /usr/sbin/nginx -t
     sudo /usr/bin/systemctl reload nginx

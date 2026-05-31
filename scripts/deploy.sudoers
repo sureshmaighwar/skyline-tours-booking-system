@@ -2,9 +2,20 @@
 #   sudo cp scripts/deploy.sudoers /etc/sudoers.d/deploy
 #   sudo chmod 440 /etc/sudoers.d/deploy
 #   sudo visudo -c
+#
+# Test as deploy: sudo -n /usr/sbin/nginx -t
 
 Defaults:deploy !requiretty
 
 deploy ALL=(stayline) NOPASSWD: ALL
 deploy ALL=(postgres) NOPASSWD: /usr/bin/psql
-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn, /usr/bin/systemctl reload nginx, /usr/sbin/nginx -t, /usr/sbin/nginx, /usr/bin/rm, /usr/bin/chown, /usr/bin/chmod, /usr/bin/journalctl, /usr/bin/tail, /var/www/stayline/skyline_booking/scripts/install-nginx-stayline-vps.sh
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx
+deploy ALL=(root) NOPASSWD: /usr/sbin/nginx -t
+deploy ALL=(root) NOPASSWD: /usr/sbin/nginx
+deploy ALL=(root) NOPASSWD: /usr/bin/rm
+deploy ALL=(root) NOPASSWD: /usr/bin/chown
+deploy ALL=(root) NOPASSWD: /usr/bin/chmod
+deploy ALL=(root) NOPASSWD: /usr/bin/journalctl
+deploy ALL=(root) NOPASSWD: /usr/bin/tail
+deploy ALL=(root) NOPASSWD: /usr/bin/bash /var/www/stayline/skyline_booking/scripts/install-nginx-stayline-vps.sh
