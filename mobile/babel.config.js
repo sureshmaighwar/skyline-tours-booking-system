@@ -5,12 +5,18 @@
  * and scripts/export-web.js — `expo export -p web` alone does not set it).
  */
 module.exports = function (api) {
-  api.cache.using(() => process.env.EXPO_PLATFORM || "");
+  api.cache.using(
+    () =>
+      `${process.env.EXPO_PLATFORM || ""}:${process.env.NODE_ENV || ""}:${process.env.JEST_WORKER_ID ? "jest" : ""}`
+  );
 
-  const isWeb = process.env.EXPO_PLATFORM === "web";
+  const skipNativeWind =
+    process.env.EXPO_PLATFORM === "web" ||
+    process.env.NODE_ENV === "test" ||
+    Boolean(process.env.JEST_WORKER_ID);
   const plugins = [
-    // Skip NativeWind on web: PostCSS async plugins break Metro sync transform; web uses fallback CSS.
-    ...(isWeb ? [] : ["nativewind/babel"]),
+    // Skip NativeWind on web/Jest: PostCSS async plugins break sync Babel transform.
+    ...(skipNativeWind ? [] : ["nativewind/babel"]),
     [
       "module-resolver",
       {

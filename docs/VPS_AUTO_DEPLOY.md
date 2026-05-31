@@ -26,7 +26,7 @@ Each deploy: **DB backup** → git pull → **migrate** → collectstatic → gu
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | `ENABLE_PRODUCTION_DEPLOY` | `true` / `false` | Pause auto-deploy without disabling tests |
-| `ENABLE_DOCKER_HUB_PUSH` | `false` | Skip Docker Hub job (VPS does not use Hub images) |
+| `ENABLE_DOCKER_HUB_PUSH` | `true` | Push backend/db/frontend images to Docker Hub after backend tests pass |
 
 ## Server prerequisites
 

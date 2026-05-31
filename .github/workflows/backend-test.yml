@@ -177,5 +177,9 @@ jobs:
           file: ./docker/frontend/Dockerfile
           push: true
           tags: ${{ steps.tag.outputs.FRONTEND_TAGS }}
+          build-args: |
+            EXPO_PUBLIC_API_URL=https://staylinebooking.com/api
+            EXPO_PUBLIC_WS_URL=wss://staylinebooking.com/ws
+            EXPO_PUBLIC_WEB_URL=https://staylinebooking.com
           cache-from: type=gha
           cache-to: type=gha,mode=max
