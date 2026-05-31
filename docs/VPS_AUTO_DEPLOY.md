@@ -69,7 +69,7 @@ ssh -i deploy_github deploy@staylinebooking.com "echo ok"
 
 ## Server prerequisites
 
-- `deploy` user with repo ACLs and passwordless sudo for `systemctl restart stayline-gunicorn`, `nginx -t`, `systemctl reload nginx`, and `sudo -u stayline` for backend/npm/git
+- `deploy` user with repo ACLs and passwordless sudo for `systemctl restart stayline-gunicorn`, `nginx -t`, `systemctl reload nginx`, `sudo -u stayline`, and **`sudo -u postgres psql`** (migrations ownership fix)
 - **GitHub read access on VPS (one-time):** HTTPS `git pull` prompts for a password and fails in CI. Run once as root:
 
 ```bash
@@ -124,6 +124,7 @@ Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
 | `ssh: no key found` | Empty or truncated `PROD_SSH_KEY` | Re-paste full private key with `BEGIN`/`END` lines |
 | `Missing GitHub secrets` | Secret not set in repo **or** `production` environment | Add all five secrets where the deploy job reads them |
 | `fatal: could not read Username for 'https://github.com'` | VPS git remote is HTTPS without stored credentials | Run `bash scripts/setup-vps-git-deploy-key.sh` on VPS; add deploy key on GitHub |
+| `must be owner of table` | DB tables owned by `postgres`, app user is `POSTGRES_USER` | `sudo bash scripts/fix-postgres-ownership.sh` on VPS; deploy user needs `sudo -u postgres psql` |
 
 After fixing secrets, re-run: **Actions → Deploy Production → Run workflow**.
 

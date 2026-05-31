@@ -24,16 +24,19 @@ log() { echo "[deploy] $*"; }
 
 # Git runs as stayline (repo owner); HTTPS remotes prompt for password in CI — use SSH deploy key.
 git_as_stayline() {
-  local cmd="$1"
-  sudo -u stayline env GIT_TERMINAL_PROMPT=0 bash -lc "
-    set -e
-    cd '$ROOT_DIR'
-    git config --global --add safe.directory '$ROOT_DIR' 2>/dev/null || true
-    if [ -f /home/stayline/.ssh/github_deploy ]; then
-      export GIT_SSH_COMMAND='ssh -i /home/stayline/.ssh/github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
-    fi
-    $cmd
-  "
+  sudo -u stayline env \
+    GIT_TERMINAL_PROMPT=0 \
+    REPO_ROOT="$ROOT_DIR" \
+    GIT_CMD="$1" \
+    bash -s <<'EOF'
+set -e
+cd "$REPO_ROOT"
+git config --global --add safe.directory "$REPO_ROOT" 2>/dev/null || true
+if [ -f /home/stayline/.ssh/github_deploy ]; then
+  export GIT_SSH_COMMAND="ssh -i /home/stayline/.ssh/github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+fi
+eval "$GIT_CMD"
+EOF
 }
 
 current_git_sha() {
@@ -110,11 +113,17 @@ snapshot_frontend() {
 pull_code() {
   log "Pulling origin/$GIT_BRANCH..."
   git_as_stayline "git fetch origin '$GIT_BRANCH' && git reset --hard 'origin/$GIT_BRANCH'"
-  log "Now at $(sudo -u stayline git -C '$ROOT_DIR' log -1 --oneline)"
+  log "Now at $(sudo -u stayline git -C "$ROOT_DIR" log -1 --oneline)"
+}
+
+ensure_db_ownership() {
+  log "PostgreSQL ownership check..."
+  bash "$ROOT_DIR/scripts/fix-postgres-ownership.sh"
 }
 
 deploy_backend() {
   log "Backend: pip, migrate, collectstatic..."
+  ensure_db_ownership
   sudo -u stayline bash -lc "
     set -e
     cd '$ROOT_DIR/backend'
