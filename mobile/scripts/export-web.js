@@ -6,9 +6,16 @@
  *        npm run web:build
  */
 const path = require("path");
+const fs = require("fs");
 const { spawnSync } = require("child_process");
 
 const mobileRoot = path.join(__dirname, "..");
+const expoBin = path.join(
+  mobileRoot,
+  "node_modules",
+  ".bin",
+  process.platform === "win32" ? "expo.cmd" : "expo"
+);
 const ensure = spawnSync(process.execPath, [path.join(__dirname, "ensure-brand-assets.cjs")], {
   cwd: mobileRoot,
   stdio: "inherit",
@@ -18,11 +25,19 @@ if (ensure.status !== 0 && ensure.status != null) {
 }
 
 const extra = process.argv.slice(2);
-const args = ["expo", "export", "-p", "web", ...extra];
-const r = spawnSync("npx", args, {
-  cwd: mobileRoot,
-  stdio: "inherit",
-  shell: true,
-  env: { ...process.env, EXPO_PLATFORM: "web" },
-});
+const exportArgs = ["export", "-p", "web", ...extra];
+const exportEnv = { ...process.env, EXPO_PLATFORM: "web" };
+
+const r = fs.existsSync(expoBin)
+  ? spawnSync(expoBin, exportArgs, {
+      cwd: mobileRoot,
+      stdio: "inherit",
+      env: exportEnv,
+    })
+  : spawnSync("npx", ["expo", ...exportArgs], {
+      cwd: mobileRoot,
+      stdio: "inherit",
+      shell: true,
+      env: exportEnv,
+    });
 process.exit(r.status != null ? r.status : 1);
