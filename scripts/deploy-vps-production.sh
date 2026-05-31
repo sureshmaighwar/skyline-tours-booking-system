@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# VPS production deploy: backup DB, pull code, migrate, rebuild frontend, health check, rollback on failure.
+# Usage: bash scripts/deploy-vps-production.sh
+# Run as deploy user (GitHub Actions) or manually from repo root on the server.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT_DIR"
+
+BACKUP_DIR="${BACKUP_DIR:-$ROOT_DIR/backups}"
+KEEP_BACKUPS="${KEEP_BACKUPS:-5}"
+HEALTH_URL="${PROD_HEALTH_URL:-https://staylinebooking.com}"
+EXPO_API_URL="${EXPO_PUBLIC_API_URL:-https://staylinebooking.com/api}"
+EXPO_WEB_URL="${EXPO_PUBLIC_WEB_URL:-https://staylinebooking.com}"
+GIT_BRANCH="${DEPLOY_GIT_BRANCH:-main}"
+
+PREV_GIT_SHA=""
+BACKUP_FILE=""
+ROLLBACK_ACTIVE=0
+
+log() { echo "[deploy] $*"; }
+
+rollback() {
+  if [ "$ROLLBACK_ACTIVE" -eq 0 ]; then
+    return
+  fi
+  log "ROLLBACK: restoring previous release..."
+  if [ -n "$PREV_GIT_SHA" ]; then
+    git reset --hard "$PREV_GIT_SHA" || true
+  fi
+  if [ -d "$ROOT_DIR/mobile/dist.prev" ]; then
+    rm -rf "$ROOT_DIR/mobile/dist"
+    mv "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist"
+    sudo chown -R stayline:www-data "$ROOT_DIR/mobile/dist" 2>/dev/null || true
+  fi
+  sudo systemctl restart stayline-gunicorn 2>/dev/null || true
+  sudo nginx -t && sudo systemctl reload nginx 2>/dev/null || true
+  log "ROLLBACK complete. DB backup (if any): ${BACKUP_FILE:-none}"
+  exit 1
+}
+
+trap rollback ERR
+
+preflight() {
+  log "Pre-flight checks..."
+  [ -f "$ROOT_DIR/.env" ] || { echo "Missing .env in $ROOT_DIR"; exit 1; }
+  [ -d "$ROOT_DIR/backend/.venv" ] || { echo "Missing backend/.venv"; exit 1; }
+  command -v node >/dev/null || { echo "node not found"; exit 1; }
+  command -v npm >/dev/null || { echo "npm not found"; exit 1; }
+  command -v pg_dump >/dev/null || { echo "pg_dump not found"; exit 1; }
+  systemctl is-active --quiet stayline-gunicorn || log "WARN: stayline-gunicorn not active yet"
+}
+
+backup_database() {
+  log "Database backup..."
+  mkdir -p "$BACKUP_DIR"
+  if [ -f "$ROOT_DIR/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$ROOT_DIR/.env"
+    set +a
+  fi
+  local db_name="${POSTGRES_DB:-skyline_booking}"
+  local db_user="${POSTGRES_USER:-postgres}"
+  local db_host="${POSTGRES_HOST:-localhost}"
+  local ts
+  ts="$(date +%Y%m%d_%H%M%S)"
+  BACKUP_FILE="$BACKUP_DIR/skyline_${ts}.sql.gz"
+  PGPASSWORD="${POSTGRES_PASSWORD:-postgres}" pg_dump \
+    -h "$db_host" -U "$db_user" -d "$db_name" \
+    --no-owner --no-acl | gzip > "$BACKUP_FILE"
+  log "Backup saved: $BACKUP_FILE"
+  mapfile -t old_backups < <(ls -1t "$BACKUP_DIR"/skyline_*.sql.gz 2>/dev/null || true)
+  if [ "${#old_backups[@]}" -gt "$KEEP_BACKUPS" ]; then
+    for ((i = KEEP_BACKUPS; i < ${#old_backups[@]}; i++)); do
+      rm -f "${old_backups[$i]}"
+      log "Removed old backup: ${old_backups[$i]}"
+    done
+  fi
+}
+
+snapshot_frontend() {
+  if [ -d "$ROOT_DIR/mobile/dist" ]; then
+    rm -rf "$ROOT_DIR/mobile/dist.prev"
+    cp -a "$ROOT_DIR/mobile/dist" "$ROOT_DIR/mobile/dist.prev"
+    log "Frontend snapshot: mobile/dist.prev"
+  fi
+}
+
+pull_code() {
+  log "Pulling origin/$GIT_BRANCH..."
+  git fetch origin "$GIT_BRANCH"
+  git reset --hard "origin/$GIT_BRANCH"
+  log "Now at $(git log -1 --oneline)"
+}
+
+deploy_backend() {
+  log "Backend: pip, migrate, collectstatic..."
+  sudo -u stayline bash -lc "
+    set -e
+    cd '$ROOT_DIR/backend'
+    source .venv/bin/activate
+    pip install -r requirements.txt -q
+    python manage.py migrate --noinput
+    python manage.py collectstatic --noinput
+  "
+  log "Restarting stayline-gunicorn..."
+  sudo systemctl restart stayline-gunicorn
+  for _ in $(seq 1 30); do
+    if [ -S "$ROOT_DIR/backend/gunicorn.sock" ]; then
+      break
+    fi
+    sleep 1
+  done
+  [ -S "$ROOT_DIR/backend/gunicorn.sock" ] || { echo "gunicorn.sock missing after restart"; exit 1; }
+}
+
+deploy_frontend() {
+  log "Frontend: npm ci + web:build..."
+  local dist_build="$ROOT_DIR/mobile/dist.build"
+  rm -rf "$dist_build"
+  sudo -u stayline bash -lc "
+    set -e
+    cd '$ROOT_DIR/mobile'
+    npm ci
+    EXPO_PUBLIC_API_URL='$EXPO_API_URL' \
+    EXPO_PUBLIC_WEB_URL='$EXPO_WEB_URL' \
+    npm run web:build
+  "
+  if [ -d "$ROOT_DIR/mobile/dist" ]; then
+    rm -rf "$dist_build"
+    mv "$ROOT_DIR/mobile/dist" "$dist_build"
+  else
+    echo "Expected mobile/dist after web:build"
+    exit 1
+  fi
+  rm -rf "$ROOT_DIR/mobile/dist.old"
+  if [ -d "$ROOT_DIR/mobile/dist.prev" ]; then
+    mv "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old"
+  fi
+  mv "$dist_build" "$ROOT_DIR/mobile/dist"
+  sudo chown -R stayline:www-data "$ROOT_DIR/mobile/dist"
+  sudo chmod -R u=rwX,g=rX,o=rX "$ROOT_DIR/mobile/dist"
+  log "Frontend dist swapped"
+}
+
+reload_nginx() {
+  sudo nginx -t
+  sudo systemctl reload nginx
+}
+
+health_check() {
+  log "Health checks..."
+  sleep 3
+  curl -sf "${HEALTH_URL}/api/health/" >/dev/null
+  local home_code
+  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/")"
+  [ "$home_code" = "200" ] || { echo "Homepage HTTP $home_code"; exit 1; }
+  log "Health OK"
+}
+
+cleanup_success() {
+  rm -rf "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old"
+  trap - ERR
+  ROLLBACK_ACTIVE=0
+  log "Deploy succeeded at $(git rev-parse --short HEAD)"
+  log "DB backup: $BACKUP_FILE"
+}
+
+main() {
+  PREV_GIT_SHA="$(git rev-parse HEAD)"
+  ROLLBACK_ACTIVE=1
+  preflight
+  backup_database
+  snapshot_frontend
+  pull_code
+  deploy_backend
+  deploy_frontend
+  reload_nginx
+  health_check
+  cleanup_success
+}
+
+main "$@"

@@ -1,12 +1,11 @@
-# Production deploy runs only after "Backend tests" succeeds on main (no race with pytest).
-# Manual: Actions → Deploy Production → Run workflow.
+# Production deploy after Backend + Frontend tests pass on main (VPS systemd/Gunicorn).
 # Opt out: repository variable ENABLE_PRODUCTION_DEPLOY=false
 # Secrets: PROD_HOST, PROD_USER, PROD_SSH_KEY, PROD_APP_DIR, PROD_HEALTH_URL
 name: Deploy Production
 
 on:
   workflow_run:
-    workflows: ["Backend tests"]
+    workflows: ["Frontend tests"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -15,19 +14,75 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
+  gate:
+    if: vars.ENABLE_PRODUCTION_DEPLOY != 'false'
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.check.outputs.should_deploy }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
+    steps:
+      - name: Verify both test workflows passed for same commit
+        id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const event = context.payload.workflow_run;
+            if (!event) {
+              if (context.eventName === 'workflow_dispatch') {
+                const sha = context.sha;
+                core.setOutput('should_deploy', 'true');
+                core.setOutput('head_sha', sha);
+                return;
+              }
+              core.setOutput('should_deploy', 'false');
+              return;
+            }
+            if (event.conclusion !== 'success') {
+              core.setOutput('should_deploy', 'false');
+              return;
+            }
+            if (event.head_branch !== 'main') {
+              core.setOutput('should_deploy', 'false');
+              return;
+            }
+            const headSha = event.head_sha;
+            const workflows = [
+              { name: 'Backend tests', file: 'backend-test.yml' },
+              { name: 'Frontend tests', file: 'frontend-test.yml' },
+            ];
+            for (const wf of workflows) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: wf.file,
+                head_sha: headSha,
+                per_page: 10,
+              });
+              const success = data.workflow_runs.some(
+                (run) => run.conclusion === 'success' && run.head_sha === headSha
+              );
+              if (!success) {
+                core.info(`Waiting: ${wf.name} not successful yet for ${headSha}`);
+                core.setOutput('should_deploy', 'false');
+                return;
+              }
+            }
+            core.setOutput('should_deploy', 'true');
+            core.setOutput('head_sha', headSha);
+
   deploy:
-    if: >-
-      vars.ENABLE_PRODUCTION_DEPLOY != 'false' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+    needs: gate
+    if: needs.gate.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
-
       - name: Deploy to production (SSH)
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -37,15 +92,11 @@ jobs:
           script: |
             set -e
             cd ${{ secrets.PROD_APP_DIR }}
-            test -f docker-compose.yml || { echo "docker-compose.yml missing in PROD_APP_DIR"; exit 1; }
-            git fetch origin main && git reset --hard origin/main
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml build web celery celery-beat
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T web python manage.py migrate --noinput
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T web python manage.py collectstatic --noinput
+            test -f scripts/deploy-vps-production.sh || { echo "deploy-vps-production.sh missing"; exit 1; }
+            bash scripts/deploy-vps-production.sh
 
       - name: Health check
         run: |
-          sleep 15
-          curl -sf "${{ secrets.PROD_HEALTH_URL }}/api/health/" || exit 1
-        continue-on-error: true
+          sleep 10
+          curl -sf "${{ secrets.PROD_HEALTH_URL }}/api/health/"
+          curl -sf -o /dev/null -w "Homepage HTTP %{http_code}\n" "${{ secrets.PROD_HEALTH_URL }}/"

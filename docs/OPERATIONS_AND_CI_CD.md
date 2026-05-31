@@ -153,29 +153,38 @@ This inserts the missing `django_migrations` row for `0004_1` when `0005` is alr
 
 ### 7.2 `deploy-staging.yml` / `deploy-production.yml`
 
-- **Trigger:** Runs after the **Backend tests** workflow **completes successfully** on **`develop`** (staging) or **`main`** (production), so deploy never races ahead of pytest. You can also run either workflow manually (**Actions → workflow → Run workflow**).
-- **Mechanism:** SSH to server, `git pull`, `docker compose ... build`, `up -d`, `migrate`, `collectstatic`.
-- **Opt-out:** Set **`ENABLE_STAGING_DEPLOY=false`** or **`ENABLE_PRODUCTION_DEPLOY=false`** if you do not want automatic deploys (e.g. until SSH secrets exist). If unset, deploy is **allowed** when the workflow runs; missing secrets cause the SSH step to fail until you configure them or opt out.
+**Production (Stayline VPS — systemd/Gunicorn):**
 
-**Required secrets:**
+- **Trigger:** After **Frontend tests** completes on **`main`**, a gate job confirms **Backend tests** also passed for the same commit, then SSH runs **`scripts/deploy-vps-production.sh`**. Manual: **Actions → Deploy Production → Run workflow**.
+- **Mechanism:** Backup PostgreSQL → `git reset --hard origin/main` → `migrate` → `collectstatic` → restart **`stayline-gunicorn`** → `npm run web:build` → nginx reload → health check (rollback on failure).
+- **Opt-out:** Set **`ENABLE_PRODUCTION_DEPLOY=false`**. See [VPS_AUTO_DEPLOY.md](VPS_AUTO_DEPLOY.md).
+
+**Staging (Docker compose — if used):**
+
+- **Trigger:** After **Backend tests** on **`develop`**. SSH + `docker compose` build/up (see workflow file).
+- **Opt-out:** **`ENABLE_STAGING_DEPLOY=false`**.
+
+**Required secrets (production VPS):**
 
 | Secret | Purpose |
 |--------|---------|
-| `STAGING_HOST` / `PROD_HOST` | SSH host |
-| `STAGING_USER` / `PROD_USER` | SSH user |
-| `STAGING_SSH_KEY` / `PROD_SSH_KEY` | Private key |
-| `STAGING_APP_DIR` / `PROD_APP_DIR` | Directory on server that contains **`docker-compose.yml`** (usually the **`skyline_booking`** checkout root) |
-| `STAGING_HEALTH_URL` / `PROD_HEALTH_URL` | Base URL for `curl .../api/health/` |
+| `PROD_HOST` | SSH host (e.g. `server1.staylinebooking.com`) |
+| `PROD_USER` | SSH user (e.g. `deploy`) |
+| `PROD_SSH_KEY` | Private key |
+| `PROD_APP_DIR` | Repo root on server (e.g. `/var/www/stayline/skyline_booking`) |
+| `PROD_HEALTH_URL` | Base URL for health check (e.g. `https://staylinebooking.com`) |
 
-**Important:** `STAGING_APP_DIR` must be the folder where you run `docker compose -f docker-compose.yml -f docker-compose.prod.yml`, not the parent monorepo unless compose files live there.
-
-**Common failures:**
+**Common failures (VPS):**
 
 | Symptom | Check |
 |---------|--------|
-| `docker compose: command not found` | Install Docker Compose v2 plugin |
-| Git pull fails | Deploy key or branch access on server |
-| Health check fails | Firewall, Nginx, `ALLOWED_HOSTS`, TLS mismatch |
+| SSH permission denied | `deploy` user key in `authorized_keys`; `PROD_SSH_KEY` matches |
+| `deploy-vps-production.sh missing` | Push CI commit; script must exist on server after git pull |
+| `gunicorn.sock missing` | `journalctl -u stayline-gunicorn`; `.env` and DB credentials |
+| Frontend build fails | `node`/`npm` on server; disk space under `mobile/` |
+| Health check fails | `ALLOWED_HOSTS`, TLS, nginx `root` → `mobile/dist` |
+
+**Legacy Docker production** (not used on Stayline VPS): older docs referenced `docker compose` in `PROD_APP_DIR`; the current workflow uses **`deploy-vps-production.sh`** instead.
 
 ### 7.3 `docker-hub-publish.yml` (optional)
 
