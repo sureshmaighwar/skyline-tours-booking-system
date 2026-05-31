@@ -96,14 +96,6 @@ export default function AdminLayout() {
     }
   }, [user, router, authHydrated, roleKey]);
 
-  if (!authHydrated) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#ffffff" }}>
-        <ActivityIndicator size="large" color="#1e40af" />
-      </View>
-    );
-  }
-
   const renderTabBar = useMemo(
     () =>
       function RenderTabBar(props: BottomTabBarProps) {
@@ -112,6 +104,14 @@ export default function AdminLayout() {
       },
     [hideBottomTabBar]
   );
+
+  if (!authHydrated) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#ffffff" }}>
+        <ActivityIndicator size="large" color="#1e40af" />
+      </View>
+    );
+  }
 
   return (
     <Tabs

@@ -245,15 +245,14 @@ class TestAdminRoomsAPI:
         assert not Room.objects.filter(pk=room.pk).exists()
 
     def test_delete_returns_friendly_message_when_maintenance_table_missing(self, admin_client, monkeypatch):
-        from apps.admin import views as admin_views
+        from apps.rooms.models import Room
 
         room = RoomFactory(room_number="DEL-MNT")
 
-        def _boom(self, request, *args, **kwargs):
-            instance = self.get_object()
+        def _missing_maintenance_table_delete(self, using=None, keep_parents=False):
             raise db_utils.ProgrammingError('relation "maintenance_schedule" does not exist')
 
-        monkeypatch.setattr(admin_views.AdminRoomViewSet, "destroy", _boom)
+        monkeypatch.setattr(Room, "delete", _missing_maintenance_table_delete)
         resp = admin_client.delete(f"/api/admin/rooms/{room.pk}/")
         assert resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         msg = resp.json().get("message", "")

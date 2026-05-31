@@ -415,7 +415,7 @@ export default function RoomDetailScreen() {
                 checkOut={checkOut}
                 onChangeRange={(ci, co) => {
                   const minN = Math.max(1, detail?.min_stay_nights ?? 1);
-                  let a = startOfDay(ci);
+                  const a = startOfDay(ci);
                   let b = startOfDay(co);
                   const minB = addDays(a, minN);
                   if (b.getTime() <= a.getTime() || b.getTime() < minB.getTime()) {

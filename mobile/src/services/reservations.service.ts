@@ -3,15 +3,14 @@
  */
 import { reservationsPath } from "@/constants/apiPaths";
 import type { Reservation, ReservationWithRoom } from "@/lib/types";
+import { api } from "./api";
 import { getErrorMessage, withRetry } from "@/utils/errorHandler";
+import { reservationReferenceFromId } from "@/utils/reservationDisplay";
 
 function rethrowWithCause(error: unknown): never {
   const msg = getErrorMessage(error);
   throw new Error(msg, { cause: error });
 }
-import { reservationReferenceFromId } from "@/utils/reservationDisplay";
-
-import { api } from "./api";
 
 export type { Reservation, ReservationWithRoom } from "@/lib/types";
 
