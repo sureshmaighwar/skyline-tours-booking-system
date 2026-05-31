@@ -21,9 +21,11 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors, glass, radius } from "@/components/ui/theme";
 import { resolveRoomImageUrls } from "@/utils/mediaUrl";
 
-const MAIN_HEIGHT_MOBILE = 260;
+const MAIN_HEIGHT_MOBILE = 280;
+const MAIN_HEIGHT_DESKTOP_MIN = 420;
 const THUMB_GAP = 8;
 
 export interface ImageGalleryProps {
@@ -79,7 +81,9 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
   }, [currentUri, fadeAnim]);
 
   const isDesktop = width >= 1024;
-  const mainHeight = isDesktop ? Math.min(520, Math.round(width * 0.33)) : MAIN_HEIGHT_MOBILE;
+  const mainHeight = isDesktop
+    ? Math.max(MAIN_HEIGHT_DESKTOP_MIN, Math.min(520, Math.round(width * 0.38)))
+    : MAIN_HEIGHT_MOBILE;
   const isSingleImage = images.length === 1;
 
   const go = useCallback(
@@ -137,7 +141,7 @@ export function ImageGallery({ images: propImages, roomNumber, videoTourUrl }: I
           />
           {imageLoading && (
             <View style={styles.loadingOverlay}>
-              <ActivityIndicator size="large" color="#1e40af" />
+              <ActivityIndicator size="large" color={colors.primary} />
             </View>
           )}
           {imageError && (
@@ -275,9 +279,43 @@ const styles = StyleSheet.create({
   mainImageSingleZoom: {
     transform: [{ scale: 1.28 }],
   },
-  counter: {
+  glassToolbar: {
     position: "absolute",
     top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 8,
+    borderRadius: radius.lg,
+    backgroundColor: glass.background,
+    borderWidth: 1,
+    borderColor: glass.border,
+    ...(Platform.OS === "web" ? { backdropFilter: "blur(12px)" as object } : {}),
+  },
+  glassToolbarRTL: { flexDirection: "row-reverse" },
+  toolBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.white,
+  },
+  viewAllBtn: {
+    marginLeft: "auto",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  viewAllText: { color: colors.white, fontSize: 13, fontWeight: "700" },
+  counter: {
+    position: "absolute",
+    bottom: 12,
     right: 12,
     backgroundColor: "rgba(0,0,0,0.6)",
     paddingHorizontal: 10,
@@ -322,7 +360,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "transparent",
   },
-  thumbActive: { borderColor: "#1e40af" },
+  thumbActive: { borderColor: colors.primary },
   moreThumb: {
     width: 96,
     height: 64,

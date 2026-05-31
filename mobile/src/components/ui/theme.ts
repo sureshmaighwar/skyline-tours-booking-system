@@ -105,6 +105,53 @@ export const shadows = {
     shadowRadius: 16,
     elevation: 8,
   },
+  /** Guest-facing cards and booking panels */
+  card: {
+    shadowColor: "#1e3a8a",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
+  },
+  hero: {
+    shadowColor: "#1e3a8a",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.15,
+    shadowRadius: 24,
+    elevation: 6,
+  },
+} as const;
+
+/** Guest / customer page surfaces */
+export const surfaces = {
+  page: "#f8fafc",
+  card: "#ffffff",
+  muted: "#f1f5f9",
+  heroOverlay: "rgba(255,255,255,0.12)",
+} as const;
+
+export const gradients = {
+  heroStart: "#1e40af",
+  heroEnd: "#3b82f6",
+} as const;
+
+/** Max content width for customer pages on web */
+export const guestLayout = {
+  maxWidth: 1280,
+  pagePadding: 24,
+} as const;
+
+/** Glass / frosted surfaces (apply backdropFilter on web in StyleSheet) */
+export const glass = {
+  background: "rgba(255, 255, 255, 0.82)",
+  backgroundDark: "rgba(15, 23, 42, 0.45)",
+  border: "rgba(255, 255, 255, 0.35)",
+} as const;
+
+/** Display typography for editorial headings */
+export const displayType = {
+  title: { fontSize: 36, lineHeight: 42, fontWeight: "800" as const, letterSpacing: -0.8 },
+  subtitle: { fontSize: 18, lineHeight: 26, fontWeight: "500" as const },
 } as const;
 
 /** Animation durations (ms). Use with Reanimated withTiming(ease-out). */
@@ -123,6 +170,11 @@ export const theme = {
   shadows,
   animation,
   danger,
+  surfaces,
+  gradients,
+  guestLayout,
+  glass,
+  displayType,
 } as const;
 
 export type Theme = typeof theme;

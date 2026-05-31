@@ -17,6 +17,7 @@ import {
   Share,
   ActivityIndicator,
   Animated as RNAnimated,
+  useWindowDimensions,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -27,6 +28,9 @@ import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
+import { CheckoutOrderSummary, CheckoutProgress } from "@/components/checkout";
+import { GuestSurface } from "@/components/guest";
+import { GuestAppShell } from "@/components/layout/GuestAppShell";
 import { Input, PhoneInput } from "@/components/ui";
 import {
   SlideLeftView,
@@ -34,7 +38,8 @@ import {
   AnimatedButton,
   FadeInViewDelayed,
 } from "@/components/ui/Animated";
-import { colors, shadows, radius } from "@/components/ui/theme";
+import { colors, shadows, radius, surfaces } from "@/components/ui/theme";
+import { useCheckoutPricing } from "@/hooks/useCheckoutPricing";
 import { COUNTRIES, DEFAULT_COUNTRY } from "@/data/countries";
 import { reservationsService } from "@/services/reservations.service";
 import { processPayment } from "@/services/payment.service";
@@ -47,6 +52,7 @@ import { APP_CURRENCY_CODE, formatCurrency } from "@/utils/currency";
 import { resolveErrorMessageForDisplay } from "@/utils/errorHandler";
 import { resolveApiAssetUrl } from "@/utils/mediaUrl";
 import { isValidRoomLookupId } from "@/utils/roomId";
+import { getPublicRoomTitle, getPublicRoomTypeLabel } from "@/utils/roomDisplay";
 import {
   guestInfoSchema,
   paymentCardSchema,
@@ -55,8 +61,6 @@ import {
 } from "@/validators/payment.validator";
 
 const STEPS = 4;
-const TAX_RATE = 0.1;
-const SERVICE_FEE_RATE = 0.05;
 const GUEST_INFO_STORAGE_KEY = "stayline_guest_checkout_info";
 
 const PAYMENT_METHODS_UI = ["card", "paypal", "cash"] as const;
@@ -94,13 +98,7 @@ function startOfTodayLocal(): Date {
 }
 
 function roomTypeLabel(room: RoomDetail | undefined): string {
-  if (!room?.room_type) return "—";
-  if (typeof room.room_type === "object" && room.room_type) {
-    const o = room.room_type as { name?: string; type?: string };
-    if (o.name) return String(o.name);
-    if (o.type) return String(o.type);
-  }
-  return String(room.room_type);
+  return getPublicRoomTypeLabel(room ?? {}) || "—";
 }
 
 function cardBrandIcon(t: ReturnType<typeof getCardType>): keyof typeof MaterialCommunityIcons.glyphMap {
@@ -114,6 +112,8 @@ export default function CheckoutScreen() {
   const router = useRouter();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 1024;
   const isRTL = I18nManager.isRTL;
   const params = useLocalSearchParams<{
     roomId?: string;
@@ -152,7 +152,7 @@ export default function CheckoutScreen() {
   const [successPayload, setSuccessPayload] = useState<{
     reservationRef: string;
     paymentRef?: string;
-    roomNumber: string;
+    roomTitle: string;
     email: string;
     guestName: string;
     total: number;
@@ -272,19 +272,14 @@ export default function CheckoutScreen() {
     if (errors.payment) runShake();
   }, [errors.payment, runShake]);
 
-  const nights = useMemo(() => {
-    if (!checkIn || !checkOut) return 0;
-    const a = new Date(checkIn).getTime();
-    const b = new Date(checkOut).getTime();
-    return Math.max(1, Math.ceil((b - a) / (1000 * 60 * 60 * 24)));
-  }, [checkIn, checkOut]);
-
   const pricePerNight = parseFloat(String(room?.price_per_night ?? "0")) || 0;
-  const roomCharges = pricePerNight * nights;
-  const taxes = Math.round(roomCharges * TAX_RATE);
-  const serviceFee = Math.round(roomCharges * SERVICE_FEE_RATE);
-  const discountAmount = Math.round((roomCharges * promoDiscountPercent) / 100);
-  const total = Math.max(0, roomCharges + taxes + serviceFee - discountAmount);
+  const { nights, roomCharges, taxes, serviceFee, discountAmount, total } = useCheckoutPricing({
+    pricePerNight,
+    checkIn,
+    checkOut,
+    promoDiscountPercent,
+    serviceFeeAsPercent: true,
+  });
 
   const guestPayloadParsed = useMemo(
     () =>
@@ -476,7 +471,7 @@ export default function CheckoutScreen() {
         setSuccessPayload({
           reservationRef: reservation_reference,
           paymentRef: payRef,
-          roomNumber: String(room.room_number ?? ""),
+          roomTitle: getPublicRoomTitle(room),
           email: displayEmail || guestEmail,
           guestName: displayName || guestFullName,
           total,
@@ -532,40 +527,64 @@ export default function CheckoutScreen() {
     ) : null;
 
   const cardWrap = (children: React.ReactNode) => (
-    <View style={[styles.card, isRTL && styles.cardRTL]}>{children}</View>
+    <GuestSurface style={[styles.card, isRTL && styles.cardRTL]} padding={5}>
+      {children}
+    </GuestSurface>
   );
 
-  return (
-    <View style={styles.screen}>
-      <View style={[styles.stickyHeader, { paddingTop: insets.top + 8 }]}>
-        <Text style={[styles.stepCaption, isRTL && styles.textRTL]} accessibilityRole="header">
-          {t("common.step", { current: step + 1, total: STEPS })}
-        </Text>
-        <View style={[styles.segmentedProgress, isRTL && styles.rowReverse]}>
-          {stepTitles.map((label, i) => (
-            <View key={label} style={styles.progressSegWrap}>
-              <View style={[styles.progressSeg, i <= step && styles.progressSegActive]} />
-              <Text
-                numberOfLines={1}
-                style={[styles.progressLabel, i === step && styles.progressLabelActive, isRTL && styles.textRTL]}
-              >
-                {label}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
+  const checkoutCrumbs = [
+    { label: t("rooms.breadcrumb_home"), href: "/(tabs)" },
+    { label: t("rooms.breadcrumb_rooms"), href: "/(tabs)/rooms" },
+    ...(roomIdOk ? [{ label: getPublicRoomTitle(room ?? {}), href: `/(rooms)/${roomId}` }] : []),
+    { label: t("booking.checkout_title", { defaultValue: "Checkout" }) },
+  ];
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={{
-          paddingTop: insets.top + 88,
-          paddingHorizontal: 16,
-          paddingBottom: insets.bottom + (step === 3 ? 220 : 120),
-        }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+  const orderSummary =
+    room && step > 0 && step < 3 ? (
+      <CheckoutOrderSummary
+        room={room}
+        roomImage={roomImage}
+        checkIn={checkIn}
+        checkOut={checkOut}
+        nights={nights}
+        adults={adults}
+        children={children}
+        roomCharges={roomCharges}
+        taxes={taxes}
+        serviceFee={serviceFee}
+        discountAmount={discountAmount}
+        total={total}
+        sticky={isDesktop}
+      />
+    ) : null;
+
+  return (
+    <GuestAppShell
+      scrollMode="child"
+      hideFooter
+      showBack
+      backHref={roomIdOk ? `/(rooms)/${roomId}` : "/(tabs)/rooms"}
+      breadcrumbs={checkoutCrumbs}
+      contentStyle={styles.shellContent}
+    >
+      <View style={styles.screen}>
+        <View style={styles.progressWrap}>
+          <Text style={[styles.stepCaption, isRTL && styles.textRTL]} accessibilityRole="header">
+            {t("common.step", { current: step + 1, total: STEPS })}
+          </Text>
+          <CheckoutProgress step={step} totalSteps={STEPS} labels={stepTitles} />
+        </View>
+
+        <View style={[styles.mainRow, isDesktop && styles.mainRowDesktop, isRTL && styles.mainRowRTL]}>
+          <ScrollView
+            style={[styles.scroll, isDesktop && styles.scrollMain]}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingBottom: insets.bottom + (step === 3 ? 32 : step === 2 ? 24 : 16),
+            }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
         {roomId && !roomIdOk ? (
           <View style={[styles.validationBanner, { marginBottom: 16 }]} accessibilityRole="alert">
             <MaterialCommunityIcons name="link-variant-off" size={22} color={colors.error} />
@@ -847,9 +866,7 @@ export default function CheckoutScreen() {
                       accessibilityIgnoresInvertColors
                     />
                     <View style={styles.roomHeroText}>
-                      <Text style={styles.roomHeroTitle}>
-                        {t("ui.room")} {room.room_number}
-                      </Text>
+                      <Text style={styles.roomHeroTitle}>{getPublicRoomTitle(room)}</Text>
                       <Text style={styles.roomHeroMeta}>{roomTypeLabel(room)}</Text>
                       <Text style={styles.roomHeroMeta}>
                         {checkIn} → {checkOut}
@@ -1133,7 +1150,7 @@ export default function CheckoutScreen() {
                 </Pressable>
                 <View style={styles.divider} />
                 <Text style={[styles.summaryLine, isRTL && styles.textRTL]}>
-                  {t("ui.room")} {successPayload.roomNumber}
+                  {successPayload.roomTitle}
                 </Text>
                 <Text style={[styles.summaryLine, isRTL && styles.textRTL]}>
                   {displayName} · {displayEmail}
@@ -1159,7 +1176,9 @@ export default function CheckoutScreen() {
             ) : null}
           </SlideLeftView>
         ) : null}
-      </ScrollView>
+          </ScrollView>
+          {isDesktop && orderSummary ? <View style={styles.summaryAside}>{orderSummary}</View> : null}
+        </View>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         {step < 3 ? (
@@ -1273,7 +1292,8 @@ export default function CheckoutScreen() {
           </View>
         )}
       </View>
-    </View>
+      </View>
+    </GuestAppShell>
   );
 }
 
@@ -1311,7 +1331,25 @@ function Row({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.gray50 },
+  shellContent: { flex: 1, minHeight: 0 },
+  screen: {
+    flex: 1,
+    backgroundColor: surfaces.page,
+    ...(Platform.OS === "web" ? { minHeight: 0 } : null),
+  },
+  progressWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: surfaces.card,
+  },
+  mainRow: { flex: 1 },
+  mainRowDesktop: { flexDirection: "row", gap: 20, paddingHorizontal: 8 },
+  mainRowRTL: { flexDirection: "row-reverse" },
+  scrollMain: { flex: 1, minWidth: 0 },
+  summaryAside: { width: 360, paddingTop: 16, paddingRight: 16 },
   scroll: { flex: 1 },
   stickyHeader: {
     position: "absolute",
@@ -1547,16 +1585,16 @@ const styles = StyleSheet.create({
   },
   createAccountText: { color: colors.primaryDark, fontWeight: "700", fontSize: 14 },
   bottomBar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: colors.white,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingHorizontal: 16,
     paddingTop: 12,
+    flexShrink: 0,
     ...shadows.md,
+    ...(Platform.OS === "web"
+      ? { position: "sticky" as const, bottom: 0, zIndex: 30 }
+      : {}),
   },
   bottomInner: { flexDirection: "row", alignItems: "center", gap: 12 },
   backBottom: { paddingVertical: 12, paddingHorizontal: 8, minHeight: 44, justifyContent: "center" },

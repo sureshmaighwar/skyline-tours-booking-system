@@ -1,5 +1,5 @@
 /**
- * Compact site footer: brand, link chips (incl. single policies hub), contact, newsletter; Stayline blues.
+ * Site footer: full marketing layout or compact strip for detail/checkout flows.
  */
 import React, { useState } from "react";
 
@@ -19,7 +19,6 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
-import { FadeInView } from "@/components/ui";
 import { brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
 import { colors, radius, spacing, typography } from "@/components/ui/theme";
@@ -33,7 +32,6 @@ const SOCIAL = [
   { id: "linkedin", icon: "linkedin", url: "https://linkedin.com" },
 ] as const;
 
-/** Site + single policies hub (detail pages live under /policies). */
 const LINK_CHIPS: { labelKey: string; route: string }[] = [
   { labelKey: "nav.home", route: "/(tabs)" },
   { labelKey: "nav.rooms", route: "/(tabs)/rooms" },
@@ -42,7 +40,13 @@ const LINK_CHIPS: { labelKey: string; route: string }[] = [
   { labelKey: "nav.policies", route: "/(tabs)/policies" },
 ];
 
-export function Footer() {
+export type FooterVariant = "full" | "compact";
+
+export interface FooterProps {
+  variant?: FooterVariant;
+}
+
+export function Footer({ variant = "full" }: FooterProps) {
   const router = useRouter();
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
@@ -54,6 +58,7 @@ export function Footer() {
   const isWide = width >= 900;
   const isNarrow = width < 400;
   const pad = isNarrow ? spacing[4] : spacing[5];
+  const isCompact = variant === "compact";
 
   const handleSubscribe = () => {
     if (!email.trim()) return;
@@ -61,17 +66,71 @@ export function Footer() {
     setEmail("");
   };
 
+  if (isCompact) {
+    return (
+      <View style={[styles.footer, styles.footerCompact, isRTL && styles.footerRTL]}>
+        <View style={styles.brandBar} />
+        <View style={[styles.trustStrip, styles.trustStripCompact, isRTL && styles.trustStripRTL]}>
+          <View style={styles.trustItem}>
+            <MaterialCommunityIcons name="shield-check" size={16} color={colors.primary} />
+            <Text style={styles.trustTextCompact}>{t("room_detail.secure_booking")}</Text>
+          </View>
+          <View style={styles.trustItem}>
+            <MaterialCommunityIcons name="tag-outline" size={16} color={colors.primary} />
+            <Text style={styles.trustTextCompact}>{t("room_detail.best_price")}</Text>
+          </View>
+        </View>
+        <View style={[styles.compactRow, { paddingHorizontal: pad }, isRTL && styles.compactRowRTL]}>
+          <Pressable onPress={() => router.push("/(tabs)" as any)} accessibilityRole="link">
+            <Image source={brandLogoHorizontalCompact} style={styles.logoImageCompact} resizeMode="contain" />
+          </Pressable>
+          <View style={[styles.compactLinks, isRTL && styles.chipWrapRtl]}>
+            {LINK_CHIPS.slice(0, 4).map((l) => (
+              <Pressable
+                key={l.route}
+                onPress={() => router.push(l.route as any)}
+                style={({ pressed }) => [styles.compactChip, pressed && styles.chipPressed]}
+              >
+                <Text style={styles.compactChipText}>{t(l.labelKey)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        <View style={[styles.bottomBar, styles.bottomBarCompact, isRTL && styles.bottomBarRtl, { paddingHorizontal: pad }]}>
+          <Text style={styles.bottomText}>
+            © {currentYear} Stayline · {t("home.footer.copyright")}
+          </Text>
+          <View style={[styles.payIcons, isRTL && styles.payIconsRtl]}>
+            <MaterialCommunityIcons name="credit-card-outline" size={18} color="rgba(255,255,255,0.7)" />
+            <MaterialCommunityIcons name="shield-check-outline" size={18} color="rgba(255,255,255,0.7)" style={{ marginLeft: spacing[2] }} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.footer, isRTL && styles.footerRTL]}>
       <View style={styles.brandBar} />
+      <View style={[styles.trustStrip, isRTL && styles.trustStripRTL]}>
+        <View style={styles.trustItem}>
+          <MaterialCommunityIcons name="shield-check" size={18} color={colors.primary} />
+          <Text style={styles.trustText}>{t("room_detail.secure_booking")}</Text>
+        </View>
+        <View style={styles.trustItem}>
+          <MaterialCommunityIcons name="tag-outline" size={18} color={colors.primary} />
+          <Text style={styles.trustText}>{t("room_detail.best_price")}</Text>
+        </View>
+        <View style={styles.trustItem}>
+          <MaterialCommunityIcons name="headset" size={18} color={colors.primary} />
+          <Text style={styles.trustText}>{t("home.footer.contact")}</Text>
+        </View>
+      </View>
 
       <View style={[styles.inner, { paddingHorizontal: pad, paddingTop: spacing[6], paddingBottom: spacing[5] }]}>
-        <FadeInView style={[styles.mainRow, isWide ? styles.mainRowWide : styles.mainRowStack]}>
-          {/* Brand — logo once; short line only (no duplicate tagline heading). */}
+        <View style={[styles.mainRow, isWide ? styles.mainRowWide : styles.mainRowStack]}>
           <View style={[styles.brandCol, isWide && styles.brandColWide]}>
-            <View style={[styles.logoCard, isRTL && styles.logoCardRtl]}>
-              <Image source={brandLogoHorizontalCompact} style={styles.logoImage} resizeMode="contain" />
-            </View>
+            <Image source={brandLogoHorizontalCompact} style={styles.logoImage} resizeMode="contain" />
             <Text style={[styles.blurb, isRTL && styles.textRTL]} numberOfLines={3}>
               {t("home.footer.description")}
             </Text>
@@ -91,7 +150,6 @@ export function Footer() {
             </View>
           </View>
 
-          {/* Links — chips */}
           <View style={[styles.linksCol, isWide && styles.linksColWide]}>
             <Text style={[styles.sectionLabel, isRTL && styles.textRTL]}>{t("home.footer.quick_links")}</Text>
             <View style={[styles.chipWrap, isRTL && styles.chipWrapRtl]}>
@@ -109,7 +167,6 @@ export function Footer() {
             </View>
           </View>
 
-          {/* Contact + newsletter */}
           <View style={[styles.asideCol, isWide && styles.asideColWide]}>
             <Text style={[styles.sectionLabel, isRTL && styles.textRTL]}>{t("home.footer.contact")}</Text>
             <Pressable onPress={() => Linking.openURL("tel:+20 122 1232504")} style={styles.compactLine}>
@@ -159,7 +216,7 @@ export function Footer() {
               )}
             </View>
           </View>
-        </FadeInView>
+        </View>
       </View>
 
       <View style={[styles.bottomBar, isRTL && styles.bottomBarRtl, { paddingHorizontal: pad }]}>
@@ -181,6 +238,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#f4f7fc",
     borderTopWidth: 1,
     borderTopColor: "rgba(30, 64, 175, 0.12)",
+    flexShrink: 0,
+  },
+  footerCompact: {
+    marginTop: spacing[2],
   },
   footerRTL: { writingDirection: "rtl" },
   brandBar: {
@@ -188,6 +249,25 @@ const styles = StyleSheet.create({
     width: "100%",
     backgroundColor: colors.primary,
   },
+  trustStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: spacing[4],
+    paddingVertical: spacing[3],
+    paddingHorizontal: spacing[4],
+    backgroundColor: "rgba(30, 64, 175, 0.06)",
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  trustStripCompact: {
+    paddingVertical: spacing[2],
+    gap: spacing[3],
+  },
+  trustStripRTL: { flexDirection: "row-reverse" },
+  trustItem: { flexDirection: "row", alignItems: "center", gap: 8 },
+  trustText: { ...typography.sm, fontWeight: "600", color: colors.gray700 },
+  trustTextCompact: { ...typography.xs, fontWeight: "600", color: colors.gray700 },
   inner: {
     width: "100%",
     maxWidth: 1120,
@@ -210,21 +290,8 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   brandColWide: { flex: 1.1, minWidth: 200 },
-  logoCard: {
-    alignSelf: "flex-start",
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: "rgba(30, 64, 175, 0.15)",
-    paddingHorizontal: spacing[2],
-    paddingVertical: spacing[2],
-    marginBottom: spacing[2],
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 8px 24px rgba(30, 64, 175, 0.08)" }
-      : { elevation: 4, shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.12, shadowRadius: 12 }),
-  },
-  logoCardRtl: { alignSelf: "flex-end" },
-  logoImage: { width: 152, height: 52 },
+  logoImage: { width: 152, height: 52, marginBottom: spacing[2] },
+  logoImageCompact: { width: 120, height: 40 },
   blurb: {
     ...typography.sm,
     color: colors.gray700,
@@ -285,6 +352,38 @@ const styles = StyleSheet.create({
   },
   chipText: {
     ...typography.sm,
+    fontWeight: "700",
+    color: colors.primaryDark,
+  },
+  compactRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing[3],
+    paddingVertical: spacing[3],
+    maxWidth: 1120,
+    alignSelf: "center",
+    width: "100%",
+  },
+  compactRowRTL: { flexDirection: "row-reverse" },
+  compactLinks: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  compactChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: radius.full,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: "rgba(30, 64, 175, 0.18)",
+  },
+  compactChipText: {
+    fontSize: 12,
     fontWeight: "700",
     color: colors.primaryDark,
   },
@@ -359,6 +458,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing[3],
     backgroundColor: colors.primaryDark,
     gap: spacing[3],
+  },
+  bottomBarCompact: {
+    paddingVertical: spacing[2],
   },
   bottomBarRtl: { flexDirection: "row-reverse" },
   bottomText: {

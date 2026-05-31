@@ -180,3 +180,55 @@ We use **React Native Reanimated** (not Framer Motion). Prefer `withTiming` / `w
 - **Components:** `src/components/ui/` (Button, Input, Modal, Toast, etc.)
 
 Always import colors, spacing, typography, radius, and shadows from `@/components/ui/theme` to keep the app consistent with this design system.
+
+---
+
+## 9. Guest (customer) UI — light premium
+
+Customer-facing flows (Our Rooms, room detail, checkout) use an extended token set in `theme.ts`:
+
+| Token | Usage |
+|-------|--------|
+| `surfaces.page` | Page background (`#f8fafc`) |
+| `surfaces.card` | Cards and toolbars |
+| `gradients.hero` | `GuestHero` gradient header |
+| `shadows.card` / `shadows.hero` | Elevation on cards and heroes |
+| `guestLayout.maxContentWidth` | ~1280px centered content on web |
+
+**Primitives** (`src/components/guest/`):
+
+- `GuestHero` — gradient header, breadcrumbs, title
+- `GuestSurface` — rounded section shell (replaces ad-hoc white cards)
+- `GuestToolbar` — search, sort, view toggle, filters (sticky on web)
+- `SpecChip` — icon + label + value (guests, size, floor, view)
+- `PriceBlock` — prominent nightly rate + meta
+- `AmenityPill` / `AmenityPillRow` — named amenity chips on room cards
+
+**Pages:** `(tabs)/rooms.tsx`, `(rooms)/[id].tsx`, `(booking)/checkout.tsx`, `(booking)/confirmation.tsx`.
+
+**Pricing:** `useCheckoutPricing` in `src/hooks/useCheckoutPricing.ts` — single source for nights, taxes, and totals on detail and checkout.
+
+Do not hardcode `#1e40af` in guest screens; use `colors.primary` and guest surfaces.
+
+---
+
+## 10. Guest UI V2 (navigation + immersive)
+
+**Shell:** [`GuestAppShell`](../components/layout/GuestAppShell.tsx) — `Header` + optional [`GuestBreadcrumbBar`](../components/guest/GuestBreadcrumbBar.tsx).
+
+| `scrollMode` | Use on | Scroll owner | Footer |
+|--------------|--------|--------------|--------|
+| `shell` (default) | Rooms list, room detail, confirmation | Shell `ScrollView` (footer after content) | `footerVariant="full"` inside scroll |
+| `child` | Checkout | Screen inner `ScrollView` | `hideFooter` on checkout |
+
+Web: child mode uses `flex: 1` + `minHeight: 0` on the scroll host so nested scroll is not trapped. Vertical scroll indicator enabled on web for shell routes.
+
+**Footer:** [`Footer`](../components/layout/Footer.tsx) — `variant="full" | "compact"`. Room detail uses **`scrollMode="shell"`** with full footer at page end (same as home). Pass `scrollRef` / `onScroll` to `GuestAppShell` for anchor navigation.
+
+**Rooms grid:** [`rooms.tsx`](../app/(tabs)/rooms.tsx) — columns from content width: 4 @ ≥1200px, 3 @ ≥900px, 2 @ ≥560px; compact [`RoomCard`](../components/ui/RoomCard.tsx) (grid image ~168px, list row ~140px).
+
+**Tokens:** `glass` (frosted surfaces), `displayType` (editorial headings).
+
+**Room detail:** [`RoomDetailLayout`](../components/room-detail/RoomDetailLayout.tsx) — no inner `ScrollView`; desktop main + sticky booking sidebar in document flow; shell owns scroll. Mobile booking via expandable block in page content.
+
+**Checkout:** [`CheckoutOrderSummary`](../components/checkout/CheckoutOrderSummary.tsx) sticky sidebar on desktop; `hideFooter` on checkout; bottom CTA in document flow (sticky on web).

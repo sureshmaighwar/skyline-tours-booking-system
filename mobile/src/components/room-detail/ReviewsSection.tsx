@@ -8,6 +8,8 @@ import { View, Text, Pressable, I18nManager, StyleSheet, useWindowDimensions, Pl
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors } from "@/components/ui/theme";
+
 import type { Review } from "@/services/rooms.service";
 
 const BREAKDOWN_KEYS: (keyof Review)[] = [
@@ -76,7 +78,7 @@ export function ReviewsSection({
           <MaterialCommunityIcons
             name={isExpanded ? "chevron-up" : "chevron-down"}
             size={22}
-            color="#1e40af"
+            color={colors.primary}
           />
         )}
       </Pressable>
@@ -209,7 +211,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: "700", color: "#111827" },
   ratingBlock: { flexDirection: "row", alignItems: "center", marginBottom: 20 },
   ratingBlockRTL: { flexDirection: "row-reverse" },
-  ratingNumber: { fontSize: 48, fontWeight: "700", color: "#1e40af", marginRight: 16 },
+  ratingNumber: { fontSize: 48, fontWeight: "700", color: colors.primary, marginRight: 16 },
   ratingMeta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
   reviewCountText: { fontSize: 14, color: "#6b7280", marginLeft: 8 },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
@@ -222,10 +224,10 @@ const styles = StyleSheet.create({
     borderColor: "#d1d5db",
     backgroundColor: "#fff",
   },
-  filterChipActive: { borderColor: "#1e40af", backgroundColor: "#dbeafe" },
+  filterChipActive: { borderColor: colors.primary, backgroundColor: "#dbeafe" },
   filterChipHover: { transform: [{ translateY: -1 }] },
   filterChipText: { fontSize: 12, fontWeight: "700", color: "#374151" },
-  filterChipTextActive: { color: "#1e40af" },
+  filterChipTextActive: { color: colors.primary },
   clearFilterBtn: { paddingHorizontal: 10, paddingVertical: 6 },
   clearFilterText: { color: "#3b82f6", fontSize: 12, fontWeight: "700" },
   breakdown: { marginBottom: 20 },
@@ -233,7 +235,7 @@ const styles = StyleSheet.create({
   breakdownRowRTL: { flexDirection: "row-reverse" },
   breakdownLabel: { fontSize: 13, color: "#374151", width: 100 },
   barBg: { flex: 1, height: 8, backgroundColor: "#e5e7eb", borderRadius: 4, overflow: "hidden", marginHorizontal: 8 },
-  barFill: { height: "100%", backgroundColor: "#1e40af", borderRadius: 4 },
+  barFill: { height: "100%", backgroundColor: colors.primary, borderRadius: 4 },
   breakdownValue: { fontSize: 13, fontWeight: "600", color: "#111827", width: 28 },
   card: {
     backgroundColor: "#f9fafb",
@@ -258,7 +260,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { fontSize: 18, fontWeight: "700", color: "#1e40af" },
+  avatarText: { fontSize: 18, fontWeight: "700", color: colors.primary },
   cardMeta: { flex: 1, marginLeft: 12 },
   cardMetaRTL: { marginLeft: 0, marginRight: 12 },
   userName: { fontSize: 16, fontWeight: "600", color: "#111827" },
@@ -269,5 +271,5 @@ const styles = StyleSheet.create({
   loadMore: { marginTop: 12 },
   loadMoreText: { fontSize: 14, fontWeight: "600", color: "#3b82f6" },
   writeReview: { marginTop: 16 },
-  writeReviewText: { fontSize: 14, fontWeight: "600", color: "#1e40af" },
+  writeReviewText: { fontSize: 14, fontWeight: "600", color: colors.primary },
 });

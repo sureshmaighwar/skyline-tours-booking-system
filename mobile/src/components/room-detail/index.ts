@@ -1,3 +1,5 @@
+export { RoomDetailLayout } from "./RoomDetailLayout";
+export type { RoomDetailLayoutProps } from "./RoomDetailLayout";
 export { ImageGallery } from "./ImageGallery";
 export type { ImageGalleryProps } from "./ImageGallery";
 export { RoomHeader } from "./RoomHeader";

@@ -4,14 +4,16 @@
  */
 import React, { useState } from "react";
 
-import { View, Text, ScrollView, StyleSheet, I18nManager, Platform, Pressable } from "react-native";
+import { View, Text, StyleSheet, I18nManager, Platform, Pressable } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 
+import { GuestHero, GuestSurface } from "@/components/guest";
+import { GuestAppShell } from "@/components/layout/GuestAppShell";
 import { Button, MessageDialog } from "@/components/ui";
-import { colors, shadows, spacing, typography } from "@/components/ui/theme";
+import { colors, shadows, spacing, surfaces, typography } from "@/components/ui/theme";
 import { trackEvent } from "@/utils/analytics";
 
 export default function ConfirmationScreen() {
@@ -40,16 +42,26 @@ export default function ConfirmationScreen() {
     setReceiptDialogOpen(true);
   };
 
+  const crumbs = [
+    { label: t("rooms.breadcrumb_home"), href: "/(tabs)" },
+    { label: t("booking.confirmation_title", { defaultValue: "Confirmation" }) },
+  ];
+
   return (
     <>
-    <ScrollView contentContainerStyle={styles.container}>
+    <GuestAppShell scrollMode="shell" showBack backHref="/(tabs)/rooms" breadcrumbs={crumbs}>
+    <View style={styles.container}>
+      <GuestHero
+        compact
+        title={success ? t("payment.success") : t("payment.failed")}
+        subtitle={success ? t("booking.email_confirmation_sent") : errorMessage}
+      />
       {success ? (
-        <View style={styles.resultCard}>
+        <GuestSurface style={styles.resultCard} padding={6}>
           <View style={styles.successRibbon} />
           <View style={styles.iconWrap}>
             <MaterialCommunityIcons name="check-decagram" size={72} color={colors.success} />
           </View>
-          <Text style={styles.title}>{t("payment.success")}</Text>
           <Text style={styles.ref}>
             {t("booking.reference")}: {reference}
           </Text>
@@ -109,14 +121,13 @@ export default function ConfirmationScreen() {
             variant="outline"
             className="mt-3 w-full"
           />
-        </View>
+        </GuestSurface>
       ) : (
-        <View style={styles.resultCard}>
+        <GuestSurface style={styles.resultCard} padding={6}>
           <View style={styles.errorRibbon} />
           <View style={styles.iconWrap}>
             <MaterialCommunityIcons name="close-circle" size={72} color={colors.error} />
           </View>
-          <Text style={styles.title}>{t("payment.failed")}</Text>
           <Text style={styles.message}>{errorMessage}</Text>
           <View style={[styles.actions, isRTL && styles.actionsRTL]}>
             <Button
@@ -132,9 +143,10 @@ export default function ConfirmationScreen() {
               className="flex-1"
             />
           </View>
-        </View>
+        </GuestSurface>
       )}
-    </ScrollView>
+    </View>
+    </GuestAppShell>
 
     <MessageDialog
       visible={receiptDialogOpen}
@@ -159,21 +171,13 @@ const styles = StyleSheet.create({
     padding: spacing[6],
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: colors.gray50,
+    backgroundColor: surfaces.page,
   },
   resultCard: {
     width: "100%",
     maxWidth: 440,
-    backgroundColor: colors.white,
-    borderRadius: 22,
-    padding: spacing[6],
-    paddingTop: spacing[5],
+    marginTop: spacing[4],
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: colors.gray100,
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 24px 60px rgba(15,23,42,0.09)" }
-      : { ...shadows.md }),
   },
   successRibbon: {
     position: "absolute",

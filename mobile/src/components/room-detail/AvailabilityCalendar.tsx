@@ -23,6 +23,8 @@ import {
 } from "date-fns";
 import { useTranslation } from "react-i18next";
 
+import { colors } from "@/components/ui/theme";
+
 import { formatCurrency } from "@/utils/currency";
 
 export interface DayStatus {
@@ -99,7 +101,7 @@ export function AvailabilityCalendar({
           disabled={!canGoPrev}
           accessibilityLabel={t("ui.previous_month")}
         >
-          <MaterialCommunityIcons name="chevron-left" size={20} color={canGoPrev ? "#1e40af" : "#9ca3af"} />
+          <MaterialCommunityIcons name="chevron-left" size={20} color={canGoPrev ? "${colors.primary}" : "#9ca3af"} />
         </Pressable>
         <Text style={styles.monthLabel}>{format(viewedMonth, "MMMM yyyy")}</Text>
         <Pressable
@@ -108,7 +110,7 @@ export function AvailabilityCalendar({
           disabled={!canGoNext}
           accessibilityLabel={t("ui.next_month")}
         >
-          <MaterialCommunityIcons name="chevron-right" size={20} color={canGoNext ? "#1e40af" : "#9ca3af"} />
+          <MaterialCommunityIcons name="chevron-right" size={20} color={canGoNext ? colors.primary : colors.gray400} />
         </Pressable>
       </View>
 
@@ -236,7 +238,7 @@ export function AvailabilityCalendar({
           <MaterialCommunityIcons
             name={isExpanded ? "chevron-up" : "chevron-down"}
             size={22}
-            color="#1e40af"
+            color={colors.primary}
           />
         )}
       </Pressable>
@@ -298,7 +300,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#eff6ff",
   },
   navBtnDisabled: { backgroundColor: "#f3f4f6" },
-  monthLabel: { fontSize: 16, fontWeight: "700", color: "#1e40af" },
+  monthLabel: { fontSize: 16, fontWeight: "700", color: colors.primary },
   weekHeader: { flexDirection: "row", marginBottom: 6 },
   weekHeaderText: { width: `${100 / 7}%`, textAlign: "center", fontSize: 12, color: "#6b7280", fontWeight: "600" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
@@ -317,10 +319,10 @@ const styles = StyleSheet.create({
   cellBooked: { backgroundColor: "#fecaca" },
   cellUnknown: { backgroundColor: "#e5e7eb" },
   cellDisabled: { opacity: 0.35 },
-  cellToday: { borderWidth: 2, borderColor: "#1e40af" },
+  cellToday: { borderWidth: 2, borderColor: colors.primary },
   cellInRange: { borderWidth: 2, borderColor: "#3b82f6", backgroundColor: "#dbeafe" },
   cellRangeEdge: { borderWidth: 2, borderColor: "#1d4ed8" },
-  cellSelected: { borderWidth: 2, borderColor: "#1e40af", transform: [{ scale: 1.05 }] },
+  cellSelected: { borderWidth: 2, borderColor: colors.primary, transform: [{ scale: 1.05 }] },
   cellText: { fontSize: 12, fontWeight: "700", color: "#374151" },
   priceHint: {
     position: "absolute",

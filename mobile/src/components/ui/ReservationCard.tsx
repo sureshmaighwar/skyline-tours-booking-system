@@ -12,6 +12,10 @@ import { useTranslation } from "react-i18next";
 import type { ReservationWithRoom, Room } from "@/shared";
 import { formatCurrency } from "@/utils/currency";
 import {
+  getPublicRoomTitle,
+  getPublicRoomTypeLabel,
+} from "@/utils/roomDisplay";
+import {
   reservationLifecycleStatus,
   reservationPaymentUiStatus,
   reservationReferenceFromId,
@@ -30,10 +34,17 @@ export interface ReservationCardProps {
   onPrimaryAction?: () => void;
 }
 
-function getRoomDisplay(roomId: number | undefined, room: Room | undefined, roomLabel: string): string {
-  if (room?.room_number) return `${roomLabel} ${room.room_number}`;
+function getRoomDisplay(roomId: number | undefined, room: Room | undefined): string {
+  if (room) {
+    const title = getPublicRoomTitle(room);
+    const type = getPublicRoomTypeLabel(room);
+    if (type && type.toLowerCase() !== title.toLowerCase()) {
+      return `${title} · ${type}`;
+    }
+    return title;
+  }
   const id = roomId ?? room?.id;
-  return `${roomLabel} #${id ?? "—"}`;
+  return id != null ? `#${id}` : "—";
 }
 
 function lifecycleStatusLabel(t: (k: string) => string, s: ReservationLifecycleStatus): string {
@@ -59,7 +70,7 @@ export function ReservationCard({
     reservation.room_id ??
     (typeof reservation.room === "number" ? reservation.room : (reservation.room as Room | undefined)?.id);
   const roomObj = typeof reservation.room === "object" && reservation.room !== null ? reservation.room : undefined;
-  const roomDisplay = getRoomDisplay(roomId, roomObj, t("ui.room"));
+  const roomDisplay = getRoomDisplay(roomId, roomObj);
   const checkIn = reservation.check_in ? format(new Date(reservation.check_in), "MMM d, yyyy") : "—";
   const checkOut = reservation.check_out ? format(new Date(reservation.check_out), "MMM d, yyyy") : "—";
   const status = reservationLifecycleStatus(reservation);

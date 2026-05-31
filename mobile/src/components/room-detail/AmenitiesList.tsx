@@ -8,6 +8,8 @@ import { View, Text, Pressable, useWindowDimensions, I18nManager, StyleSheet } f
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors } from "@/components/ui/theme";
+
 const AMENITY_ICONS: Record<string, string> = {
   wifi: "wifi",
   ac: "air-conditioner",
@@ -120,7 +122,7 @@ export function AmenitiesList({ amenities }: AmenitiesListProps) {
                     <MaterialCommunityIcons
                       name={getAmenityIcon(name) as any}
                       size={18}
-                      color="#1e40af"
+                      color={colors.primary}
                     />
                   </View>
                   <Text style={styles.label} numberOfLines={1}>

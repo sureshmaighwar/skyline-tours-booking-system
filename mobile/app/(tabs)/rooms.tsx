@@ -6,7 +6,6 @@ import React, { useCallback, useMemo, useState, useEffect, useRef } from "react"
 import {
   View,
   Text,
-  ScrollView,
   RefreshControl,
   Pressable,
   useWindowDimensions,
@@ -20,10 +19,12 @@ import axios from "axios";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import { Header } from "@/components/layout/Header";
+import { GuestAppShell } from "@/components/layout/GuestAppShell";
+import { GuestHero, GuestToolbar } from "@/components/guest";
+import { AppliedFilterChips } from "@/components/rooms/AppliedFilterChips";
 import { FilterDrawer } from "@/components/rooms/FilterDrawer";
-import { RoomsPageHeader } from "@/components/rooms/RoomsPageHeader";
-import { SearchBar, Button, RoomCard, Modal, SlideUpViewDelayed, staggerDelay } from "@/components/ui";
+import { Button, RoomCard, Modal } from "@/components/ui";
+import { colors, guestLayout, surfaces } from "@/components/ui/theme";
 import { getRooms, type GetRoomsResponse } from "@/services/rooms.service";
 import type { Room } from "@/shared";
 import {
@@ -34,8 +35,20 @@ import {
 } from "@/store/roomsStore";
 import { getErrorMessage } from "@/utils/errorHandler";
 
-const PAD = 24;
-const GAP = 24;
+const GAP = 16;
+const GRID_IMAGE_HEIGHT = 168;
+const LIST_IMAGE_HEIGHT = 140;
+
+function roomsGridLayout(windowWidth: number) {
+  const contentWidth = Math.min(windowWidth, guestLayout.maxWidth) - guestLayout.pagePadding * 2;
+  const numColumns =
+    contentWidth >= 1200 ? 4 : contentWidth >= 900 ? 3 : contentWidth >= 560 ? 2 : 1;
+  const cardWidth =
+    numColumns > 1
+      ? (contentWidth - GAP * (numColumns - 1)) / numColumns
+      : contentWidth;
+  return { numColumns, cardWidth, contentWidth };
+}
 
 const SORT_OPTIONS: SortOption[] = ["price", "price_desc", "name", "newest", "popular"];
 
@@ -46,7 +59,7 @@ function sortToOrdering(sortBy: SortOption): string {
     case "price_desc":
       return "-price_per_night";
     case "name":
-      return "room_number";
+      return "room_name";
     case "newest":
     case "popular":
       return "-id";
@@ -97,29 +110,41 @@ function RoomCardGrid({
   cardWidth: number;
   isRTL: boolean;
 }) {
+  const isList = viewMode === "list";
+
   return (
-    <View style={[styles.grid, { flexDirection: "row", flexWrap: "wrap" }]}>
+    <View
+      style={[
+        styles.grid,
+        isList
+          ? styles.gridList
+          : { flexDirection: "row", flexWrap: "wrap" },
+      ]}
+    >
       {rooms.map((item, index) => (
-        <SlideUpViewDelayed
+        <View
           key={item.id}
-          delayMs={staggerDelay(index)}
           style={[
             styles.cardWrap,
-            {
-              width: numColumns > 1 ? cardWidth : undefined,
-              marginRight: numColumns > 1 && index % numColumns !== numColumns - 1 && !isRTL ? GAP : 0,
-              marginLeft: numColumns > 1 && index % numColumns !== numColumns - 1 && isRTL ? GAP : 0,
-              marginBottom: GAP,
-            },
+            isList
+              ? styles.cardWrapList
+              : {
+                  width: cardWidth,
+                  marginRight:
+                    numColumns > 1 && index % numColumns !== numColumns - 1 && !isRTL ? GAP : 0,
+                  marginLeft:
+                    numColumns > 1 && index % numColumns !== numColumns - 1 && isRTL ? GAP : 0,
+                  marginBottom: GAP,
+                },
           ]}
         >
           <RoomCard
             room={item}
             variant={viewMode}
-            cardWidth={numColumns > 1 ? cardWidth : undefined}
-            imageHeight={240}
+            cardWidth={!isList ? cardWidth : undefined}
+            imageHeight={isList ? LIST_IMAGE_HEIGHT : GRID_IMAGE_HEIGHT}
           />
-        </SlideUpViewDelayed>
+        </View>
       ))}
     </View>
   );
@@ -141,9 +166,7 @@ export default function RoomsScreen() {
   const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
 
-  const numColumns = width >= 1024 ? 3 : width >= 768 ? 2 : 1;
-  const cardWidth =
-    numColumns > 1 ? (width - PAD * 2 - GAP * (numColumns - 1)) / numColumns : width - PAD * 2;
+  const { numColumns, cardWidth } = roomsGridLayout(width);
 
   const {
     searchQuery,
@@ -153,11 +176,16 @@ export default function RoomsScreen() {
     viewMode,
     setViewMode,
     roomTypes,
+    toggleRoomType,
     priceMin,
     priceMax,
+    setPriceRange,
     amenityIds,
+    toggleAmenity,
     checkIn,
     checkOut,
+    setCheckIn,
+    setCheckOut,
     adults,
     children,
     clearFilters,
@@ -170,6 +198,7 @@ export default function RoomsScreen() {
   const queryParams = useMemo(
     () => ({
       page_size: ROOMS_PAGE_SIZE,
+      is_available: true,
       search: searchQuery.trim() || undefined,
       room_type: roomTypes.length > 0 ? roomTypes.join(",") : undefined,
       min_price: priceMin ?? undefined,
@@ -217,7 +246,9 @@ export default function RoomsScreen() {
       return lastPage.page + 1;
     },
     initialPageParam: 1,
-    staleTime: 2 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   const rooms = useMemo(() => {
@@ -229,12 +260,34 @@ export default function RoomsScreen() {
   const from = rooms.length === 0 ? 0 : 1;
   const to = rooms.length;
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0;
+    if (roomTypes.length) n += 1;
+    if (priceMin != null || priceMax != null) n += 1;
+    if (amenityIds.length) n += 1;
+    if (checkIn || checkOut) n += 1;
+    return n;
+  }, [roomTypes.length, priceMin, priceMax, amenityIds.length, checkIn, checkOut]);
+
   const onRefresh = useCallback(() => refetch(), [refetch]);
   const onApplyFilters = useCallback(() => refetch(), [refetch]);
   const handleClearAndRefetch = useCallback(() => {
     clearFilters();
     refetch();
   }, [clearFilters, refetch]);
+
+  const listCrumbs = [
+    { label: t("rooms.breadcrumb_home"), href: "/(tabs)" },
+    { label: t("rooms.breadcrumb_rooms") },
+  ];
+
+  const refreshControl = (
+    <RefreshControl
+      refreshing={isRefetching && !isFetchingNextPage}
+      onRefresh={onRefresh}
+      tintColor={colors.primary}
+    />
+  );
 
   if (isError && rooms.length === 0) {
     let errIcon: "wifi-off" | "cloud-alert-outline" | "alert-circle-outline" = "wifi-off";
@@ -245,9 +298,8 @@ export default function RoomsScreen() {
     }
     const errMessage = getErrorMessage(error);
     return (
-      <View style={styles.screen}>
-        <Header title={t("rooms.title")} />
-        <RoomsPageHeader />
+      <GuestAppShell scrollMode="shell" breadcrumbs={listCrumbs} refreshControl={refreshControl}>
+        <GuestHero title={t("rooms.page_title")} subtitle={t("rooms.page_subtitle")} compact />
         <View style={styles.errorState}>
           <MaterialCommunityIcons name={errIcon} size={64} color="#9ca3af" />
           <Text style={styles.errorTitle}>{t("rooms.error_title")}</Text>
@@ -262,65 +314,47 @@ export default function RoomsScreen() {
             <Text style={styles.contactLinkText}>{t("rooms.contact_support")}</Text>
           </Pressable>
         </View>
-      </View>
+      </GuestAppShell>
     );
   }
 
   return (
-    <View style={styles.screen}>
-      <Header title={t("rooms.title")} />
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching && !isFetchingNextPage}
-            onRefresh={onRefresh}
-            tintColor="#1e40af"
-          />
-        }
-        showsVerticalScrollIndicator={false}
-      >
-        <RoomsPageHeader />
+    <GuestAppShell scrollMode="shell" breadcrumbs={listCrumbs} refreshControl={refreshControl}>
+      <View style={styles.pageInner}>
+        <GuestHero title={t("rooms.page_title")} subtitle={t("rooms.page_subtitle")} compact />
 
-        <View style={[styles.toolbar, isRTL && styles.toolbarRTL]}>
-          <SearchBar
-            value={localSearch}
-            onChangeText={setLocalSearch}
-            onSearch={setSearchQuery}
-            placeholder={t("rooms.search_placeholder")}
-            debounceMs={300}
+        <GuestToolbar
+          sticky
+          searchValue={localSearch}
+          onSearchChange={setLocalSearch}
+          searchPlaceholder={t("rooms.search_placeholder")}
+          sortLabel={t(`rooms.sort_${sortBy}`)}
+          onSortPress={() => setSortModalVisible(true)}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          onFiltersPress={() => setFilterVisible(true)}
+          filterCount={activeFilterCount}
+        />
+
+        {activeFilterCount > 0 ? (
+          <AppliedFilterChips
+            roomTypes={roomTypes}
+            priceMin={priceMin}
+            priceMax={priceMax}
+            amenityIds={amenityIds}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            isRTL={isRTL}
+            onClearAll={handleClearAndRefetch}
+            onClearRoomType={(type) => toggleRoomType(type)}
+            onClearPrice={() => setPriceRange(null, null)}
+            onClearAmenity={(id) => toggleAmenity(id)}
+            onClearDates={() => {
+              setCheckIn(null);
+              setCheckOut(null);
+            }}
           />
-          <View style={[styles.controls, isRTL && styles.controlsRTL]}>
-            <Pressable
-              onPress={() => setSortModalVisible(true)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.controlBtn, pressed && styles.controlBtnPressed]}
-            >
-              <MaterialCommunityIcons name="sort" size={20} color="#1e40af" />
-              <Text style={styles.controlBtnText}>{t(`rooms.sort_${sortBy}`)}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
-              hitSlop={8}
-              style={styles.iconBtn}
-            >
-              <MaterialCommunityIcons
-                name={viewMode === "grid" ? "format-list-bulleted" : "view-grid-outline"}
-                size={22}
-                color="#374151"
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => setFilterVisible(true)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.filterBtn, pressed && styles.controlBtnPressed]}
-            >
-              <MaterialCommunityIcons name="filter-variant" size={20} color="#1e40af" />
-              <Text style={styles.filterBtnText}>{t("rooms.filters.title")}</Text>
-            </Pressable>
-          </View>
-        </View>
+        ) : null}
 
         {!isLoading && totalCount > 0 && (
           <Text style={styles.showingText}>
@@ -387,7 +421,7 @@ export default function RoomsScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </View>
 
       <FilterDrawer visible={filterVisible} onClose={() => setFilterVisible(false)} onApply={onApplyFilters} />
 
@@ -413,83 +447,13 @@ export default function RoomsScreen() {
           </Pressable>
         ))}
       </Modal>
-    </View>
+    </GuestAppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: "#f8fafc",
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: PAD,
-    paddingBottom: 40,
-  },
-  toolbar: {
-    marginTop: 20,
-    marginBottom: 12,
-  },
-  toolbarRTL: {
-    flexDirection: "row-reverse",
-  },
-  controls: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 12,
-    gap: 8,
-  },
-  controlsRTL: {
-    flexDirection: "row-reverse",
-  },
-  controlBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    minHeight: 44,
-  },
-  controlBtnPressed: {
-    opacity: 0.8,
-  },
-  controlBtnText: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: "#1e40af",
-    marginLeft: 6,
-  },
-  iconBtn: {
-    padding: 10,
-    minWidth: 44,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  filterBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "rgba(30, 64, 175, 0.1)",
-    minHeight: 44,
-  },
-  filterBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#1e40af",
-    marginLeft: 6,
+  pageInner: {
+    paddingBottom: 8,
   },
   showingText: {
     fontSize: 14,
@@ -499,10 +463,19 @@ const styles = StyleSheet.create({
   grid: {
     marginTop: 4,
   },
+  gridList: {
+    flexDirection: "column",
+    gap: 16,
+  },
   cardWrap: {},
+  cardWrapList: {
+    width: "100%",
+    alignSelf: "stretch",
+  },
   loadMoreWrap: {
     marginTop: 24,
     alignItems: "center",
+    marginBottom: 16,
   },
   skeletonWrap: {
     marginBottom: GAP,
@@ -511,9 +484,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderRadius: 12,
     overflow: "hidden",
+    width: "100%",
   },
   skeletonImage: {
-    height: 240,
+    height: GRID_IMAGE_HEIGHT,
     backgroundColor: "#e5e7eb",
   },
   skeletonLine: {
@@ -557,10 +531,10 @@ const styles = StyleSheet.create({
     flexDirection: "row-reverse",
   },
   errorState: {
-    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 32,
+    minHeight: 280,
   },
   errorTitle: {
     fontSize: 20,

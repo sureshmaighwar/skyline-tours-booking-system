@@ -21,6 +21,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LanguageSwitcher } from "@/components/ui";
+import { colors, glass, surfaces } from "@/components/ui/theme";
 import { brandLogoHorizontal, brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { AuthState } from "@/shared";
@@ -118,7 +119,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 <MaterialCommunityIcons
                   name={isRTL ? "arrow-right" : "arrow-left"}
                   size={24}
-                  color="#1e40af"
+                  color={colors.primary}
                 />
               </Pressable>
             ) : isDesktop ? (
@@ -132,9 +133,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
                   accessibilityLabel={t("nav.home")}
                 >
                   <View style={styles.logoRow}>
-                    <View style={styles.logoCard}>
-                      <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
-                    </View>
+                    <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
                   </View>
                 </Pressable>
               </Animated.View>
@@ -156,13 +155,11 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 accessibilityRole="link"
                 accessibilityLabel={t("nav.home")}
               >
-                <View style={styles.mobileLogoCard}>
-                  <Image
-                    source={mobileLogoSource}
-                    style={[styles.mobileLogoImage, { width: mobileLogoW, height: mobileLogoH }]}
-                    resizeMode="contain"
-                  />
-                </View>
+                <Image
+                  source={mobileLogoSource}
+                  style={[styles.mobileLogoImage, { width: mobileLogoW, height: mobileLogoH }]}
+                  resizeMode="contain"
+                />
               </Pressable>
             ) : (
               <View style={[styles.navLinks, isRTL && styles.navLinksRTL]}>
@@ -253,13 +250,18 @@ export function Header({ title, showBack = false }: HeaderProps) {
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: "#fff",
+    backgroundColor: glass.background,
     borderBottomWidth: 1,
-    borderBottomColor: "#f3f4f6",
+    borderBottomColor: colors.border,
     zIndex: 1000,
     ...(Platform.OS === "web"
-      ? { boxShadow: "0 1px 3px 0 rgb(0 0 0 / 0.06)" }
-      : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3 }),
+      ? {
+          position: "sticky",
+          top: 0,
+          boxShadow: "0 4px 24px rgba(15,23,42,0.06)",
+          backdropFilter: "blur(12px)",
+        }
+      : { elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8 }),
   },
   inner: {
     flex: 1,
@@ -304,10 +306,13 @@ const styles = StyleSheet.create({
   navLinks: { flexDirection: "row", alignItems: "center", gap: 8 },
   navLinksRTL: { flexDirection: "row-reverse" },
   navLink: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 },
-  navLinkActive: {},
+  navLinkActive: {
+    borderBottomWidth: 2,
+    borderBottomColor: colors.primary,
+  },
   navLinkPressed: { backgroundColor: "rgba(30, 64, 175, 0.06)" },
-  navLinkText: { fontSize: 16, fontWeight: "500", color: "#1e40af" },
-  navLinkTextActive: { fontWeight: "700", color: "#1e40af" },
+  navLinkText: { fontSize: 16, fontWeight: "500", color: colors.gray700 },
+  navLinkTextActive: { fontWeight: "800", color: colors.primary },
   currencyWrap: { paddingHorizontal: 10, paddingVertical: 6 },
   currencyText: { fontSize: 14, fontWeight: "600", color: "#6b7280" },
   signInBtn: {
@@ -335,13 +340,5 @@ const styles = StyleSheet.create({
   signUpBtnPressed: { opacity: 0.92 },
   signUpBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
   mobileLogoBtn: { padding: 4 },
-  mobileLogoCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
   mobileLogoImage: {},
 });

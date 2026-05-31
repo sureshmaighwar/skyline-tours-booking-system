@@ -339,7 +339,7 @@ export default function RootLayout() {
           if (isRTL(locale)) I18nManager.forceRTL(true);
           else I18nManager.forceRTL(false);
         }
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 50));
       } finally {
         if (!cancelled) setI18nReady(true);
       }

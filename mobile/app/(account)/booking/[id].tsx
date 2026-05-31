@@ -31,6 +31,7 @@ import {
   reservationReferenceFromId,
 } from "@/utils/reservationDisplay";
 import { formatCurrency } from "@/utils/currency";
+import { getPublicRoomTitle } from "@/utils/roomDisplay";
 
 export default function BookingDetailScreen() {
   const { id, cancel: cancelParam } = useLocalSearchParams<{ id: string; cancel?: string }>();
@@ -63,7 +64,10 @@ export default function BookingDetailScreen() {
         `${t("booking.reference")}: ${inv.reservation_reference}`,
         `${t("booking.check_in")}: ${inv.check_in}`,
         `${t("booking.check_out")}: ${inv.check_out}`,
-        `${t("ui.room")}: ${inv.room_number}`,
+        `${t("ui.room")}: ${getPublicRoomTitle({
+          room_name: reservation?.room_name,
+          room_number: reservation?.room_number ?? "",
+        })}`,
         `${t("booking.total")}: ${formatCurrency(inv.total_payment)}`,
         `${t("booking.nights", { defaultValue: "Nights" })}: ${inv.nights}`,
       ].join("\n");
@@ -152,10 +156,15 @@ export default function BookingDetailScreen() {
     ? format(new Date(reservation.check_out), "MMM d, yyyy")
     : "—";
   const roomRef = reservation.room;
-  const roomDisplay =
-    typeof roomRef === "object" && roomRef !== null && "room_number" in roomRef
-      ? `${t("ui.room")} ${(roomRef as Room).room_number}`
-      : `${t("ui.room")} #${typeof roomRef === "number" ? roomRef : reservation.room_number}`;
+  const roomObj =
+    typeof roomRef === "object" && roomRef !== null ? (roomRef as Room) : undefined;
+  const roomDisplay = getPublicRoomTitle({
+    room_name: reservation.room_name ?? roomObj?.room_name,
+    room_number: reservation.room_number,
+    room_type: roomObj?.room_type,
+    room_type_name: roomObj?.room_type_name,
+    display_name: (roomObj as Room & { display_name?: string })?.display_name,
+  });
   const refLabel = reservationReferenceFromId(reservation.id);
   const lifecycle = reservationLifecycleStatus(reservation);
   const payUi = reservationPaymentUiStatus(reservation);

@@ -20,12 +20,13 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import axios from "axios";
 import { addDays, startOfDay } from "date-fns";
-import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 
+import { GuestAppShell } from "@/components/layout/GuestAppShell";
+import { GuestSurface } from "@/components/guest";
+import { RoomDetailLayout } from "@/components/room-detail/RoomDetailLayout";
 import {
   ImageGallery,
   RoomHeader,
@@ -38,27 +39,18 @@ import {
   LocationSection,
   RelatedRoomsSection,
 } from "@/components/room-detail";
-import { FadeInView, FadeInViewDelayed, SlideDownView, SlideUpView, SlideUpViewDelayed } from "@/components/ui";
-import {
-  getRoomById,
-  getRoomAvailability,
-  getRoomReviews,
-  getRooms,
-  roomImageUrlList,
-  roomImagesFingerprint,
-  type AvailabilityDay,
-  type RoomDetail,
-} from "@/services/rooms.service";
+import { FadeInView, FadeInViewDelayed, SlideDownView, SlideUpViewDelayed } from "@/components/ui";
+import { colors, surfaces } from "@/components/ui/theme";
+import { useRoomBookingState } from "@/hooks/useRoomBookingState";
+import { useRoomDetailData } from "@/hooks/useRoomDetailData";
+import type { RoomDetail } from "@/services/rooms.service";
 import type { Room } from "@/shared";
 import { formatCurrency } from "@/utils/currency";
 import { toYmdLocal } from "@/utils/dateYmd";
 import { getErrorMessage } from "@/utils/errorHandler";
-import { isValidRoomLookupId } from "@/utils/roomId";
+import { getPublicRoomTitle, getPublicRoomTypeLabel } from "@/utils/roomDisplay";
 
 const EMPTY_IMAGES: string[] = [];
-
-/** Match `AvailabilityCalendar` grid length — fetch per-day availability for this window (not only the current booking range). */
-const ROOM_CALENDAR_AVAILABILITY_HORIZON_DAYS = 90;
 
 export default function RoomDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -71,18 +63,17 @@ export default function RoomDetailScreen() {
   const scrollRafRef = useRef<number | null>(null);
   const lastScrollYRef = useRef(0);
 
-  const [checkIn, setCheckIn] = useState(() => startOfDay(new Date()));
-  const [checkOut, setCheckOut] = useState(() => addDays(startOfDay(new Date()), 1));
-  const [adults, setAdults] = useState(1);
-  const [children, setChildren] = useState(0);
-  const [showBreakdown, setShowBreakdown] = useState(false);
   const [activeAnchor, setActiveAnchor] = useState("overview");
+  const [scrollY, setScrollY] = useState(0);
   const [wishlisted, setWishlisted] = useState(false);
+  const [showRelated, setShowRelated] = useState(false);
   useEffect(() => {
     if (Platform.OS === "android" && (UIManager as any).setLayoutAnimationEnabledExperimental) {
       (UIManager as any).setLayoutAnimationEnabledExperimental(true);
     }
+    const frame = requestAnimationFrame(() => setShowRelated(true));
     return () => {
+      cancelAnimationFrame(frame);
       if (scrollRafRef.current != null) {
         cancelAnimationFrame(scrollRafRef.current);
       }
@@ -90,135 +81,47 @@ export default function RoomDetailScreen() {
   }, []);
 
   const roomId = id ?? "";
-  const roomIdOk = isValidRoomLookupId(roomId);
   const isDesktop = width >= 1024;
 
-  const { data: room, isLoading, isError, error, refetch, isRefetching } = useQuery<RoomDetail>({
-    queryKey: ["room", "detail", roomId],
-    queryFn: () => getRoomById(roomId),
-    enabled: !!roomId && roomIdOk,
+  const {
+    roomIdOk,
+    room,
+    galleryImages,
+    availabilityDays,
+    availabilityCalendarUnknown,
+    reviewsList,
+    relatedRooms,
+    hasNextReviewsPage,
+    fetchNextReviewsPage,
+    isFetchingNextReviews,
+    isLoading,
+    isError,
+    error,
+    isRefetching,
+    refetch,
+    onRefresh,
+  } = useRoomDetailData(roomId);
+
+  const {
+    checkIn,
+    checkOut,
+    setCheckIn,
+    setCheckOut,
+    adults,
+    children,
+    setAdults,
+    setChildren,
+    showBreakdown,
+    setShowBreakdown,
+    mobileBookingExpanded,
+    setMobileBookingExpanded,
+  } = useRoomBookingState({
+    minStayNights: room?.min_stay_nights,
+    enabled: roomIdOk,
   });
 
   const checkInStr = toYmdLocal(checkIn);
   const checkOutStr = toYmdLocal(checkOut);
-
-  const calendarAvailabilityRange = useMemo(() => {
-    const start = startOfDay(new Date());
-    return {
-      checkInStr: toYmdLocal(start),
-      checkOutStr: toYmdLocal(addDays(start, ROOM_CALENDAR_AVAILABILITY_HORIZON_DAYS)),
-    };
-  }, []);
-
-  const minStayForRange = room?.min_stay_nights ?? 1;
-
-  const embeddedCalendar = room?.availability_calendar;
-  const hasEmbeddedCalendar =
-    Array.isArray(embeddedCalendar) && embeddedCalendar.length > 0;
-
-  useEffect(() => {
-    if (!roomIdOk) return;
-    const minN = Math.max(1, minStayForRange);
-    const a = startOfDay(checkIn);
-    const b = startOfDay(checkOut);
-    const minB = addDays(a, minN);
-    if (b.getTime() <= a.getTime() || b.getTime() < minB.getTime()) {
-      setCheckOut(minB);
-    }
-  }, [checkIn, checkOut, roomIdOk, minStayForRange]);
-
-  const setCheckInNormalized = useCallback(
-    (d: Date) => {
-      setCheckIn(d);
-      const minN = Math.max(1, room?.min_stay_nights ?? 1);
-      setCheckOut((prev) => {
-        const minB = addDays(startOfDay(d), minN);
-        const pb = startOfDay(prev);
-        if (pb.getTime() <= startOfDay(d).getTime() || pb.getTime() < minB.getTime()) {
-          return minB;
-        }
-        return prev;
-      });
-    },
-    [room?.min_stay_nights]
-  );
-
-  const {
-    data: availabilityBox,
-    refetch: refetchAvailability,
-    isError: isAvailabilityQueryError,
-  } = useQuery({
-    queryKey: [
-      "room",
-      roomId,
-      "availability",
-      "calendar",
-      calendarAvailabilityRange.checkInStr,
-      calendarAvailabilityRange.checkOutStr,
-    ],
-    queryFn: async (): Promise<{ rows: AvailabilityDay[]; endpointMissing: boolean }> => {
-      try {
-        const rows = await getRoomAvailability(roomId, {
-          check_in: calendarAvailabilityRange.checkInStr,
-          check_out: calendarAvailabilityRange.checkOutStr,
-        });
-        return { rows, endpointMissing: false };
-      } catch (e) {
-        if (axios.isAxiosError(e) && e.response?.status === 404) {
-          return { rows: [], endpointMissing: true };
-        }
-        throw e;
-      }
-    },
-    enabled: !!roomId && roomIdOk && !!room && !hasEmbeddedCalendar,
-  });
-
-  const availability = hasEmbeddedCalendar
-    ? (embeddedCalendar as AvailabilityDay[])
-    : (availabilityBox?.rows ?? []);
-  const availabilityCalendarUnknown = hasEmbeddedCalendar
-    ? false
-    : (availabilityBox?.endpointMissing ?? false) || isAvailabilityQueryError;
-
-  const {
-    data: reviewsInfiniteData,
-    refetch: refetchReviews,
-    fetchNextPage: fetchNextReviewsPage,
-    hasNextPage: hasNextReviewsPage,
-    isFetchingNextPage: isFetchingNextReviews,
-  } = useInfiniteQuery({
-    queryKey: ["room", roomId, "reviews"],
-    queryFn: ({ pageParam }) => getRoomReviews(roomId, pageParam as number),
-    getNextPageParam: (lastPage, allPages) => {
-      const loaded = allPages.reduce((acc, p) => acc + (p.results?.length ?? 0), 0);
-      return loaded < (lastPage.count ?? 0) ? allPages.length + 1 : undefined;
-    },
-    initialPageParam: 1,
-    enabled: !!roomId && roomIdOk,
-  });
-
-  const reviewsList = useMemo(() => {
-    const pages = reviewsInfiniteData?.pages ?? [];
-    return pages.flatMap((p) => p.results ?? []);
-  }, [reviewsInfiniteData?.pages]);
-
-  /** Must run before any early return — same hook order on loading vs loaded. */
-  const galleryImages = useMemo(
-    () => roomImageUrlList(room ?? undefined),
-    [room]
-  );
-
-  const { data: relatedData } = useQuery({
-    queryKey: ["room", roomId, "related"],
-    queryFn: () => getRooms({ page_size: 6 }, { skipAuth: true }),
-    enabled: !!roomId && roomIdOk,
-  });
-
-  const onRefresh = useCallback(() => {
-    refetch();
-    refetchAvailability();
-    refetchReviews();
-  }, [refetch, refetchAvailability, refetchReviews]);
 
   const handleBookNow = useCallback(() => {
     router.push({
@@ -250,6 +153,7 @@ export default function RoomDetailScreen() {
     }
   }, []);
   const handleScroll = useCallback((y: number) => {
+    setScrollY(y);
     lastScrollYRef.current = y;
     if (scrollRafRef.current != null) return;
     scrollRafRef.current = requestAnimationFrame(() => {
@@ -274,14 +178,38 @@ export default function RoomDetailScreen() {
     });
   }, [activeAnchor]);
 
-  const availabilityDays = availability.map((d) => ({
-    date: d.date,
-    status: d.status ?? (d.available ? "available" : "booked"),
-    price: d.price,
-  }));
+  const shellCrumbs = useMemo(
+    () => [
+      { label: t("rooms.breadcrumb_home"), href: "/(tabs)" },
+      { label: t("rooms.breadcrumb_rooms"), href: "/(tabs)/rooms" },
+      { label: getPublicRoomTitle(room ?? {}) || t("rooms.title") },
+    ],
+    [room, t]
+  );
+
+  const shellRefreshControl = (
+    <RefreshControl refreshing={isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />
+  );
+
+  const shellWrap = (body: React.ReactNode) => (
+    <GuestAppShell
+      scrollMode="shell"
+      footerVariant="full"
+      fullBleed
+      showBack
+      backHref="/(tabs)/rooms"
+      breadcrumbs={shellCrumbs}
+      contentStyle={styles.shellBody}
+      scrollRef={scrollRef}
+      onScroll={handleScroll}
+      refreshControl={shellRefreshControl}
+    >
+      {body}
+    </GuestAppShell>
+  );
 
   if (!roomId) {
-    return (
+    return shellWrap(
       <View style={styles.centered}>
         <Text style={styles.errorText}>{t("errors.not_found")}</Text>
       </View>
@@ -293,7 +221,7 @@ export default function RoomDetailScreen() {
   }
 
   if (isError && !room) {
-    return (
+    return shellWrap(
       <View style={[styles.centered, styles.centeredPad]}>
         <Text style={styles.errorTextCenter}>{getErrorMessage(error)}</Text>
         <Pressable onPress={() => refetch()} style={styles.retryBtn}>
@@ -304,24 +232,17 @@ export default function RoomDetailScreen() {
   }
 
   if (isLoading && !room) {
-    return (
+    return shellWrap(
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#1e40af" />
+        <ActivityIndicator size="large" color={colors.primary} />
         <Text style={styles.loadingText}>{t("common.loading")}</Text>
       </View>
     );
   }
 
   const detail = room as RoomDetail | undefined;
-  const roomTypeName =
-    detail?.room_type_name?.trim() ||
-    (detail?.room_type && typeof detail.room_type === "object"
-      ? (detail.room_type as { type?: string; name?: string }).type ||
-        (detail.room_type as { type?: string; name?: string }).name
-      : undefined) ||
-    (detail?.room_type != null ? String(detail.room_type) : "") ||
-    "—";
-  const priceNum = parseFloat(String(detail?.price_per_night ?? "0")) || 0;
+  const roomTypeName = getPublicRoomTypeLabel(detail ?? {}) || "—";
+  const roomName = getPublicRoomTitle(detail ?? {});
   const amenitiesList = (() => {
     const raw = detail?.amenities;
     if (!Array.isArray(raw)) return [];
@@ -337,12 +258,7 @@ export default function RoomDetailScreen() {
       })
       .filter((x): x is { id: number; name: string } => x != null && Boolean(x.name));
   })();
-  const relatedRooms = (relatedData?.results ?? []).filter((r) => r.id !== detail?.id).slice(0, 6);
-  const roomName =
-    (detail as RoomDetail & { name?: string }).name?.trim() ||
-    detail?.room_name?.trim() ||
-    detail?.room_number ||
-    "";
+  const priceNum = parseFloat(String(detail?.price_per_night ?? "0")) || 0;
   const buildingAddress = detail?.building_address ?? detail?.building_name ?? undefined;
   const aboutDescription = (() => {
     const d = detail?.description != null ? String(detail.description).trim() : "";
@@ -356,7 +272,7 @@ export default function RoomDetailScreen() {
       pricePerNight={priceNum}
       checkIn={checkIn}
       checkOut={checkOut}
-      setCheckIn={setCheckInNormalized}
+      setCheckIn={setCheckIn}
       setCheckOut={setCheckOut}
       adults={adults}
       children={children}
@@ -373,7 +289,9 @@ export default function RoomDetailScreen() {
   );
 
   const sectionCard = (children: React.ReactNode, style?: object) => (
-    <View style={[styles.sectionCard, style]}>{children}</View>
+    <GuestSurface style={[styles.sectionSurface, style]} noPadding>
+      {children}
+    </GuestSurface>
   );
 
   const mainContent = (
@@ -381,26 +299,47 @@ export default function RoomDetailScreen() {
       <FadeInView>
         <View style={styles.heroShell}>
           <View style={styles.heroAccent} pointerEvents="none" />
-          <ImageGallery images={galleryImages.length ? galleryImages : EMPTY_IMAGES} roomNumber={detail?.room_number} />
+          <ImageGallery
+            images={galleryImages.length ? galleryImages : EMPTY_IMAGES}
+            roomNumber={roomName}
+            onWishlistPress={() => setWishlisted((w) => !w)}
+            isWishlisted={wishlisted}
+          />
         </View>
       </FadeInView>
       <View style={styles.content}>
+        {!isDesktop ? (
+          <View style={styles.overlapCard}>
+            <Text style={styles.overlapType}>{roomTypeName}</Text>
+            <Text style={styles.overlapTitle} numberOfLines={2}>
+              {roomName}
+            </Text>
+            {buildingAddress ? (
+              <Text style={styles.overlapAddress} numberOfLines={2}>
+                {buildingAddress}
+              </Text>
+            ) : null}
+            <Text style={styles.overlapPrice}>
+              {formatCurrency(priceNum)} <Text style={styles.overlapPerNight}>{t("rooms.per_night")}</Text>
+            </Text>
+          </View>
+        ) : null}
         <SlideDownView>
           <RoomHeader
-          roomNumber={detail?.room_number ?? ""}
-          roomTypeName={roomTypeName}
-          roomName={roomName}
-          rating={detail?.rating}
-          reviewCount={detail?.review_count}
-          onWishlistPress={() => setWishlisted((w) => !w)}
-          isWishlisted={wishlisted}
-          onReviewCountPress={() => scrollToSection("reviews")}
-        />
+            roomTypeName={roomTypeName}
+            roomName={roomName}
+            buildingAddress={buildingAddress}
+            rating={detail?.rating}
+            reviewCount={detail?.review_count}
+            hideActions
+            onReviewCountPress={() => scrollToSection("reviews")}
+          />
         </SlideDownView>
         <FadeInViewDelayed delayMs={80}>
+          <GuestSurface style={styles.anchorSurface} padding={3}>
           <View style={[styles.anchorRow, isRTL && styles.anchorRowRTL]}>
             {[
-              { key: "overview", label: "Overview" },
+              { key: "overview", label: t("room_detail.overview") },
               { key: "amenities", label: t("rooms.amenities") },
               { key: "availability", label: t("rooms.availability") },
               { key: "reviews", label: t("rooms.reviews") },
@@ -421,6 +360,7 @@ export default function RoomDetailScreen() {
               </Pressable>
             ))}
           </View>
+          </GuestSurface>
         </FadeInViewDelayed>
         <SlideUpViewDelayed delayMs={120}>
           {sectionCard(
@@ -435,7 +375,25 @@ export default function RoomDetailScreen() {
             </View>
           )}
         </SlideUpViewDelayed>
-        {!isDesktop && <View style={styles.mobileBookingWrap}>{bookingCard}</View>}
+        {!isDesktop && (
+          <View style={styles.mobileBookingWrap}>
+            <Pressable
+              onPress={() => setMobileBookingExpanded((v) => !v)}
+              style={[styles.mobileBookingHeader, isRTL && styles.stickyBarRTL]}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: mobileBookingExpanded }}
+              accessibilityLabel={t("room_detail.book_this_room")}
+            >
+              <Text style={styles.mobileBookingTitle}>{t("room_detail.book_this_room")}</Text>
+              <MaterialCommunityIcons
+                name={mobileBookingExpanded ? "chevron-up" : "chevron-down"}
+                size={24}
+                color={colors.primary}
+              />
+            </Pressable>
+            {mobileBookingExpanded ? bookingCard : null}
+          </View>
+        )}
         <SlideUpViewDelayed delayMs={180}>
           {sectionCard(<DescriptionSection description={aboutDescription ?? undefined} highlights={[]} />)}
         </SlideUpViewDelayed>
@@ -491,92 +449,36 @@ export default function RoomDetailScreen() {
             </View>
           )}
         </SlideUpViewDelayed>
-        <SlideUpViewDelayed delayMs={480}>
-          {sectionCard(
-            <RelatedRoomsSection
-              rooms={relatedRooms}
-              onRoomPress={handleRelatedPress}
-              onViewAllPress={() => router.push("/(tabs)/rooms")}
-            />
-          )}
-        </SlideUpViewDelayed>
+        {showRelated ? (
+          <SlideUpViewDelayed delayMs={480}>
+            {sectionCard(
+              <RelatedRoomsSection
+                rooms={relatedRooms}
+                onRoomPress={handleRelatedPress}
+                onViewAllPress={() => router.push("/(tabs)/rooms")}
+              />
+            )}
+          </SlideUpViewDelayed>
+        ) : null}
       </View>
     </>
   );
 
-  return (
-    <View style={styles.container}>
-      {isDesktop ? (
-        <View style={[styles.desktopRow, isRTL && styles.desktopRowRTL]}>
-          <ScrollView
-            ref={scrollRef}
-            style={styles.scroll}
-            contentContainerStyle={styles.contentWrap}
-            showsVerticalScrollIndicator={false}
-            onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.y)}
-            scrollEventThrottle={16}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefetching}
-                onRefresh={onRefresh}
-                tintColor="#1e40af"
-              />
-            }
-          >
-            <View style={styles.desktopMainInner}>{mainContent}</View>
-            <View style={{ height: 16 }} />
-          </ScrollView>
-          <View style={[styles.sidebar, isRTL && styles.sidebarRTL]}>
-            <View style={styles.sidebarSticky}>{bookingCard}</View>
-          </View>
-        </View>
-      ) : (
-        <ScrollView
-          ref={scrollRef}
-          style={styles.scroll}
-          contentContainerStyle={styles.contentWrap}
-          showsVerticalScrollIndicator={false}
-          onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.y)}
-          scrollEventThrottle={16}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={onRefresh}
-              tintColor="#1e40af"
-            />
-          }
-        >
-          <View style={styles.mobileMainInner}>{mainContent}</View>
-          <View style={{ height: 100 }} />
-        </ScrollView>
-      )}
-
-      {!isDesktop && (
-        <View style={[styles.stickyBar, isRTL && styles.stickyBarRTL]}>
-          <View>
-            <Text style={styles.stickyLabel}>{t("room_detail.stayline_price")}</Text>
-            <Text style={styles.stickyPrice}>{formatCurrency(priceNum)}</Text>
-            <Text style={styles.stickyPerNight}>{t("rooms.per_night")}</Text>
-          </View>
-          <Pressable onPress={handleBookNow} style={styles.stickyBtn}>
-            <Text style={styles.stickyBtnText}>{t("booking.book_now")}</Text>
-          </Pressable>
-        </View>
-      )}
-
-      <Pressable
-        onPress={scrollToTop}
-        style={[styles.scrollTop, isRTL && styles.scrollTopRTL]}
-        accessibilityLabel={t("common.scroll_to_top")}
-      >
-        <MaterialCommunityIcons name="arrow-up" size={24} color="#fff" />
-      </Pressable>
-    </View>
+  return shellWrap(
+    <RoomDetailLayout
+      isDesktop={isDesktop}
+      isRTL={isRTL}
+      mainContent={mainContent}
+      bookingCard={bookingCard}
+      onScrollToTop={scrollToTop}
+      showScrollTop={scrollY > 200}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f1f3f9" },
+  shellBody: { width: "100%", paddingHorizontal: 0 },
+  container: { flex: 1, backgroundColor: surfaces.page },
   centered: {
     flex: 1,
     justifyContent: "center",
@@ -589,6 +491,38 @@ const styles = StyleSheet.create({
   loadingText: { fontSize: 14, color: "#6b7280", marginTop: 16 },
   retryBtn: { backgroundColor: "#1e40af", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
   retryBtnText: { color: "#fff", fontWeight: "600" },
+  overlapCard: {
+    marginTop: -28,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    padding: 20,
+    borderRadius: 20,
+    backgroundColor: surfaces.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    zIndex: 2,
+    ...(Platform.OS === "web"
+      ? { boxShadow: "0 20px 50px rgba(15,23,42,0.12)" }
+      : { elevation: 8 }),
+  },
+  overlapType: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.accent,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  overlapTitle: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: colors.primary,
+    letterSpacing: -0.4,
+    marginBottom: 6,
+  },
+  overlapAddress: { fontSize: 14, color: colors.gray600, marginBottom: 10 },
+  overlapPrice: { fontSize: 24, fontWeight: "800", color: colors.gray900 },
+  overlapPerNight: { fontSize: 14, fontWeight: "600", color: colors.gray600 },
   heroShell: {
     position: "relative",
     paddingBottom: 8,
@@ -646,29 +580,20 @@ const styles = StyleSheet.create({
   },
   anchorRowRTL: { flexDirection: "row-reverse" },
   anchorChip: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 2px 8px rgba(15,23,42,0.04)" }
-      : { elevation: 1 }),
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+    minHeight: 44,
   },
   anchorChipActive: {
-    backgroundColor: "#f8fafc",
-    transform: [{ translateY: -1 }],
+    opacity: 0.85,
   },
   anchorChipSelected: {
-    backgroundColor: "#1e3a8a",
-    borderColor: "#1e3a8a",
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 8px 20px rgba(30, 58, 138, 0.25)" }
-      : { elevation: 4 }),
+    borderBottomColor: colors.primary,
   },
-  anchorChipText: { fontSize: 12, fontWeight: "700", color: "#475569" },
-  anchorChipTextSelected: { color: "#ffffff" },
+  anchorChipText: { fontSize: 13, fontWeight: "600", color: colors.gray600 },
+  anchorChipTextSelected: { color: colors.primary, fontWeight: "800" },
   sidebar: {
     width: 370,
     paddingHorizontal: 8,
@@ -680,27 +605,36 @@ const styles = StyleSheet.create({
     position: "sticky" as any,
     top: 12,
   },
-  sectionCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#e8ecf4",
+  sectionSurface: {
     marginHorizontal: 20,
     marginBottom: 18,
     overflow: "hidden",
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 12px 40px rgba(15,23,42,0.07)" }
-      : {
-          shadowColor: "#0f172a",
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.08,
-          shadowRadius: 16,
-          elevation: 5,
-        }),
+  },
+  anchorSurface: {
+    marginHorizontal: 20,
+    marginBottom: 12,
   },
   mobileBookingWrap: {
     marginHorizontal: 24,
     marginBottom: 16,
+  },
+  mobileBookingHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: surfaces.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 8,
+    minHeight: 48,
+  },
+  mobileBookingTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.primary,
   },
   stickyBar: {
     position: "absolute",
@@ -720,11 +654,11 @@ const styles = StyleSheet.create({
       : { shadowColor: "#0f172a", shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.08, shadowRadius: 16, elevation: 12 }),
   },
   stickyBarRTL: { flexDirection: "row-reverse" },
-  stickyPrice: { fontSize: 20, fontWeight: "700", color: "#1e40af" },
+  stickyPrice: { fontSize: 20, fontWeight: "700", color: colors.primary },
   stickyLabel: { fontSize: 11, fontWeight: "700", color: "#2563eb", textTransform: "uppercase", letterSpacing: 0.4 },
   stickyPerNight: { fontSize: 12, color: "#6b7280" },
   stickyBtn: {
-    backgroundColor: "#1e40af",
+    backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 14,
     borderRadius: 12,
