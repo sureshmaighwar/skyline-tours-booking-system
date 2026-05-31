@@ -85,6 +85,8 @@ export interface Room {
   deactivation_date?: string | null;
   created_at?: string;
   updated_at?: string;
+  /** From `RoomListSerializer.display_name` */
+  display_name?: string | null;
 }
 
 /** `ReservationSerializer` + list nested `room`. */

@@ -605,10 +605,91 @@ export interface AdminRoomsParams {
   floor_number?: number;
   search?: string;
   ordering?: string;
+  is_available?: boolean;
+  price_min?: number;
+  price_max?: number;
+  building?: number;
+  capacity_min?: number;
+}
+
+export interface AdminRoomTypeRecord {
+  id: number;
+  type: string;
+  default_price_usd?: string | number | null;
+  description?: string;
+  default_capacity?: number | null;
+  default_area_m2?: string | number | null;
+  default_floor_number?: number | null;
+  sort_order?: number;
+  room_count?: number;
+}
+
+export interface AdminBuildingRecord {
+  id: number;
+  building_name: string;
+  building_number: string;
+  area: number;
+  address: string;
+}
+
+export interface AdminFloorRecord {
+  id: number;
+  building: number;
+  building_name?: string;
+  floor_number: number;
+  label: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface AdminAmenityRecord {
+  id: number;
+  name: string;
+  code: string;
+  description?: string;
+  platform_flag?: string | null;
+  sort_order?: number;
+  is_active?: boolean;
+  room_count?: number;
+}
+
+export type AdminAmenityPayload = Partial<
+  Pick<AdminAmenityRecord, "name" | "code" | "description" | "platform_flag" | "sort_order" | "is_active">
+> & { name?: string; code?: string };
+
+export type AdminRoomTypePayload = Partial<
+  Pick<
+    AdminRoomTypeRecord,
+    "type" | "default_price_usd" | "description" | "default_capacity" | "default_area_m2" | "default_floor_number" | "sort_order"
+  >
+> & { type?: string };
+
+export interface RoomImportCatalogSummaryItem {
+  label: string;
+  qty: number;
+  price_usd: string;
+  room_type: string;
+  prefix: string;
+  capacity: number;
+  sample_room_number: string;
+}
+
+export interface RoomImportPreviewResult {
+  total_planned: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  legacy_deactivated: number;
+  non_catalog_deactivated?: number;
+  import_token?: string;
+  parse_source?: "spreadsheet" | "default_fallback" | "unknown";
+  catalog_summary?: RoomImportCatalogSummaryItem[];
+  sample_rows?: Array<Record<string, unknown>>;
+  rows?: Array<Record<string, unknown>>;
 }
 
 export async function getAdminRooms(params: AdminRoomsParams = {}): Promise<PaginatedData<any>> {
-  const res = await api.get(`${ADMIN}/rooms/`, { params: params as Record<string, string | number | undefined> });
+  const res = await api.get(`${ADMIN}/rooms/`, { params: params as Record<string, string | number | boolean | undefined> });
   const data = unwrap<PaginatedData<any>>(res);
   if (data?.results) return data;
   const raw = (res.data as any)?.data ?? res.data;
@@ -630,10 +711,223 @@ export async function updateAdminRoomStatus(id: string, status: string): Promise
   return unwrap<any>(res) ?? (res.data as any)?.data ?? res.data;
 }
 
-export async function bulkUpdateAdminRooms(room_ids: string[], action: string): Promise<{ updated_count: number }> {
-  const res = await api.post(`${ADMIN}/rooms/bulk-update/`, { room_ids, action });
+export async function bulkUpdateAdminRooms(
+  room_ids: (string | number)[],
+  action: string,
+  extra?: { price?: string | number; room_type_id?: number }
+): Promise<{ updated_count: number }> {
+  const res = await api.post(`${ADMIN}/rooms/bulk-update/`, {
+    room_ids: room_ids.map((id) => Number(id)),
+    action,
+    ...extra,
+  });
   const data = unwrap<{ updated_count: number }>(res);
   return data ?? { updated_count: 0 };
+}
+
+export async function bulkDeleteAdminRooms(
+  room_ids: (string | number)[],
+  hard_delete = false
+): Promise<{ deactivated: number; deleted: number; blocked: number[] }> {
+  const res = await api.post(`${ADMIN}/rooms/bulk-delete/`, {
+    room_ids: room_ids.map((id) => Number(id)),
+    hard_delete,
+  });
+  return unwrap(res) ?? { deactivated: 0, deleted: 0, blocked: [] };
+}
+
+export async function getAdminRoomFloorOptions(): Promise<number[]> {
+  const res = await api.get(`${ADMIN}/rooms/floor-options/`);
+  const data = unwrap<number[]>(res) ?? (res.data as any)?.data;
+  return Array.isArray(data) ? data : [];
+}
+
+export async function exportAdminRooms(params: AdminRoomsParams = {}): Promise<void> {
+  const res = await api.get(`${ADMIN}/rooms/export/`, {
+    params: params as Record<string, string | number | boolean | undefined>,
+    responseType: "blob",
+  });
+  await downloadAdminExport(res.data, "rooms_inventory.csv", "text/csv");
+}
+
+export async function previewAdminRoomsImport(
+  file: File | Blob,
+  options: {
+    skip_existing?: boolean;
+    deactivate_legacy?: boolean;
+    deactivate_non_catalog?: boolean;
+    with_platform_prices?: boolean;
+    replace_inventory?: boolean;
+  } = {}
+): Promise<RoomImportPreviewResult> {
+  const form = new FormData();
+  form.append("file", file as File);
+  if (options.skip_existing !== undefined) form.append("skip_existing", String(options.skip_existing));
+  if (options.deactivate_legacy !== undefined) form.append("deactivate_legacy", String(options.deactivate_legacy));
+  if (options.deactivate_non_catalog !== undefined) {
+    form.append("deactivate_non_catalog", String(options.deactivate_non_catalog));
+  }
+  if (options.with_platform_prices !== undefined) form.append("with_platform_prices", String(options.with_platform_prices));
+  if (options.replace_inventory !== undefined) form.append("replace_inventory", String(options.replace_inventory));
+  const res = await api.post(`${ADMIN}/rooms/import/preview/`, form);
+  return unwrap<RoomImportPreviewResult>(res) ?? (res.data as any)?.data ?? {};
+}
+
+export interface RoomImportCommitResult {
+  created?: number;
+  updated?: number;
+  skipped?: number;
+  legacy_deactivated?: number;
+  non_catalog_deactivated?: number;
+  types_detached?: number;
+  orphan_types_removed?: string[];
+  types_upserted?: number;
+  total_planned?: number;
+}
+
+export async function commitAdminRoomsImport(
+  import_token: string,
+  file?: File | Blob
+): Promise<RoomImportCommitResult> {
+  const form = new FormData();
+  form.append("import_token", import_token);
+  if (file) form.append("file", file as File);
+  const res = await api.post(`${ADMIN}/rooms/import/commit/`, form);
+  return unwrap<RoomImportCommitResult>(res) ?? (res.data as any)?.data ?? {};
+}
+
+export async function getAdminRoomTypesPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  price_min?: number;
+  price_max?: number;
+}): Promise<PaginatedData<AdminRoomTypeRecord>> {
+  const res = await api.get(`${ADMIN}/room-types/`, { params });
+  const data = unwrap<PaginatedData<AdminRoomTypeRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createAdminRoomType(payload: AdminRoomTypePayload): Promise<AdminRoomTypeRecord> {
+  const res = await api.post(`${ADMIN}/room-types/`, payload);
+  return unwrap<AdminRoomTypeRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminRoomType(id: number, payload: AdminRoomTypePayload): Promise<AdminRoomTypeRecord> {
+  const res = await api.put(`${ADMIN}/room-types/${id}/`, payload);
+  return unwrap<AdminRoomTypeRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminRoomType(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/room-types/${id}/`);
+}
+
+export async function applyAdminRoomTypePrice(id: number): Promise<{ updated_count: number }> {
+  const res = await api.post(`${ADMIN}/room-types/${id}/apply-price-to-rooms/`, {});
+  return unwrap(res) ?? (res.data as any)?.data ?? { updated_count: 0 };
+}
+
+export async function getAdminAmenitiesPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  is_active?: boolean;
+}): Promise<PaginatedData<AdminAmenityRecord>> {
+  const res = await api.get(`${ADMIN}/amenities/`, { params });
+  const data = unwrap<PaginatedData<AdminAmenityRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createAdminAmenity(payload: AdminAmenityPayload): Promise<AdminAmenityRecord> {
+  const res = await api.post(`${ADMIN}/amenities/`, payload);
+  return unwrap<AdminAmenityRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminAmenity(id: number, payload: AdminAmenityPayload): Promise<AdminAmenityRecord> {
+  const res = await api.put(`${ADMIN}/amenities/${id}/`, payload);
+  return unwrap<AdminAmenityRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminAmenity(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/amenities/${id}/`);
+}
+
+export async function getAdminBuildingsPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+}): Promise<PaginatedData<AdminBuildingRecord>> {
+  const res = await api.get(`${ADMIN}/buildings/`, { params });
+  const data = unwrap<PaginatedData<AdminBuildingRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return { results: raw?.results ?? [], count: raw?.count ?? 0, next: raw?.next ?? null, previous: raw?.previous ?? null };
+}
+
+export async function createAdminBuilding(payload: Omit<AdminBuildingRecord, "id">): Promise<AdminBuildingRecord> {
+  const res = await api.post(`${ADMIN}/buildings/`, payload);
+  return unwrap<AdminBuildingRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminBuilding(id: number, payload: Partial<AdminBuildingRecord>): Promise<AdminBuildingRecord> {
+  const res = await api.put(`${ADMIN}/buildings/${id}/`, payload);
+  return unwrap<AdminBuildingRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminBuilding(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/buildings/${id}/`);
+}
+
+export async function getAdminFloorsPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  building?: number;
+  is_active?: boolean;
+}): Promise<PaginatedData<AdminFloorRecord>> {
+  const res = await api.get(`${ADMIN}/floors/`, { params });
+  const data = unwrap<PaginatedData<AdminFloorRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return { results: raw?.results ?? [], count: raw?.count ?? 0, next: raw?.next ?? null, previous: raw?.previous ?? null };
+}
+
+export async function createAdminFloor(
+  payload: Pick<AdminFloorRecord, "building" | "floor_number" | "label"> & Partial<AdminFloorRecord>
+): Promise<AdminFloorRecord> {
+  const res = await api.post(`${ADMIN}/floors/`, payload);
+  return unwrap<AdminFloorRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminFloor(id: number, payload: Partial<AdminFloorRecord>): Promise<AdminFloorRecord> {
+  const res = await api.put(`${ADMIN}/floors/${id}/`, payload);
+  return unwrap<AdminFloorRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminFloor(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/floors/${id}/`);
+}
+
+export async function bulkUpdateAdminRoomsLegacy(room_ids: string[], action: string): Promise<{ updated_count: number }> {
+  return bulkUpdateAdminRooms(room_ids, action);
 }
 
 export async function scheduleRoomMaintenance(

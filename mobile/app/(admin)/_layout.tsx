@@ -56,6 +56,9 @@ export default function AdminLayout() {
     users: "/(admin)/users",
     "user-types": "/(admin)/user-types",
     rooms: "/(admin)/rooms",
+    "room-types": "/(admin)/room-types",
+    buildings: "/(admin)/buildings",
+    floors: "/(admin)/floors",
     reservations: "/(admin)/reservations",
     reports: "/(admin)/reports",
     "system-health": "/(admin)/system-health",
@@ -194,6 +197,9 @@ export default function AdminLayout() {
           ),
         }}
       />
+      <Tabs.Screen name="room-types" options={{ href: null }} />
+      <Tabs.Screen name="buildings" options={{ href: null }} />
+      <Tabs.Screen name="floors" options={{ href: null }} />
       <Tabs.Screen
         name="reservations"
         listeners={{

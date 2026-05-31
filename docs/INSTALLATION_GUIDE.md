@@ -152,4 +152,42 @@ From `skyline_booking/`: `cp .env.example .env`, then `docker compose up -d`. Se
 
 ---
 
+## 14. Admin room inventory (browser UI)
+
+After the API and mobile admin app are running, operators can manage all rooms from **Rooms** (`/(admin)/rooms`) without SSH:
+
+1. **Table hub** — sort, filter (status, type, floor, price, availability), paginate, bulk price/status/deactivate.
+2. **Import** — upload `skyline_room_rates_usd_corrected.xlsx` (or CSV); preview create/update counts, then confirm. Options in the Import modal:
+   - **Export backup CSV** — download full inventory before applying changes.
+   - **Replace full inventory** (recommended) — unlists all rooms not in the file, updates existing catalog rooms (`S01`…`5BR01`), seeds platform prices, and imports 71 units from the rate card.
+   - Advanced (when replace is off): legacy unlist, non-catalog unlist, update existing, platform prices.
+3. **Export** — download current inventory as CSV with the same filters as the table.
+4. **Catalog hubs** (super admin) — open from **Rooms** via **Manage types**, **Buildings & floors**, or **Manage amenities** (modal hubs; legacy URLs redirect to `/(admin)/rooms?openCatalog=…`):
+   - **Room types** — type name, **default USD price**, default floor; apply price to all rooms of that type.
+   - **Buildings & floors** — buildings table; select a building to manage its floors below.
+   - **Amenities** — admin-managed catalog (`/api/admin/amenities/`). Rows may map to OTA `room_platforms` boolean columns via **platform_flag**; custom amenities apply through `room_amenity` only.
+5. **Add Room** — type/floor/amenity chips plus catalog manage buttons in the form. After catalog changes, lists refresh via React Query invalidation.
+
+**Migration:** run `python manage.py migrate rooms` (includes `0007_amenity_catalog_managed` — creates `amenity` / `room_amenity` on PostgreSQL if missing, then seeds WiFi, TV, etc.).
+
+### Excel import (`skyline_room_rates_usd_corrected.xlsx`) — what happens
+
+1. **Before import:** Run migrations (`migrate rooms`). On **Rooms** → **Import** → use **Export backup CSV** if you already have data you care about.
+2. **Recommended:** Enable **Replace full inventory** in the Import modal, then upload the xlsx.
+3. **On commit, the backend will:**
+   - Upsert **room types** from the sheet (Single, Twin, Double, …) with **default USD prices** per type.
+   - Create/update **~71 rooms** (S01, TW01, D01, …) with capacity, area, floor, and platform prices where enabled.
+   - **Unlist** rooms whose numbers are not in the catalog (old demo rooms like `101`, `504`, etc. when replace + deactivate options are on).
+   - Ensure a default **MAIN** building and floors via catalog seed (use **Manage buildings & floors** to edit after import).
+4. **After import:** Open **Manage types** to confirm default prices (not `$0`). Refresh the rooms table; filters reset automatically.
+5. **Amenities:** Import does **not** replace the amenity catalog; assign amenities per room in **Add/Edit room** or manage the list under **Manage amenities**.
+
+**If migrate failed:** use the latest `0007_amenity_catalog_managed.py` (idempotent PostgreSQL DDL) and run `python manage.py migrate rooms` again. If you see `amenity_code_*_like already exists`, the updated migration drops leftover SlugField indexes automatically; no manual SQL needed.
+
+**Safety:** rooms with active reservations cannot be hard-deleted (`ON DELETE RESTRICT`). Deactivate or reassign instead.
+
+CLI equivalent (optional): from `skyline_booking/backend`, `python manage.py import_room_rates_inventory --dry-run` then run without `--dry-run` with `--deactivate-legacy` and `--deactivate-non-catalog` when replacing demo inventory.
+
+---
+
 *For project structure and overview, see [README.md](../README.md) and [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md).*
