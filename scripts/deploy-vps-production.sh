@@ -156,11 +156,15 @@ install_gunicorn_systemd() {
 
 wait_for_gunicorn_tcp() {
   local i
+  local extra="${1:-}"
   for i in $(seq 1 30); do
-    if curl -sf -H "Host: staylinebooking.com" "http://127.0.0.1:8001/api/health/" >/dev/null 2>&1; then
+    if curl -sf --connect-timeout 5 --max-time 15 \
+        -H "Host: staylinebooking.com" \
+        "http://127.0.0.1:8001/api/health/" >/dev/null 2>&1; then
       return 0
     fi
-    sleep 1
+    [ -n "$extra" ] && log "Waiting for Gunicorn on :8001 (${i}/30)..."
+    sleep 2
   done
   return 1
 }
@@ -195,14 +199,18 @@ reload_nginx() {
 
 health_check() {
   log "Health checks..."
-  sleep 2
-  if ! curl -sf -H "Host: staylinebooking.com" "http://127.0.0.1:8001/api/health/" >/dev/null; then
-    echo "Local Gunicorn http://127.0.0.1:8001/api/health/ failed"
+  if ! systemctl is-active --quiet stayline-gunicorn; then
+    log "Gunicorn not active — starting..."
+    sudo systemctl start stayline-gunicorn
+  fi
+  if ! wait_for_gunicorn_tcp "verbose"; then
+    echo "Local Gunicorn http://127.0.0.1:8001/api/health/ failed after retries"
+    sudo systemctl status stayline-gunicorn --no-pager || true
     sudo journalctl -u stayline-gunicorn -n 30 --no-pager || true
     exit 1
   fi
   local api_code
-  api_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/api/health/" 2>/dev/null || echo 000)"
+  api_code="$(curl -sf --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "${HEALTH_URL}/api/health/" 2>/dev/null || echo 000)"
   if [ "$api_code" != "200" ]; then
     echo "Public API /api/health/ returned HTTP ${api_code} (expected 200)"
     echo "Run once as root: sudo bash scripts/fix-nginx-on-vps-now.sh"
@@ -210,7 +218,7 @@ health_check() {
     exit 1
   fi
   local home_code
-  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/" 2>/dev/null || echo 000)"
+  home_code="$(curl -sf --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "${HEALTH_URL}/" 2>/dev/null || echo 000)"
   [ "$home_code" = "200" ] || { echo "Homepage HTTP $home_code"; exit 1; }
   log "Health OK"
 }
