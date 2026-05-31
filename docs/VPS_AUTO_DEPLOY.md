@@ -65,7 +65,7 @@ Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
 
 ## Pipeline verification
 
-After the CI/CD workflow is merged, each push to `main` should run Backend tests, Frontend tests, and Deploy Production in sequence.
+After the CI/CD workflow is merged, each push to `main` should run Backend tests, Frontend tests, and Deploy Production in sequence. Last verified: automated deploy pipeline enabled on production VPS.
 
 ## Related
 
