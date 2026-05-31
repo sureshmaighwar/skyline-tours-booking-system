@@ -1,0 +1,10 @@
+# Passwordless sudo for GitHub Actions deploy user (install as root).
+#   sudo cp scripts/deploy.sudoers /etc/sudoers.d/deploy
+#   sudo chmod 440 /etc/sudoers.d/deploy
+#   sudo visudo -c
+
+Defaults:deploy !requiretty
+
+deploy ALL=(stayline) NOPASSWD: ALL
+deploy ALL=(postgres) NOPASSWD: /usr/bin/psql
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn, /usr/bin/systemctl reload nginx, /usr/bin/nginx -t, /usr/bin/rm

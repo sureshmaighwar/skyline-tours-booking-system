@@ -125,6 +125,8 @@ Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
 | `Missing GitHub secrets` | Secret not set in repo **or** `production` environment | Add all five secrets where the deploy job reads them |
 | `fatal: could not read Username for 'https://github.com'` | VPS git remote is HTTPS without stored credentials | Run `bash scripts/setup-vps-git-deploy-key.sh` on VPS; add deploy key on GitHub |
 | `EACCES` on `/tmp/metro-file-map` | Metro cache in `/tmp` owned by another user | Fixed in deploy script via `TMPDIR=mobile/.cache/tmp`; re-run deploy |
+| `502 Bad Gateway` on `/api/*` | Gunicorn down or socket missing | PuTTY: `sudo systemctl restart stayline-gunicorn && curl -sS https://staylinebooking.com/api/health/` |
+| `sudo: a password is required` | Deploy script used `sudo chown` without NOPASSWD | Fixed: file ops run as `stayline`; merge latest deploy script |
 
 After fixing secrets, re-run: **Actions → Deploy Production → Run workflow**.
 

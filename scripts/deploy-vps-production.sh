@@ -52,9 +52,12 @@ rollback() {
     git_as_stayline "git reset --hard '$PREV_GIT_SHA'" || true
   fi
   if [ -d "$ROOT_DIR/mobile/dist.prev" ]; then
-    rm -rf "$ROOT_DIR/mobile/dist"
-    mv "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist"
-    sudo chown -R stayline:www-data "$ROOT_DIR/mobile/dist" 2>/dev/null || true
+    sudo -u stayline bash -lc "
+      set -e
+      cd '$ROOT_DIR/mobile'
+      rm -rf dist
+      cp -a dist.prev dist
+    " 2>/dev/null || true
   fi
   sudo systemctl restart stayline-gunicorn 2>/dev/null || true
   sudo nginx -t && sudo systemctl reload nginx 2>/dev/null || true
@@ -103,9 +106,13 @@ backup_database() {
 }
 
 snapshot_frontend() {
-  if [ -d "$ROOT_DIR/mobile/dist" ]; then
-    rm -rf "$ROOT_DIR/mobile/dist.prev"
-    cp -a "$ROOT_DIR/mobile/dist" "$ROOT_DIR/mobile/dist.prev"
+  if sudo -u stayline test -d "$ROOT_DIR/mobile/dist"; then
+    sudo -u stayline bash -lc "
+      set -e
+      cd '$ROOT_DIR/mobile'
+      rm -rf dist.prev
+      cp -a dist dist.prev
+    "
     log "Frontend snapshot: mobile/dist.prev"
   fi
 }
@@ -140,20 +147,29 @@ deploy_backend() {
     fi
     sleep 1
   done
-  [ -S "$ROOT_DIR/backend/gunicorn.sock" ] || { echo "gunicorn.sock missing after restart"; exit 1; }
+  if [ ! -S "$ROOT_DIR/backend/gunicorn.sock" ]; then
+    echo "gunicorn.sock missing after restart"
+    sudo journalctl -u stayline-gunicorn -n 40 --no-pager || true
+    exit 1
+  fi
+  if ! curl -sf --unix-socket "$ROOT_DIR/backend/gunicorn.sock" \
+    -H "Host: staylinebooking.com" "http://localhost/api/health/" >/dev/null; then
+    echo "Gunicorn health check failed on unix socket"
+    sudo journalctl -u stayline-gunicorn -n 40 --no-pager || true
+    exit 1
+  fi
+  log "Gunicorn health OK"
 }
 
 deploy_frontend() {
   log "Frontend: npm ci + web:build..."
-  local dist_build="$ROOT_DIR/mobile/dist.build"
   local mobile_cache="$ROOT_DIR/mobile/.cache"
-  rm -rf "$dist_build"
-  # Metro writes to \$TMPDIR; shared /tmp caches from other users cause EACCES for stayline.
+  # Metro writes to $TMPDIR; shared /tmp caches from other users cause EACCES for stayline.
   sudo rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
-  sudo -u stayline mkdir -p "$mobile_cache/tmp"
   sudo -u stayline bash -lc "
     set -e
     cd '$ROOT_DIR/mobile'
+    mkdir -p '$mobile_cache/tmp'
     export TMPDIR='$mobile_cache/tmp'
     export CI=1
     export EXPO_PLATFORM=web
@@ -161,21 +177,18 @@ deploy_frontend() {
     EXPO_PUBLIC_API_URL='$EXPO_API_URL' \
     EXPO_PUBLIC_WEB_URL='$EXPO_WEB_URL' \
     npm run web:build
+    if [ ! -d dist ]; then
+      echo 'Expected mobile/dist after web:build'
+      exit 1
+    fi
+    rm -rf dist.build dist.old
+    mv dist dist.build
+    if [ -d dist.prev ]; then
+      mv dist.prev dist.old
+    fi
+    mv dist.build dist
+    chmod -R u=rwX,g=rX,o=rX dist
   "
-  if [ -d "$ROOT_DIR/mobile/dist" ]; then
-    rm -rf "$dist_build"
-    mv "$ROOT_DIR/mobile/dist" "$dist_build"
-  else
-    echo "Expected mobile/dist after web:build"
-    exit 1
-  fi
-  rm -rf "$ROOT_DIR/mobile/dist.old"
-  if [ -d "$ROOT_DIR/mobile/dist.prev" ]; then
-    mv "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old"
-  fi
-  mv "$dist_build" "$ROOT_DIR/mobile/dist"
-  sudo chown -R stayline:www-data "$ROOT_DIR/mobile/dist"
-  sudo chmod -R u=rwX,g=rX,o=rX "$ROOT_DIR/mobile/dist"
   log "Frontend dist swapped"
 }
 
@@ -195,7 +208,7 @@ health_check() {
 }
 
 cleanup_success() {
-  rm -rf "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old"
+  sudo -u stayline bash -lc "rm -rf '$ROOT_DIR/mobile/dist.prev' '$ROOT_DIR/mobile/dist.old'" 2>/dev/null || true
   trap - ERR
   ROLLBACK_ACTIVE=0
   log "Deploy succeeded at $(current_git_sha --short HEAD)"
