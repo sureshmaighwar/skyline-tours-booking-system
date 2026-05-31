@@ -8,6 +8,7 @@ User=stayline
 Group=www-data
 WorkingDirectory=/var/www/stayline/skyline_booking/backend
 Environment=PATH=/var/www/stayline/skyline_booking/backend/.venv/bin
+Environment="ALLOWED_HOSTS=staylinebooking.com,www.staylinebooking.com,server1.staylinebooking.com,63.250.35.10,127.0.0.1,localhost"
 EnvironmentFile=-/var/www/stayline/skyline_booking/.env
 ExecStartPre=/bin/mkdir -p /var/www/stayline/skyline_booking/backend/logs
 ExecStart=/var/www/stayline/skyline_booking/backend/.venv/bin/gunicorn \

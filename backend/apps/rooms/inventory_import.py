@@ -447,6 +447,22 @@ def preview_inventory_import(
     }
 
 
+def merge_import_commit_options(
+    cached_options: dict[str, Any] | None,
+    request_options: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Merge cached preview options with options re-sent on commit (commit wins)."""
+    merged: dict[str, Any] = dict(cached_options or {})
+    if request_options:
+        merged.update(request_options)
+    return normalize_import_options(merged)
+
+
+def import_replace_mode(options: dict[str, Any]) -> bool:
+    """True when commit should unlist non-catalog rooms and reconcile types."""
+    return bool(options.get("deactivate_non_catalog") or options.get("replace_inventory"))
+
+
 @transaction.atomic
 def commit_inventory_import(
     *,
@@ -550,7 +566,7 @@ def commit_inventory_import(
         types_detached = detach_room_types_from_non_catalog(catalog)
 
     orphan_types_removed: list[str] = []
-    if replace_inventory:
+    if import_replace_mode(opts):
         orphan_types_removed = prune_empty_non_catalog_types(catalog)
 
     cache.delete(FEATURED_ROOMS_CACHE_KEY)
@@ -561,6 +577,7 @@ def commit_inventory_import(
     except Exception:
         pass
 
+    replace_mode = import_replace_mode(opts)
     return {
         "created": created,
         "updated": updated,
@@ -571,7 +588,7 @@ def commit_inventory_import(
         "orphan_types_removed": orphan_types_removed,
         "types_upserted": types_upserted,
         "total_planned": preview["total_planned"],
-        "replace_inventory": bool(replace_inventory or deactivate_non_catalog),
+        "replace_inventory": replace_mode,
     }
 
 

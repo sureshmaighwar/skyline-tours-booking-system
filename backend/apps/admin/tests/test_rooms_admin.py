@@ -195,6 +195,49 @@ class TestAdminRoomsAPI:
         assert opts["deactivate_non_catalog"] is True
         assert opts["with_platform_prices"] is True
 
+    def test_merge_import_commit_options_uses_request_replace_on_cache_miss(self):
+        from apps.rooms.inventory_import import merge_import_commit_options
+
+        opts = merge_import_commit_options(
+            {"skip_existing": True, "deactivate_non_catalog": False},
+            {"replace_inventory": True},
+        )
+        assert opts["deactivate_non_catalog"] is True
+        assert opts["skip_existing"] is False
+
+    def test_import_commit_unlists_when_replace_sent_without_cache(self, admin_client):
+        from django.core.cache import cache
+
+        RoomFactory(room_number="5041", is_available=True)
+        RoomFactory(room_number="S01", is_available=True)
+        buf = _make_rate_workbook()
+        preview = admin_client.post(
+            "/api/admin/rooms/import/preview/",
+            {
+                "file": ("rates.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                "replace_inventory": "true",
+            },
+            format="multipart",
+        )
+        assert preview.status_code == status.HTTP_200_OK
+        token = (preview.json().get("data") or preview.json()).get("import_token")
+        cache.delete(f"admin_room_import:{token}")
+        buf2 = _make_rate_workbook()
+        commit = admin_client.post(
+            "/api/admin/rooms/import/commit/",
+            {
+                "import_token": token,
+                "replace_inventory": "true",
+                "file": ("rates.xlsx", buf2, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            },
+            format="multipart",
+        )
+        assert commit.status_code == status.HTTP_200_OK
+        body = commit.json().get("data") or commit.json()
+        assert body.get("non_catalog_deactivated", 0) >= 1
+        assert Room.objects.get(room_number="5041").is_available is False
+        assert Room.objects.get(room_number="S01").is_available is True
+
     def test_upsert_room_types_from_catalog(self):
         from apps.rooms.inventory_import import upsert_room_types_from_catalog
 

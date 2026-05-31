@@ -788,11 +788,25 @@ export interface RoomImportCommitResult {
 
 export async function commitAdminRoomsImport(
   import_token: string,
-  file?: File | Blob
+  file?: File | Blob,
+  options: {
+    skip_existing?: boolean;
+    deactivate_legacy?: boolean;
+    deactivate_non_catalog?: boolean;
+    with_platform_prices?: boolean;
+    replace_inventory?: boolean;
+  } = {}
 ): Promise<RoomImportCommitResult> {
   const form = new FormData();
   form.append("import_token", import_token);
   if (file) form.append("file", file as File);
+  if (options.skip_existing !== undefined) form.append("skip_existing", String(options.skip_existing));
+  if (options.deactivate_legacy !== undefined) form.append("deactivate_legacy", String(options.deactivate_legacy));
+  if (options.deactivate_non_catalog !== undefined) {
+    form.append("deactivate_non_catalog", String(options.deactivate_non_catalog));
+  }
+  if (options.with_platform_prices !== undefined) form.append("with_platform_prices", String(options.with_platform_prices));
+  if (options.replace_inventory !== undefined) form.append("replace_inventory", String(options.replace_inventory));
   const res = await api.post(`${ADMIN}/rooms/import/commit/`, form);
   return unwrap<RoomImportCommitResult>(res) ?? (res.data as any)?.data ?? {};
 }

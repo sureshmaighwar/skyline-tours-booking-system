@@ -293,7 +293,7 @@ export function RoomImportModal({ visible, onClose, onImported, onExportError, l
 
     try {
 
-      const result = await commitAdminRoomsImport(preview.import_token, pickedFile ?? undefined);
+      const result = await commitAdminRoomsImport(preview.import_token, pickedFile ?? undefined, importOptions());
 
       if (sid !== session.current) return;
 

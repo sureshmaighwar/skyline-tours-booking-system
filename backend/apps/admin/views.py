@@ -102,6 +102,8 @@ from apps.bookings.serializers import CancellationSerializer
 from apps.rooms.inventory_import import (
     commit_inventory_import,
     export_rooms_csv,
+    import_replace_mode,
+    merge_import_commit_options,
     normalize_import_options,
     parse_rate_spreadsheet_with_meta,
     preview_inventory_import,
@@ -1715,21 +1717,23 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["post"], url_path="import/commit")
     def import_commit(self, request):
         token = (request.data.get("import_token") or "").strip()
+        req_opts = RoomImportOptionsSerializer(data=request.data, partial=True)
+        req_opts.is_valid(raise_exception=True)
+        request_options = dict(req_opts.validated_data)
+
         cached = cache.get(f"{ROOM_IMPORT_CACHE_PREFIX}{token}") if token else None
         if not cached:
             upload = request.FILES.get("file")
             if upload:
                 parsed = parse_rate_spreadsheet_with_meta(upload)
                 catalog = parsed["catalog"]
-                opts = RoomImportOptionsSerializer(data=request.data)
-                opts.is_valid(raise_exception=True)
-                options = opts.validated_data
             else:
                 return _api_response(
                     success=False,
                     message="Missing import_token or file.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+            options = merge_import_commit_options(None, request_options)
         else:
             raw_catalog = cached["catalog"]
             catalog = [
@@ -1745,9 +1749,8 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 )
                 for row in raw_catalog
             ]
-            options = cached["options"]
+            options = merge_import_commit_options(cached.get("options"), request_options)
             cache.delete(f"{ROOM_IMPORT_CACHE_PREFIX}{token}")
-        options = normalize_import_options(dict(options))
         try:
             result = commit_inventory_import(
                 catalog=catalog,
@@ -1755,7 +1758,7 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 deactivate_legacy=options.get("deactivate_legacy", False),
                 deactivate_non_catalog=options.get("deactivate_non_catalog", False),
                 with_platform_prices=options.get("with_platform_prices", True),
-                replace_inventory=options.get("replace_inventory", False),
+                replace_inventory=import_replace_mode(options),
             )
         except Exception as exc:
             logger.exception("Room import commit failed")

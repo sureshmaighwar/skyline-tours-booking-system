@@ -11,6 +11,22 @@ OVERRIDE_DIR="/etc/systemd/system/stayline-gunicorn.service.d"
 ENV_FILE="$ROOT/.env"
 PORT=8001
 
+stop_port_holders() {
+  echo "Stopping services that may hold port $PORT (e.g. old Daphne ASGI)..."
+  systemctl stop stayline.service 2>/dev/null || true
+  systemctl disable stayline.service 2>/dev/null || true
+  systemctl stop stayline-daphne 2>/dev/null || true
+  for svc in daphne stayline-asgi stayline-websocket skyline-daphne; do
+    if systemctl list-unit-files "${svc}.service" 2>/dev/null | grep -q "${svc}.service"; then
+      systemctl stop "$svc" 2>/dev/null || true
+      systemctl disable "$svc" 2>/dev/null || true
+      echo "  stopped/disabled: $svc"
+    fi
+  done
+  pkill -f "daphne.*:${PORT}" 2>/dev/null || true
+  pkill -f "daphne.*127.0.0.1:${PORT}" 2>/dev/null || true
+}
+
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run as root: sudo bash $0" >&2
   exit 1
@@ -18,6 +34,7 @@ fi
 
 echo "=== [1/7] Stop service + clear port $PORT ==="
 systemctl stop stayline-gunicorn 2>/dev/null || true
+stop_port_holders
 sleep 1
 if ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
   echo "Port $PORT still in use — killing holder(s):"
@@ -77,8 +94,17 @@ if ! systemctl is-active --quiet stayline-gunicorn; then
   exit 1
 fi
 
-echo "=== [6/7] Verify port $PORT listener ==="
-ss -ltnp | grep ":${PORT} " || { echo "Nothing listening on $PORT"; exit 1; }
+echo "=== [6/7] Verify port $PORT listener (must be gunicorn, not daphne) ==="
+listener="$(ss -ltnp 2>/dev/null | grep ":${PORT} " || true)"
+echo "$listener"
+if echo "$listener" | grep -q daphne; then
+  echo "ERROR: Daphne still owns port $PORT — disable its systemd unit and re-run this script"
+  exit 1
+fi
+if ! echo "$listener" | grep -q gunicorn; then
+  echo "ERROR: gunicorn not listening on $PORT"
+  exit 1
+fi
 
 echo "=== [7/7] Health http://127.0.0.1:${PORT}/api/health/ ==="
 ok=0
