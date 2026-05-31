@@ -181,11 +181,14 @@ fix_gunicorn_socket_permissions() {
 deploy_frontend() {
   log "Frontend: npm ci + web:build..."
   local mobile_cache="$ROOT_DIR/mobile/.cache"
+  local mobile_dir="$ROOT_DIR/mobile"
   # Metro writes to $TMPDIR; shared /tmp caches from other users cause EACCES for stayline.
   sudo rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
+  # Stale dirs may be root/deploy-owned from older deploy scripts — stayline cannot rm them.
+  sudo rm -rf "$mobile_dir/dist.old" "$mobile_dir/dist.build" "$mobile_dir/dist.new" 2>/dev/null || true
   sudo -u stayline bash -lc "
     set -e
-    cd '$ROOT_DIR/mobile'
+    cd '$mobile_dir'
     mkdir -p '$mobile_cache/tmp'
     export TMPDIR='$mobile_cache/tmp'
     export CI=1
@@ -198,18 +201,17 @@ deploy_frontend() {
       echo 'Expected mobile/dist after web:build'
       exit 1
     fi
-    rm -rf dist.build dist.old
-    mv dist dist.build
-    if [ -d dist.prev ]; then
-      mv dist.prev dist.old
-    fi
-    mv dist.build dist
+    rm -rf dist.new
+    mv dist dist.new
+    rm -rf dist
+    mv dist.new dist
     chmod -R u=rwX,g=rX,o=rX dist
   "
   log "Frontend dist swapped"
 }
 
 reload_nginx() {
+  fix_gunicorn_socket_permissions
   sudo nginx -t
   sudo systemctl reload nginx
 }
@@ -217,15 +219,24 @@ reload_nginx() {
 health_check() {
   log "Health checks..."
   sleep 3
-  curl -sf "${HEALTH_URL}/api/health/" >/dev/null
+  curl -sf --unix-socket "$ROOT_DIR/backend/gunicorn.sock" \
+    -H "Host: staylinebooking.com" "http://localhost/api/health/" >/dev/null
+  local api_code
+  api_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/api/health/" 2>/dev/null || echo 000)"
+  if [ "$api_code" != "200" ]; then
+    echo "Public API /api/health/ returned HTTP ${api_code} (expected 200)"
+    echo "Fix nginx: ensure location /api/ proxies to gunicorn.sock (see backend/deploy/nginx-stayline-vps.conf)"
+    sudo tail -30 /var/log/nginx/error.log 2>/dev/null || true
+    exit 1
+  fi
   local home_code
-  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/")"
+  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/" 2>/dev/null || echo 000)"
   [ "$home_code" = "200" ] || { echo "Homepage HTTP $home_code"; exit 1; }
   log "Health OK"
 }
 
 cleanup_success() {
-  sudo -u stayline bash -lc "rm -rf '$ROOT_DIR/mobile/dist.prev' '$ROOT_DIR/mobile/dist.old'" 2>/dev/null || true
+  sudo rm -rf "$ROOT_DIR/mobile/dist.prev" "$ROOT_DIR/mobile/dist.old" "$ROOT_DIR/mobile/dist.new" 2>/dev/null || true
   trap - ERR
   ROLLBACK_ACTIVE=0
   log "Deploy succeeded at $(current_git_sha --short HEAD)"
