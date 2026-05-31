@@ -107,9 +107,9 @@ const styles = StyleSheet.create({
   },
   sidebarRTL: {},
   sidebarCard: {
-    position: "sticky" as object,
+    position: "sticky",
     top: 88,
-    overflow: "visible" as object,
+    overflow: "visible",
   },
   scrollTop: {
     width: 48,
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     zIndex: 40,
     ...(Platform.OS === "web"
       ? {
-          position: "fixed" as object,
+          position: "fixed",
           bottom: 24,
           right: 16,
           boxShadow: "0 10px 28px rgba(30, 58, 138, 0.35)",

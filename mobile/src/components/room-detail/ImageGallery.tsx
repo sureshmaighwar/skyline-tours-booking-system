@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
     backgroundColor: glass.background,
     borderWidth: 1,
     borderColor: glass.border,
-    ...(Platform.OS === "web" ? { backdropFilter: "blur(12px)" as object } : {}),
+    ...(Platform.OS === "web" ? { backdropFilter: "blur(12px)" } : {}),
   },
   glassToolbarRTL: { flexDirection: "row-reverse" },
   toolBtn: {

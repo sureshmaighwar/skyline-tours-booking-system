@@ -102,7 +102,7 @@ export function CheckoutOrderSummary({
 const styles = StyleSheet.create({
   card: { width: "100%" },
   sticky: {
-    position: "sticky" as object,
+    position: "sticky",
     top: 16,
   },
   hero: { flexDirection: "row", gap: 12, marginBottom: 16 },

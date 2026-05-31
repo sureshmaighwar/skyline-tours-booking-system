@@ -160,7 +160,7 @@ export default function BookingDetailScreen() {
     typeof roomRef === "object" && roomRef !== null ? (roomRef as Room) : undefined;
   const roomDisplay = getPublicRoomTitle({
     room_name: reservation.room_name ?? roomObj?.room_name,
-    room_number: reservation.room_number,
+    room_number: reservation.room_number ?? "",
     room_type: roomObj?.room_type,
     room_type_name: roomObj?.room_type_name,
     display_name: (roomObj as Room & { display_name?: string })?.display_name,

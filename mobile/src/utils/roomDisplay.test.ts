@@ -43,6 +43,6 @@ describe("roomDisplay", () => {
         room_type: null as unknown as undefined,
       })
     ).toBe("");
-    expect(getPublicRoomTypeLabel({ room_number: "101", room_type_name: "Twin" })).toBe("Twin");
+    expect(getPublicRoomTypeLabel({ room_number: "101", room_type_name: "Twin", room_name: null })).toBe("Twin");
   });
 });

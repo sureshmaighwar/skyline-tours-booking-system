@@ -1,6 +1,10 @@
 import type { Room } from "@/shared";
 
-export type PublicRoomLike = Pick<Room, "room_name" | "room_number" | "room_type" | "room_type_name"> & {
+export type PublicRoomLike = {
+  room_name?: string | null;
+  room_number?: string | null;
+  room_type?: Room["room_type"] | null;
+  room_type_name?: string | null;
   display_name?: string | null;
 };
 

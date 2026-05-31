@@ -36,7 +36,7 @@ export interface GuestAppShellProps {
   /** Pull-to-refresh when scrollMode is shell */
   refreshControl?: ScrollViewProps["refreshControl"];
   /** Shell scroll ref (e.g. room detail anchor navigation) */
-  scrollRef?: React.RefObject<ScrollView | null>;
+  scrollRef?: React.Ref<ScrollView>;
   /** Shell scroll offset callback */
   onScroll?: (offsetY: number) => void;
 }

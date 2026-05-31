@@ -1,6 +1,6 @@
 import React from "react";
 
-import { View, StyleSheet, type ViewStyle } from "react-native";
+import { View, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 
 import { spacing } from "@/components/ui/theme";
 
@@ -8,7 +8,7 @@ import { guestPageStyles } from "./guestStyles";
 
 export interface GuestSurfaceProps {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   padding?: keyof typeof spacing;
   noPadding?: boolean;
 }

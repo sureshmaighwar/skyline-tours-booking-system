@@ -43,7 +43,7 @@ function getRoomDisplay(roomId: number | undefined, room: Room | undefined): str
     }
     return title;
   }
-  const id = roomId ?? room?.id;
+  const id = roomId;
   return id != null ? `#${id}` : "—";
 }
 

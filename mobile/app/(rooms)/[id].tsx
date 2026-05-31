@@ -302,8 +302,6 @@ export default function RoomDetailScreen() {
           <ImageGallery
             images={galleryImages.length ? galleryImages : EMPTY_IMAGES}
             roomNumber={roomName}
-            onWishlistPress={() => setWishlisted((w) => !w)}
-            isWishlisted={wishlisted}
           />
         </View>
       </FadeInView>

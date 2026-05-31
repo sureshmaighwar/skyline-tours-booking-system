@@ -622,6 +622,7 @@ export interface AdminRoomTypeRecord {
   default_floor_number?: number | null;
   sort_order?: number;
   room_count?: number;
+  listed_room_count?: number;
 }
 
 export interface AdminBuildingRecord {
