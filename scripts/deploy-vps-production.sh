@@ -60,6 +60,7 @@ rollback() {
     " 2>/dev/null || true
   fi
   sudo systemctl restart stayline-gunicorn 2>/dev/null || true
+  fix_gunicorn_socket_permissions 2>/dev/null || true
   sudo nginx -t && sudo systemctl reload nginx 2>/dev/null || true
   log "ROLLBACK complete. DB backup (if any): ${BACKUP_FILE:-none}"
   exit 1
@@ -118,9 +119,16 @@ snapshot_frontend() {
 }
 
 pull_code() {
-  log "Pulling origin/$GIT_BRANCH..."
-  git_as_stayline "git fetch origin '$GIT_BRANCH' && git reset --hard 'origin/$GIT_BRANCH'"
-  log "Now at $(sudo -u stayline git -C "$ROOT_DIR" log -1 --oneline)"
+  if [ "${STAYLINE_DEPLOY_REEXEC:-0}" != "1" ]; then
+    log "Pulling origin/$GIT_BRANCH..."
+    git_as_stayline "git fetch origin '$GIT_BRANCH' && git reset --hard 'origin/$GIT_BRANCH'"
+    log "Now at $(sudo -u stayline git -C "$ROOT_DIR" log -1 --oneline)"
+    # Bash loaded this script before pull — re-exec so deploy_backend/frontend use the new script.
+    log "Reloading deploy script from pulled commit..."
+    exec env STAYLINE_DEPLOY_REEXEC=1 bash "$ROOT_DIR/scripts/deploy-vps-production.sh"
+  else
+    log "Using deploy script at $(sudo -u stayline git -C "$ROOT_DIR" log -1 --oneline)"
+  fi
 }
 
 ensure_db_ownership() {
@@ -147,6 +155,7 @@ deploy_backend() {
     fi
     sleep 1
   done
+  fix_gunicorn_socket_permissions
   if [ ! -S "$ROOT_DIR/backend/gunicorn.sock" ]; then
     echo "gunicorn.sock missing after restart"
     sudo journalctl -u stayline-gunicorn -n 40 --no-pager || true
@@ -159,6 +168,14 @@ deploy_backend() {
     exit 1
   fi
   log "Gunicorn health OK"
+}
+
+fix_gunicorn_socket_permissions() {
+  local sock="$ROOT_DIR/backend/gunicorn.sock"
+  if [ -S "$sock" ]; then
+    sudo chown stayline:www-data "$sock" 2>/dev/null || true
+    sudo chmod 660 "$sock" 2>/dev/null || true
+  fi
 }
 
 deploy_frontend() {
@@ -219,8 +236,10 @@ main() {
   PREV_GIT_SHA="$(current_git_sha HEAD)"
   ROLLBACK_ACTIVE=1
   preflight
-  backup_database
-  snapshot_frontend
+  if [ "${STAYLINE_DEPLOY_REEXEC:-0}" != "1" ]; then
+    backup_database
+    snapshot_frontend
+  fi
   pull_code
   deploy_backend
   deploy_frontend
