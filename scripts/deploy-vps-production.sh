@@ -40,7 +40,7 @@ EOF
 }
 
 current_git_sha() {
-  sudo -u stayline git -C "$ROOT_DIR" rev-parse "$1"
+  sudo -u stayline git -C "$ROOT_DIR" rev-parse "$@"
 }
 
 rollback() {

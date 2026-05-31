@@ -463,24 +463,50 @@ def import_replace_mode(options: dict[str, Any]) -> bool:
     return bool(options.get("deactivate_non_catalog") or options.get("replace_inventory"))
 
 
-@transaction.atomic
-def commit_inventory_import(
+def commit_options_from_kwargs(
     *,
-    catalog: list[CatalogRow] | None = None,
+    options: dict[str, Any] | None = None,
     skip_existing: bool = True,
     deactivate_legacy: bool = False,
     deactivate_non_catalog: bool = False,
     with_platform_prices: bool = False,
     replace_inventory: bool = False,
 ) -> dict[str, Any]:
-    opts = normalize_import_options(
-        {
+    """Build normalized commit options from an options dict and/or legacy kwargs."""
+    if options is not None:
+        raw = dict(options)
+    else:
+        raw = {
             "skip_existing": skip_existing,
             "deactivate_legacy": deactivate_legacy,
             "deactivate_non_catalog": deactivate_non_catalog,
             "with_platform_prices": with_platform_prices,
             "replace_inventory": replace_inventory,
         }
+    opts = normalize_import_options(raw)
+    if import_replace_mode(raw) and not opts.get("deactivate_non_catalog"):
+        opts["deactivate_non_catalog"] = True
+    return opts
+
+
+@transaction.atomic
+def commit_inventory_import(
+    *,
+    catalog: list[CatalogRow] | None = None,
+    options: dict[str, Any] | None = None,
+    skip_existing: bool = True,
+    deactivate_legacy: bool = False,
+    deactivate_non_catalog: bool = False,
+    with_platform_prices: bool = False,
+    replace_inventory: bool = False,
+) -> dict[str, Any]:
+    opts = commit_options_from_kwargs(
+        options=options,
+        skip_existing=skip_existing,
+        deactivate_legacy=deactivate_legacy,
+        deactivate_non_catalog=deactivate_non_catalog,
+        with_platform_prices=with_platform_prices,
+        replace_inventory=replace_inventory,
     )
     skip_existing = opts["skip_existing"]
     deactivate_legacy = opts["deactivate_legacy"]

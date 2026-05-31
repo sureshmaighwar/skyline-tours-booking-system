@@ -152,7 +152,7 @@ export default function RoomsManagementScreen() {
       roomTypeIds: [],
       priceMin: "",
       priceMax: "",
-      isAvailable: undefined,
+      isAvailable: true,
       floor: undefined,
     });
     setSearchInput("");

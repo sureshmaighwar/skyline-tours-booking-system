@@ -1703,14 +1703,21 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             catalog_summary=parsed.get("catalog_summary"),
         )
         token = get_random_string(32)
-        cache.set(
-            f"{ROOM_IMPORT_CACHE_PREFIX}{token}",
-            {
-                "catalog": [[str(x) if isinstance(x, Decimal) else x for x in row] for row in catalog],
-                "options": options,
-            },
-            ROOM_IMPORT_CACHE_TTL,
-        )
+        cache_key = f"{ROOM_IMPORT_CACHE_PREFIX}{token}"
+        cache_payload = {
+            "catalog": [[str(x) if isinstance(x, Decimal) else x for x in row] for row in catalog],
+            "options": options,
+        }
+        cache.set(cache_key, cache_payload, ROOM_IMPORT_CACHE_TTL)
+        if cache.get(cache_key) is None:
+            logger.warning(
+                "Room import preview cache write failed (token=%s). "
+                "Commit must resend file + import options (USE_LOCAL_CACHE with multiple Gunicorn workers breaks cache).",
+                token[:8],
+            )
+            preview["import_cache_ok"] = False
+        else:
+            preview["import_cache_ok"] = True
         preview["import_token"] = token
         return _api_response(success=True, data=preview, message="Import preview ready.")
 
@@ -1751,15 +1758,17 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             ]
             options = merge_import_commit_options(cached.get("options"), request_options)
             cache.delete(f"{ROOM_IMPORT_CACHE_PREFIX}{token}")
+        options = normalize_import_options(options)
+        logger.info(
+            "Room import commit token=%s cached=%s replace=%s deactivate_non_catalog=%s skip_existing=%s",
+            (token or "")[:8],
+            bool(cached),
+            import_replace_mode(options),
+            options.get("deactivate_non_catalog"),
+            options.get("skip_existing"),
+        )
         try:
-            result = commit_inventory_import(
-                catalog=catalog,
-                skip_existing=options.get("skip_existing", True),
-                deactivate_legacy=options.get("deactivate_legacy", False),
-                deactivate_non_catalog=options.get("deactivate_non_catalog", False),
-                with_platform_prices=options.get("with_platform_prices", True),
-                replace_inventory=import_replace_mode(options),
-            )
+            result = commit_inventory_import(catalog=catalog, options=options)
         except Exception as exc:
             logger.exception("Room import commit failed")
             from django.db import IntegrityError, ProgrammingError

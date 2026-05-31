@@ -113,8 +113,15 @@ export function RoomImportModal({ visible, onClose, onImported, onExportError, l
   const importOptions = useCallback(
     () =>
       replaceFullInventory
-        ? { replace_inventory: true }
+        ? {
+            replace_inventory: true,
+            skip_existing: false,
+            deactivate_legacy: true,
+            deactivate_non_catalog: true,
+            with_platform_prices: withPlatformPrices,
+          }
         : {
+            replace_inventory: false,
             skip_existing: !updateExisting,
             deactivate_legacy: deactivateLegacy,
             deactivate_non_catalog: deactivateNonCatalog,
@@ -538,6 +545,17 @@ export function RoomImportModal({ visible, onClose, onImported, onExportError, l
                 />
 
               </View>
+
+              {preview.import_cache_ok === false ? (
+                <View style={styles.fallbackBanner}>
+                  <Text style={styles.fallbackBannerText}>
+                    {labelFor(
+                      "admin.rooms_import_cache_warning",
+                      "Server cache unavailable — Apply import will still send your file and options."
+                    )}
+                  </Text>
+                </View>
+              ) : null}
 
               {preview.parse_source === "default_fallback" ? (
                 <View style={styles.fallbackBanner}>

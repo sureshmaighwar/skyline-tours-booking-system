@@ -683,6 +683,7 @@ export interface RoomImportPreviewResult {
   legacy_deactivated: number;
   non_catalog_deactivated?: number;
   import_token?: string;
+  import_cache_ok?: boolean;
   parse_source?: "spreadsheet" | "default_fallback" | "unknown";
   catalog_summary?: RoomImportCatalogSummaryItem[];
   sample_rows?: Array<Record<string, unknown>>;
