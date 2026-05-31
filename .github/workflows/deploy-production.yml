@@ -83,12 +83,53 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Validate deploy secrets and DNS
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_APP_DIR: ${{ secrets.PROD_APP_DIR }}
+          PROD_HEALTH_URL: ${{ secrets.PROD_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in PROD_HOST PROD_USER PROD_SSH_KEY PROD_APP_DIR PROD_HEALTH_URL; do
+            eval "val=\$$name"
+            if [ -z "${val:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing GitHub secrets (Repository or production environment): ${missing[*]}"
+            exit 1
+          fi
+          if ! getent hosts "$PROD_HOST" >/dev/null 2>&1; then
+            echo "::error::PROD_HOST does not resolve: $PROD_HOST"
+            echo "Use staylinebooking.com or the server public IP — server1.staylinebooking.com is not a valid DNS name."
+            exit 1
+          fi
+          if ! printf '%s' "$PROD_SSH_KEY" | grep -qE 'BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY'; then
+            echo "::error::PROD_SSH_KEY is invalid — paste the full private key including BEGIN/END lines."
+            exit 1
+          fi
+
+      - name: Prepare SSH key
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/prod_deploy_key
+          chmod 600 ~/.ssh/prod_deploy_key
+
       - name: Deploy to production (SSH)
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
-          key: ${{ secrets.PROD_SSH_KEY }}
+          key_path: ~/.ssh/prod_deploy_key
+          port: 22
+          timeout: 60s
+          command_timeout: 15m
           script: |
             set -e
             cd ${{ secrets.PROD_APP_DIR }}

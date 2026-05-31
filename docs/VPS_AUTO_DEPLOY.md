@@ -13,13 +13,52 @@ Each deploy: **DB backup** → git pull → **migrate** → collectstatic → gu
 
 ## GitHub secrets (Settings → Secrets → Actions)
 
-| Secret | Example |
-|--------|---------|
-| `PROD_HOST` | `server1.staylinebooking.com` |
+Set these under **Repository secrets** *or* the **`production` environment** (the deploy job uses `environment: production` — environment secrets override repo secrets).
+
+| Secret | Correct value |
+|--------|----------------|
+| `PROD_HOST` | `staylinebooking.com` **or** `63.250.35.10` — **not** `server1.staylinebooking.com` (that hostname does not exist in DNS) |
 | `PROD_USER` | `deploy` |
-| `PROD_SSH_KEY` | Private key for `deploy` user |
+| `PROD_SSH_KEY` | Full **private** key for the `deploy` user (see below) |
 | `PROD_APP_DIR` | `/var/www/stayline/skyline_booking` |
 | `PROD_HEALTH_URL` | `https://staylinebooking.com` |
+
+### PROD_SSH_KEY format
+
+Paste the **entire** private key file, including the first and last lines, for example:
+
+```
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1lZDI1NTE5AAAA...
+...
+-----END OPENSSH PRIVATE KEY-----
+```
+
+Or RSA format:
+
+```
+-----BEGIN RSA PRIVATE KEY-----
+MIIEpAIBAAKCAQEA...
+...
+-----END RSA PRIVATE KEY-----
+```
+
+**On the VPS**, the matching **public** key must be in `/home/deploy/.ssh/authorized_keys`.
+
+Generate on your PC (if needed):
+
+```bash
+ssh-keygen -t ed25519 -C "github-deploy" -f deploy_github -N ""
+# Public → VPS authorized_keys; private → GitHub PROD_SSH_KEY secret
+cat deploy_github.pub   # add to VPS
+cat deploy_github       # paste into GitHub secret
+```
+
+Test from your machine before re-running Actions:
+
+```bash
+ssh -i deploy_github deploy@staylinebooking.com "echo ok"
+```
 
 ## Repository variables
 
@@ -62,6 +101,17 @@ curl -sS https://staylinebooking.com/api/health/
 ```
 
 Browser: hard refresh `/rooms` (`Ctrl+Shift+R`).
+
+## Troubleshooting deploy failures
+
+| Log message | Cause | Fix |
+|-------------|-------|-----|
+| `no such host` / DNS lookup failed | Wrong `PROD_HOST` | Use `staylinebooking.com` or server IP `63.250.35.10` |
+| `ssh: no key found` | Empty or truncated `PROD_SSH_KEY` | Re-paste full private key with `BEGIN`/`END` lines |
+| `Missing GitHub secrets` | Secret not set in repo **or** `production` environment | Add all five secrets where the deploy job reads them |
+| `Permission denied (publickey)` | Public key not on VPS | Add matching `.pub` to `deploy` user `authorized_keys` |
+
+After fixing secrets, re-run: **Actions → Deploy Production → Run workflow**.
 
 ## Pipeline verification
 
