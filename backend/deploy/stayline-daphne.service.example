@@ -1,0 +1,24 @@
+# Optional ASGI (WebSockets) — separate port from Gunicorn WSGI (8001).
+# Install only if you need Channels/Daphne in production:
+#   sudo cp backend/deploy/stayline-daphne.service.example /etc/systemd/system/stayline-daphne.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now stayline-daphne
+# Nginx can proxy /ws/ to 127.0.0.1:8002 — do NOT bind Daphne to 8001.
+
+[Unit]
+Description=Stayline Daphne ASGI (WebSockets)
+After=network.target redis-server.service stayline-gunicorn.service
+
+[Service]
+Type=simple
+User=stayline
+Group=www-data
+WorkingDirectory=/var/www/stayline/skyline_booking/backend
+Environment=PATH=/var/www/stayline/skyline_booking/backend/.venv/bin
+EnvironmentFile=-/var/www/stayline/skyline_booking/.env
+ExecStart=/var/www/stayline/skyline_booking/backend/.venv/bin/daphne \
+    -b 127.0.0.1 -p 8002 config.asgi:application
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

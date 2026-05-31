@@ -10,12 +10,23 @@ const fs = require("fs");
 const { spawnSync } = require("child_process");
 
 const mobileRoot = path.join(__dirname, "..");
+const expoPkg = path.join(mobileRoot, "node_modules", "expo", "package.json");
 const expoBin = path.join(
   mobileRoot,
   "node_modules",
   ".bin",
   process.platform === "win32" ? "expo.cmd" : "expo"
 );
+
+if (!fs.existsSync(expoPkg)) {
+  console.error(
+    "expo is not installed in node_modules (npm ci likely left a partial install).\n" +
+      "On the VPS run:\n" +
+      "  cd mobile && rm -rf node_modules && npm cache clean --force && npm ci\n" +
+      "Then re-run deploy."
+  );
+  process.exit(1);
+}
 const ensure = spawnSync(process.execPath, [path.join(__dirname, "ensure-brand-assets.cjs")], {
   cwd: mobileRoot,
   stdio: "inherit",
