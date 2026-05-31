@@ -273,6 +273,10 @@ If PostgreSQL runs on another host, set `POSTGRES_HOST` / password to match `pg_
 
 ## 13. Update an existing production VPS from GitHub (`git pull`)
 
+**Automated (recommended):** Push to **`main`** triggers GitHub Actions: Backend tests → Frontend tests → **`scripts/deploy-vps-production.sh`** on the VPS (backup, migrate, frontend build, health check). See [VPS_AUTO_DEPLOY.md](VPS_AUTO_DEPLOY.md). Pause deploy: set repository variable **`ENABLE_PRODUCTION_DEPLOY=false`**.
+
+**Manual** — use when debugging or Actions is unavailable:
+
 Use this when the app is **already live** on the server (e.g. under `/var/www/stayline/skyline_booking`), env files exist, and you only need to ship code from `main`.
 
 **On your Windows machine (push code):**
