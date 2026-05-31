@@ -7,4 +7,4 @@ Defaults:deploy !requiretty
 
 deploy ALL=(stayline) NOPASSWD: ALL
 deploy ALL=(postgres) NOPASSWD: /usr/bin/psql
-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn, /usr/bin/systemctl reload nginx, /usr/bin/nginx -t, /usr/bin/rm, /usr/bin/chown, /usr/bin/chmod, /usr/bin/journalctl, /usr/bin/tail
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn, /usr/bin/systemctl reload nginx, /usr/sbin/nginx -t, /usr/sbin/nginx, /usr/bin/rm, /usr/bin/chown, /usr/bin/chmod, /usr/bin/journalctl, /usr/bin/tail, /var/www/stayline/skyline_booking/scripts/install-nginx-stayline-vps.sh
