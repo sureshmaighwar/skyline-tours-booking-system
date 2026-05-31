@@ -168,7 +168,7 @@ This inserts the missing `django_migrations` row for `0004_1` when `0005` is alr
 
 | Secret | Purpose |
 |--------|---------|
-| `PROD_HOST` | SSH host (e.g. `server1.staylinebooking.com`) |
+| `PROD_HOST` | SSH host: `staylinebooking.com` or server IP (not `server1.staylinebooking.com` — no DNS record) |
 | `PROD_USER` | SSH user (e.g. `deploy`) |
 | `PROD_SSH_KEY` | Private key |
 | `PROD_APP_DIR` | Repo root on server (e.g. `/var/www/stayline/skyline_booking`) |
