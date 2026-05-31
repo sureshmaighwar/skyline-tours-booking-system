@@ -16,7 +16,7 @@ from django.http import HttpResponse
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.db import utils as db_utils
-from django.db.models import Sum, Count, Q, F, Max
+from django.db.models import Sum, Count, Q, F, Max, Exists, OuterRef
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from rest_framework import mixins, serializers, viewsets, status
@@ -30,9 +30,9 @@ from django_filters.rest_framework import DjangoFilterBackend
 from apps.core.validators import validate_file_upload
 from apps.core.throttling import SystemHealthUserThrottle
 
-from apps.rooms.models import Room, RoomType, RoomStatus
+from apps.rooms.models import Amenity, Building, Floor, Room, RoomType, RoomStatus
 from apps.bookings.booking_xls_import import parse_booking_spreadsheet_upload
-from apps.bookings.models import Booking, OTA_SOURCE_BOOKING_COM, OtaRoomMapping
+from apps.bookings.models import Booking, OTA_SOURCE_BOOKING_COM, OtaRoomMapping, Reservation, RoomPlatform, Platform
 from apps.bookings.ota_booking_com import (
     build_ota_bulk_import_context,
     get_or_create_booking_platform,
@@ -60,6 +60,15 @@ from .serializers import (
     BookingStatusUpdateSerializer,
     RoomStatusUpdateSerializer,
     BulkRoomUpdateSerializer,
+    BulkRoomDeleteSerializer,
+    RoomImportOptionsSerializer,
+    RoomTypeAdminSerializer,
+    AmenityAdminSerializer,
+    BuildingAdminSerializer,
+    FloorAdminSerializer,
+    AdminRoomPlatformSerializer,
+    AdminRoomDetailSerializer,
+    AdminRoomListSerializer,
     ScheduleMaintenanceSerializer,
     CustomerRoleUpdateSerializer,
     CustomerCreateUpdateSerializer,
@@ -78,9 +87,34 @@ from .serializers import (
 from . import services
 from . import system_health as sys_health
 from .models import SystemAlert
-from .filters import AdminBookingFilter, AdminRoomFilter, AdminCustomerFilter, AdminEmployeeFilter
+from .filters import (
+    AdminBookingFilter,
+    AdminRoomFilter,
+    AdminRoomTypeFilter,
+    AdminAmenityFilter,
+    AdminBuildingFilter,
+    AdminFloorFilter,
+    AdminRoomPlatformFilter,
+    AdminCustomerFilter,
+    AdminEmployeeFilter,
+)
 from apps.bookings.serializers import CancellationSerializer
-from apps.rooms.serializers import RoomListSerializer, RoomDetailSerializer, RoomCreateUpdateSerializer, RoomTypeSerializer
+from apps.rooms.inventory_import import (
+    commit_inventory_import,
+    export_rooms_csv,
+    normalize_import_options,
+    parse_rate_spreadsheet_with_meta,
+    preview_inventory_import,
+    rooms_with_active_reservations,
+)
+from apps.admin.room_inventory_signals import broadcast_admin_inventory_changed
+from apps.rooms.views import FEATURED_ROOMS_CACHE_KEY
+from apps.rooms.serializers import (
+    RoomListSerializer,
+    RoomDetailSerializer,
+    RoomCreateUpdateSerializer,
+    RoomTypeSerializer,
+)
 
 # Cache keys for settings (no model)
 ADMIN_SETTINGS_CACHE_PREFIX = "admin_settings:"
@@ -95,6 +129,23 @@ BOOKING_COM_IMPORT_MAX_BYTES = 15 * 1024 * 1024
 BOOKING_COM_IMPORT_EXTS = frozenset({".xls", ".xlsx", ".xlsm", ".csv"})
 BOOKING_COM_IMPORT_PREVIEW_ROW_CAP = 500
 BOOKING_COM_IMPORT_MAX_CACHE_ROWS = 8000
+
+ROOM_IMPORT_CACHE_PREFIX = "admin_room_import:"
+ROOM_IMPORT_CACHE_TTL = 30 * 60
+ROOM_IMPORT_MAX_BYTES = 10 * 1024 * 1024
+
+
+AMENITIES_LIST_CACHE_KEY = "rooms:amenities:list:v4"
+
+
+def _invalidate_amenity_catalog_cache() -> None:
+    cache.delete(AMENITIES_LIST_CACHE_KEY)
+
+
+def _invalidate_room_inventory_cache(reason: str = "update") -> None:
+    cache.delete(FEATURED_ROOMS_CACHE_KEY)
+    _invalidate_amenity_catalog_cache()
+    broadcast_admin_inventory_changed(reason)
 
 
 def _booking_import_preview_cell(v) -> str:
@@ -1267,7 +1318,14 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = AdminRoomFilter
     search_fields = ["room_number", "room_name"]
-    ordering_fields = ["room_number", "floor_number", "websites_price_per_night"]
+    ordering_fields = [
+        "room_number",
+        "floor_number",
+        "websites_price_per_night",
+        "capacity",
+        "created_at",
+        "is_available",
+    ]
     ordering = ["floor_number", "room_number"]
 
     def get_permissions(self):
@@ -1277,10 +1335,15 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         # Room has images + FKs; amenities merge `room_amenity` + OTA `room_platforms` flags in serializers.
+        any_res = Reservation.objects.filter(room_id=OuterRef("pk"))
+        active_res = Reservation.objects.filter(room_id=OuterRef("pk"), canceled=False)
         return (
             Room.objects.select_related("room_type", "room_status", "building")
             .prefetch_related("images", "room_platforms")
-            .all()
+            .annotate(
+                _has_any_reservations=Exists(any_res),
+                _has_active_reservations=Exists(active_res),
+            )
         )
 
     def get_serializer_class(self):
@@ -1288,6 +1351,8 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             return RoomCreateUpdateSerializer
         if self.action == "retrieve":
             return RoomDetailSerializer
+        if self.action == "list":
+            return AdminRoomListSerializer
         return RoomListSerializer
 
     def list(self, request, *args, **kwargs):
@@ -1302,7 +1367,7 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        return _api_response(success=True, data=RoomDetailSerializer(instance).data)
+        return _api_response(success=True, data=AdminRoomDetailSerializer(instance).data)
 
     def create(self, request, *args, **kwargs):
         ser = RoomCreateUpdateSerializer(data=request.data)
@@ -1337,13 +1402,13 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
             send_internal_room_catalog.delay(room.pk, "created")
         except Exception:
             logger.warning("admin_room_created_internal_email_failed", exc_info=True)
+        _invalidate_room_inventory_cache("create")
         return _api_response(
             success=True,
             data=RoomDetailSerializer(room).data,
             message="Room created.",
             status_code=status.HTTP_201_CREATED,
         )
-
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
@@ -1374,6 +1439,7 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                     send_internal_room_catalog.delay(room.pk, "updated", "\n".join(lines))
                 except Exception:
                     logger.warning("admin_room_updated_internal_email_failed", exc_info=True)
+        _invalidate_room_inventory_cache("update")
         return _api_response(success=True, data=RoomDetailSerializer(room).data, message="Room updated.")
 
     def destroy(self, request, *args, **kwargs):
@@ -1399,6 +1465,26 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 message="Could not delete this room due to database constraints.",
                 status_code=status.HTTP_409_CONFLICT,
             )
+        except db_utils.ProgrammingError as exc:
+            logger.warning("admin room delete programming: %s", exc)
+            err_text = str(exc).lower()
+            if "maintenance_schedule" in err_text or "does not exist" in err_text:
+                return _api_response(
+                    success=False,
+                    data={"detail": "maintenance_table_missing"},
+                    message=(
+                        "Cannot delete this room: the maintenance_schedule table is missing. "
+                        "Run database migrations (python manage.py migrate maintenance) or contact support."
+                    ),
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return _api_response(
+                success=False,
+                data={"detail": "database_error"},
+                message="Could not delete this room due to a database error. Contact support.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        _invalidate_room_inventory_cache("delete")
         return _api_response(success=True, data=None, message="Room deleted.", status_code=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="room-types")
@@ -1440,8 +1526,9 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
                 ext=ext,
             )
             saved = default_storage.save(path, f)
-            url = request.build_absolute_uri(settings.MEDIA_URL + saved)
-            urls.append(url)
+            from apps.rooms.media_urls import storage_path_to_media_url
+
+            urls.append(storage_path_to_media_url(saved))
         return _api_response(success=True, data={"urls": urls}, message="Uploaded.")
 
     @action(detail=True, methods=["put"], url_path="status")
@@ -1481,21 +1568,188 @@ class AdminRoomViewSet(viewsets.ModelViewSet):
         room_ids = ser.validated_data["room_ids"]
         action_name = ser.validated_data["action"]
         status_map = {"set_available": "available", "set_maintenance": "maintenance", "set_booked": "booked"}
-        slug = status_map.get(action_name, "available")
-        try:
-            rs = RoomStatus.objects.get(status=slug)
-        except RoomStatus.DoesNotExist:
+        if action_name in status_map:
+            slug = status_map[action_name]
+            try:
+                rs = RoomStatus.objects.get(status=slug)
+            except RoomStatus.DoesNotExist:
+                return _api_response(
+                    success=False,
+                    data=None,
+                    message="Invalid room status.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            updated = Room.objects.filter(pk__in=room_ids).update(room_status_id=rs.pk)
+            from apps.bookings.signals_ws import send_room_availability_changed
+
+            for rid in room_ids:
+                send_room_availability_changed(rid, slug == "available", "admin_bulk_update")
+        elif action_name == "set_price":
+            updated = Room.objects.filter(pk__in=room_ids).update(
+                websites_price_per_night=ser.validated_data["price"]
+            )
+        elif action_name == "deactivate":
+            updated = Room.objects.filter(pk__in=room_ids).update(is_available=False)
+        elif action_name == "activate":
+            updated = Room.objects.filter(pk__in=room_ids).update(is_available=True)
+        elif action_name == "assign_room_type":
+            if not RoomType.objects.filter(pk=ser.validated_data["room_type_id"]).exists():
+                return _api_response(
+                    success=False,
+                    message="Invalid room type.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            updated = Room.objects.filter(pk__in=room_ids).update(
+                room_type_id=ser.validated_data["room_type_id"]
+            )
+        else:
+            updated = 0
+        _invalidate_room_inventory_cache("bulk_update")
+        return _api_response(success=True, data={"updated_count": updated}, message=f"Updated {updated} rooms.")
+
+    @action(detail=False, methods=["post"], url_path="bulk-delete")
+    def bulk_delete(self, request):
+        ser = BulkRoomDeleteSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        room_ids = ser.validated_data["room_ids"]
+        hard = ser.validated_data.get("hard_delete", False)
+        blocked = set(rooms_with_active_reservations(room_ids))
+        results = {"deactivated": 0, "deleted": 0, "blocked": list(blocked)}
+        if hard:
+            for rid in room_ids:
+                if rid in blocked:
+                    continue
+                try:
+                    Room.objects.filter(pk=rid).delete()
+                    results["deleted"] += 1
+                except (ProtectedError, IntegrityError):
+                    blocked.add(rid)
+            results["blocked"] = list(blocked)
+        else:
+            results["deactivated"] = Room.objects.filter(pk__in=room_ids).update(is_available=False)
+        _invalidate_room_inventory_cache("bulk_delete")
+        return _api_response(success=True, data=results, message="Bulk delete processed.")
+
+    @action(detail=False, methods=["get"], url_path="floor-options")
+    def floor_options(self, request):
+        floors = (
+            Room.objects.order_by("floor_number")
+            .values_list("floor_number", flat=True)
+            .distinct()
+        )
+        return _api_response(success=True, data=list(floors))
+
+    @action(detail=False, methods=["get"], url_path="export")
+    def export_inventory(self, request):
+        qs = self.filter_queryset(self.get_queryset())
+        csv_text = export_rooms_csv(qs)
+        resp = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = 'attachment; filename="rooms_inventory.csv"'
+        return resp
+
+    @action(detail=False, methods=["post"], url_path="import/preview")
+    def import_preview(self, request):
+        upload = request.FILES.get("file")
+        if not upload:
             return _api_response(
                 success=False,
-                data=None,
-                message="Invalid room status.",
+                message="Upload a spreadsheet (file field).",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
-        updated = Room.objects.filter(pk__in=room_ids).update(room_status_id=rs.pk)
-        from apps.bookings.signals_ws import send_room_availability_changed
-        for rid in room_ids:
-            send_room_availability_changed(rid, slug == "available", "admin_bulk_update")
-        return _api_response(success=True, data={"updated_count": updated}, message=f"Updated {updated} rooms.")
+        if upload.size > ROOM_IMPORT_MAX_BYTES:
+            return _api_response(
+                success=False,
+                message="File too large.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        opts = RoomImportOptionsSerializer(data=request.data)
+        opts.is_valid(raise_exception=True)
+        options = normalize_import_options(dict(opts.validated_data))
+        parsed = parse_rate_spreadsheet_with_meta(upload)
+        catalog = parsed["catalog"]
+        preview = preview_inventory_import(
+            catalog=catalog,
+            skip_existing=options["skip_existing"],
+            deactivate_legacy=options["deactivate_legacy"],
+            deactivate_non_catalog=options["deactivate_non_catalog"],
+            parse_source=parsed.get("parse_source"),
+            catalog_summary=parsed.get("catalog_summary"),
+        )
+        token = get_random_string(32)
+        cache.set(
+            f"{ROOM_IMPORT_CACHE_PREFIX}{token}",
+            {
+                "catalog": [[str(x) if isinstance(x, Decimal) else x for x in row] for row in catalog],
+                "options": options,
+            },
+            ROOM_IMPORT_CACHE_TTL,
+        )
+        preview["import_token"] = token
+        return _api_response(success=True, data=preview, message="Import preview ready.")
+
+    @action(detail=False, methods=["post"], url_path="import/commit")
+    def import_commit(self, request):
+        token = (request.data.get("import_token") or "").strip()
+        cached = cache.get(f"{ROOM_IMPORT_CACHE_PREFIX}{token}") if token else None
+        if not cached:
+            upload = request.FILES.get("file")
+            if upload:
+                parsed = parse_rate_spreadsheet_with_meta(upload)
+                catalog = parsed["catalog"]
+                opts = RoomImportOptionsSerializer(data=request.data)
+                opts.is_valid(raise_exception=True)
+                options = opts.validated_data
+            else:
+                return _api_response(
+                    success=False,
+                    message="Missing import_token or file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            raw_catalog = cached["catalog"]
+            catalog = [
+                (
+                    row[0],
+                    int(row[1]),
+                    Decimal(str(row[2])),
+                    row[3],
+                    row[4],
+                    int(row[5]),
+                    Decimal(str(row[6])),
+                    int(row[7]),
+                )
+                for row in raw_catalog
+            ]
+            options = cached["options"]
+            cache.delete(f"{ROOM_IMPORT_CACHE_PREFIX}{token}")
+        options = normalize_import_options(dict(options))
+        try:
+            result = commit_inventory_import(
+                catalog=catalog,
+                skip_existing=options.get("skip_existing", True),
+                deactivate_legacy=options.get("deactivate_legacy", False),
+                deactivate_non_catalog=options.get("deactivate_non_catalog", False),
+                with_platform_prices=options.get("with_platform_prices", True),
+                replace_inventory=options.get("replace_inventory", False),
+            )
+        except Exception as exc:
+            logger.exception("Room import commit failed")
+            from django.db import IntegrityError, ProgrammingError
+
+            if isinstance(exc, (IntegrityError, ProgrammingError)):
+                message = (
+                    "Import failed due to a database constraint or missing table. "
+                    "Run `python manage.py migrate rooms` and ensure building area > 0."
+                )
+            else:
+                message = f"Import failed: {exc}"
+            return _api_response(
+                success=False,
+                message=message,
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        _invalidate_room_inventory_cache("import")
+        return _api_response(success=True, data=result, message="Import completed.")
 
     @action(detail=True, methods=["post"], url_path="maintenance")
     def schedule_maintenance(self, request, id=None):
@@ -1806,6 +2060,356 @@ class AdminEmployeeViewSet(viewsets.ModelViewSet):
 
 
 SYSTEM_USER_TYPE_KEYS = {r.value for r in UserRole}
+
+
+class AdminRoomTypeViewSet(viewsets.ModelViewSet):
+    """GET/POST/PUT/PATCH/DELETE /room-types/ — writes restricted to super_admin."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    queryset = RoomType.objects.all().order_by("sort_order", "type")
+    serializer_class = RoomTypeAdminSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = AdminRoomTypeFilter
+    search_fields = ["type", "description"]
+    ordering_fields = ["type", "default_price_usd", "sort_order", "default_floor_number"]
+    ordering = ["sort_order", "type"]
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy", "apply_price_to_rooms"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    @action(detail=True, methods=["post"], url_path="apply-price-to-rooms")
+    def apply_price_to_rooms(self, request, id=None):
+        instance = self.get_object()
+        price_raw = request.data.get("price")
+        if instance.default_price_usd is None:
+            if price_raw not in (None, ""):
+                from decimal import Decimal, InvalidOperation
+
+                try:
+                    instance.default_price_usd = Decimal(str(price_raw).strip())
+                    instance.save(update_fields=["default_price_usd"])
+                except (InvalidOperation, TypeError):
+                    return _api_response(
+                        success=False,
+                        message="Invalid price value.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                return _api_response(
+                    success=False,
+                    message="Set a default price on this room type first.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        count = Room.objects.filter(room_type=instance).update(
+            websites_price_per_night=instance.default_price_usd
+        )
+        _invalidate_room_inventory_cache("room_type_price")
+        return _api_response(
+            success=True,
+            data={"updated_count": count},
+            message=f"Updated nightly price on {count} room(s).",
+        )
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        _invalidate_room_inventory_cache("room_type_create")
+        return _api_response(success=True, data=ser.data, message="Room type created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        _invalidate_room_inventory_cache("room_type_update")
+        return _api_response(success=True, data=ser.data, message="Room type updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        room_count = instance.rooms.count()
+        if room_count:
+            listed_room_count = instance.rooms.filter(is_available=True).count()
+            return _api_response(
+                success=False,
+                data={"room_count": room_count, "listed_room_count": listed_room_count},
+                message="Room type is still assigned to rooms.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        _invalidate_room_inventory_cache("room_type_delete")
+        return _api_response(success=True, data=None, message="Room type deleted.", status_code=status.HTTP_200_OK)
+
+
+class AdminAmenityViewSet(viewsets.ModelViewSet):
+    """CRUD for amenity catalog (super_admin writes)."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    queryset = Amenity.objects.all().order_by("sort_order", "name")
+    serializer_class = AmenityAdminSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = AdminAmenityFilter
+    search_fields = ["name", "code", "description"]
+    ordering_fields = ["name", "code", "sort_order", "is_active"]
+    ordering = ["sort_order", "name"]
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        _invalidate_amenity_catalog_cache()
+        return _api_response(success=True, data=ser.data, message="Amenity created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        _invalidate_amenity_catalog_cache()
+        return _api_response(success=True, data=ser.data, message="Amenity updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        from django.db import connection
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM room_amenity WHERE amenity_id = %s",
+                    [instance.pk],
+                )
+                count = int(cursor.fetchone()[0])
+        except Exception:
+            count = 0
+        if count > 0:
+            return _api_response(
+                success=False,
+                message=f"Amenity is assigned to {count} room(s). Deactivate it instead.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        _invalidate_amenity_catalog_cache()
+        return _api_response(success=True, data=None, message="Amenity deleted.", status_code=status.HTTP_200_OK)
+
+
+class AdminBuildingViewSet(viewsets.ModelViewSet):
+    """CRUD for property buildings."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    queryset = Building.objects.all().order_by("building_name")
+    serializer_class = BuildingAdminSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = AdminBuildingFilter
+    search_fields = ["building_name", "building_number", "address"]
+    ordering_fields = ["building_name", "building_number"]
+    ordering = ["building_name"]
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Building created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Building updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.rooms.exists():
+            return _api_response(
+                success=False,
+                message="Building is still assigned to rooms.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        return _api_response(success=True, data=None, message="Building deleted.", status_code=status.HTTP_200_OK)
+
+
+class AdminFloorViewSet(viewsets.ModelViewSet):
+    """CRUD for floors within buildings."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    queryset = Floor.objects.select_related("building").all()
+    serializer_class = FloorAdminSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = AdminFloorFilter
+    search_fields = ["label", "building__building_name"]
+    ordering_fields = ["floor_number", "sort_order", "label"]
+    ordering = ["building_id", "sort_order", "floor_number"]
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Floor created.", status_code=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return _api_response(success=True, data=ser.data, message="Floor updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if Room.objects.filter(building_id=instance.building_id, floor_number=instance.floor_number).exists():
+            return _api_response(
+                success=False,
+                message="Floor is still used by rooms.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        return _api_response(success=True, data=None, message="Floor deleted.", status_code=status.HTTP_200_OK)
+
+
+class AdminRoomPlatformViewSet(viewsets.ModelViewSet):
+    """Full CRUD for room × platform pricing rows."""
+
+    permission_classes = [IsAuthenticated, IsAdminDashboardUser]
+    pagination_class = AdminPagination
+    serializer_class = AdminRoomPlatformSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "id"
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filterset_class = AdminRoomPlatformFilter
+    ordering_fields = ["platform_price_usd", "id"]
+    ordering = ["-id"]
+
+    def get_queryset(self):
+        return RoomPlatform.objects.select_related("room", "platform").all()
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated(), IsAdminDashboardUser()]
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            ser = self.get_serializer(page, many=True)
+            data = self.get_paginated_response(ser.data).data
+            return _api_response(success=True, data=data)
+        ser = self.get_serializer(queryset, many=True)
+        return _api_response(success=True, data=ser.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        return _api_response(success=True, data=self.get_serializer(self.get_object()).data)
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        obj = ser.save()
+        _invalidate_room_inventory_cache("room_platform_create")
+        return _api_response(
+            success=True,
+            data=AdminRoomPlatformSerializer(obj).data,
+            message="Platform rate created.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        ser = self.get_serializer(instance, data=request.data, partial=partial)
+        ser.is_valid(raise_exception=True)
+        obj = ser.save()
+        _invalidate_room_inventory_cache("room_platform_update")
+        return _api_response(success=True, data=AdminRoomPlatformSerializer(obj).data, message="Platform rate updated.")
+
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        _invalidate_room_inventory_cache("room_platform_delete")
+        return _api_response(success=True, data=None, message="Platform rate deleted.", status_code=status.HTTP_200_OK)
 
 
 class AdminUserTypeViewSet(viewsets.ModelViewSet):

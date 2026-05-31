@@ -4,10 +4,19 @@ Admin dashboard filters - reservations, rooms, customers.
 from django.db.models import CharField, F, Q
 from django.db.models.functions import Cast
 from django_filters import rest_framework as rf
+from django_filters import BaseInFilter, NumberFilter, CharFilter
 
-from apps.bookings.models import Booking, PaymentStatus
-from apps.rooms.models import Room
+from apps.bookings.models import Booking, PaymentStatus, RoomPlatform
+from apps.rooms.models import Amenity, Building, Floor, Room, RoomType
 from apps.accounts.models import User
+
+
+class NumberInFilter(BaseInFilter, NumberFilter):
+    pass
+
+
+class CharInFilter(BaseInFilter, CharFilter):
+    pass
 
 
 class AdminBookingFilter(rf.FilterSet):
@@ -132,16 +141,66 @@ class AdminBookingFilter(rf.FilterSet):
         ).distinct()
 
 
+class AdminRoomTypeFilter(rf.FilterSet):
+    price_min = rf.NumberFilter(field_name="default_price_usd", lookup_expr="gte")
+    price_max = rf.NumberFilter(field_name="default_price_usd", lookup_expr="lte")
+
+    class Meta:
+        model = RoomType
+        fields = ["price_min", "price_max"]
+
+
+class AdminAmenityFilter(rf.FilterSet):
+    is_active = rf.BooleanFilter(field_name="is_active")
+
+    class Meta:
+        model = Amenity
+        fields = ["is_active"]
+
+
+class AdminBuildingFilter(rf.FilterSet):
+    class Meta:
+        model = Building
+        fields = []
+
+
+class AdminFloorFilter(rf.FilterSet):
+    building = rf.NumberFilter(field_name="building_id")
+    is_active = rf.BooleanFilter(field_name="is_active")
+
+    class Meta:
+        model = Floor
+        fields = ["building", "is_active"]
+
+
 class AdminRoomFilter(rf.FilterSet):
     """Room no longer has a DB column `status`; use room_status FK."""
 
-    status = rf.CharFilter(field_name="room_status__status", lookup_expr="iexact")
-    room_type = rf.NumberFilter(field_name="room_type_id")
+    status = CharInFilter(field_name="room_status__status", lookup_expr="in")
+    room_type = NumberInFilter(field_name="room_type_id", lookup_expr="in")
     floor_number = rf.NumberFilter(field_name="floor_number")
+    is_available = rf.BooleanFilter(field_name="is_available")
+    building = rf.NumberFilter(field_name="building_id")
+    price_min = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    price_max = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    min_price = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    max_price = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    capacity_min = rf.NumberFilter(field_name="capacity", lookup_expr="gte")
 
     class Meta:
         model = Room
-        fields = ["status", "room_type", "floor_number"]
+        fields = [
+            "status",
+            "room_type",
+            "floor_number",
+            "is_available",
+            "building",
+            "price_min",
+            "price_max",
+            "min_price",
+            "max_price",
+            "capacity_min",
+        ]
 
 
 class AdminCustomerFilter(rf.FilterSet):
@@ -169,6 +228,15 @@ class AdminEmployeeFilter(rf.FilterSet):
     class Meta:
         model = User
         fields = ["role", "user_type_id", "joined_from", "joined_to"]
+
+
+class AdminRoomPlatformFilter(rf.FilterSet):
+    room_id = rf.NumberFilter(field_name="room_id")
+    platform_id = rf.NumberFilter(field_name="platform_id")
+
+    class Meta:
+        model = RoomPlatform
+        fields = ["room_id", "platform_id"]
 
     def filter_role(self, qs, name, value):
         if not value:

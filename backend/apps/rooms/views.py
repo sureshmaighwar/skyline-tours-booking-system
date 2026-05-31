@@ -240,6 +240,7 @@ class RoomViewSet(viewsets.ModelViewSet):
     ordering_fields = [
         "websites_price_per_night",
         "room_number",
+        "room_name",
         "floor_number",
         "capacity",
         "created_at",
@@ -267,11 +268,12 @@ class RoomViewSet(viewsets.ModelViewSet):
         return [AllowAny()]
 
     def get_queryset(self):
-        return (
-            Room.objects.select_related("room_type", "room_status", "building")
-            .prefetch_related("images", _room_platform_prefetch())
-            .all()
+        qs = Room.objects.select_related("room_type", "room_status", "building").prefetch_related(
+            "images", _room_platform_prefetch()
         )
+        if self.action in ("list", "retrieve"):
+            qs = qs.filter(is_available=True, room_type__isnull=False)
+        return qs
 
     def perform_create(self, serializer):
         super().perform_create(serializer)
@@ -511,7 +513,7 @@ class AmenityViewSet(viewsets.ViewSet):
     permission_classes = [AllowAny]
 
     def list(self, request, *args, **kwargs):
-        cache_key = "rooms:amenities:list:v3"
+        cache_key = "rooms:amenities:list:v4"
         data = cache.get(cache_key)
         if data is None:
             data = room_platform_amenity_catalog()

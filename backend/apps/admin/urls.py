@@ -13,6 +13,11 @@ router.register(r"stats", views.AdminDashboardViewSet, basename="admin-stats")
 router.register(r"bookings", views.AdminBookingViewSet, basename="admin-bookings")
 router.register(r"reservations", views.AdminBookingViewSet, basename="admin-reservations")
 router.register(r"user-types", views.AdminUserTypeViewSet, basename="admin-user-types")
+router.register(r"room-types", views.AdminRoomTypeViewSet, basename="admin-room-types")
+router.register(r"amenities", views.AdminAmenityViewSet, basename="admin-amenities")
+router.register(r"buildings", views.AdminBuildingViewSet, basename="admin-buildings")
+router.register(r"floors", views.AdminFloorViewSet, basename="admin-floors")
+router.register(r"room-platforms", views.AdminRoomPlatformViewSet, basename="admin-room-platforms")
 router.register(r"rooms", views.AdminRoomViewSet, basename="admin-rooms")
 router.register(
     r"ota-room-mappings",

@@ -10,6 +10,7 @@ from rest_framework.fields import empty
 from apps.bookings.models import Review, Platform, RoomPlatform
 
 from .availability_calendar import default_detail_calendar_days
+from .media_urls import normalize_room_image_url
 from .models import RoomType, Amenity, Room, RoomImage, RoomStatus, Building
 
 # (model_field, display label) — order matches typical UI grouping
@@ -28,11 +29,15 @@ ROOM_PLATFORM_AMENITY_FLAGS = (
 
 
 def room_platform_amenity_catalog() -> list[dict]:
-    """Stable ids 1..N aligned with `get_room_platform_agg` synthetic ids — no `amenity` table required."""
-    return [
-        {"id": i, "name": label, "code": field}
-        for i, (field, label) in enumerate(ROOM_PLATFORM_AMENITY_FLAGS, start=1)
-    ]
+    """Active rows from ``amenity`` table (admin-managed catalog)."""
+    try:
+        rows = Amenity.objects.filter(is_active=True).order_by("sort_order", "name")
+        return [{"id": a.id, "name": a.name, "code": a.code} for a in rows]
+    except Exception:
+        return [
+            {"id": i, "name": label, "code": field}
+            for i, (field, label) in enumerate(ROOM_PLATFORM_AMENITY_FLAGS, start=1)
+        ]
 
 _ROOM_PLATFORM_AGG_ATTR = "_skyline_room_platform_agg"
 
@@ -77,6 +82,11 @@ class RoomImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = RoomImage
         fields = ["id", "image_url", "image_order", "is_primary"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["image_url"] = normalize_room_image_url(data.get("image_url"))
+        return data
 
 
 class RoomSerializer(serializers.ModelSerializer):
@@ -183,6 +193,7 @@ class RoomListSerializer(RoomSerializer):
     max_occupancy = serializers.IntegerField(source="capacity", read_only=True)
     amenities = serializers.SerializerMethodField()
     view_type = serializers.SerializerMethodField()
+    display_name = serializers.SerializerMethodField()
 
     class Meta(RoomSerializer.Meta):
         fields = list(RoomSerializer.Meta.fields) + [
@@ -192,7 +203,18 @@ class RoomListSerializer(RoomSerializer):
             "amenities",
             "max_occupancy",
             "view_type",
+            "display_name",
         ]
+
+    def get_display_name(self, obj):
+        name = (obj.room_name or "").strip()
+        if name:
+            return name
+        if obj.room_type_id and getattr(obj, "room_type", None):
+            rt = (obj.room_type.type or "").strip()
+            if rt:
+                return f"{rt} room"
+        return "Room"
 
     def get_status(self, obj):
         return obj.status
@@ -364,12 +386,12 @@ class RoomCreateUpdateSerializer(serializers.ModelSerializer):
             return
         room.images.all().delete()
         for i, raw in enumerate(image_urls):
-            url = (raw or "").strip()
+            url = normalize_room_image_url(raw)
             if not url:
                 continue
             RoomImage.objects.create(
                 room=room,
-                image_url=url[:500],
+                image_url=url,
                 image_order=i,
                 is_primary=(i == 0),
             )
@@ -395,16 +417,21 @@ class RoomCreateUpdateSerializer(serializers.ModelSerializer):
             pass
 
     def _sync_room_platform_amenity_flags(self, room, amenity_ids):
-        """Map catalog ids (1..len(ROOM_PLATFORM_AMENITY_FLAGS)) to wifi/tv/… on one canonical RoomPlatform row."""
+        """Map amenity catalog rows with ``platform_flag`` to wifi/tv/… on one canonical RoomPlatform row."""
         if amenity_ids is None:
             return
-        id_to_field = {
-            i: field for i, (field, _) in enumerate(ROOM_PLATFORM_AMENITY_FLAGS, start=1)
-        }
+        selected: set[str] = set()
         try:
-            selected = {id_to_field[int(aid)] for aid in amenity_ids if aid is not None and int(aid) in id_to_field}
+            ids = [int(aid) for aid in amenity_ids if aid is not None]
         except (TypeError, ValueError):
             return
+        if not ids:
+            selected = set()
+        else:
+            for amenity in Amenity.objects.filter(pk__in=ids, is_active=True):
+                flag = (amenity.platform_flag or "").strip()
+                if flag:
+                    selected.add(flag)
 
         platform = Platform.objects.order_by("id").first()
         if not platform:

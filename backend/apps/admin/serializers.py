@@ -13,7 +13,8 @@ from rest_framework import serializers
 from apps.accounts.models import UserRole, UserType
 from apps.accounts.phone_normalizer import normalize_phone_for_storage
 from apps.bookings.models import Booking, OtaRoomMapping, Platform, _merge_guest_notes, _split_guest_notes
-from apps.rooms.models import Room
+from apps.rooms.models import Building, Floor, Room, RoomType
+from apps.bookings.models import RoomPlatform, Platform
 
 
 class DashboardStatsSerializer(serializers.Serializer):
@@ -105,14 +106,239 @@ class RoomStatusUpdateSerializer(serializers.Serializer):
 
 class BulkRoomUpdateSerializer(serializers.Serializer):
     """POST /rooms/bulk-update/ - bulk operations."""
+
     room_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         allow_empty=False,
     )
     action = serializers.ChoiceField(
-        choices=["set_available", "set_maintenance", "set_booked"],
+        choices=[
+            "set_available",
+            "set_maintenance",
+            "set_booked",
+            "set_price",
+            "deactivate",
+            "activate",
+            "assign_room_type",
+        ],
         required=True,
     )
+    price = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        min_value=Decimal("0"),
+    )
+    room_type_id = serializers.IntegerField(required=False, min_value=1)
+
+    def validate(self, attrs):
+        action = attrs["action"]
+        if action == "set_price" and attrs.get("price") is None:
+            raise serializers.ValidationError({"price": "Required when action is set_price."})
+        if action == "assign_room_type" and not attrs.get("room_type_id"):
+            raise serializers.ValidationError({"room_type_id": "Required when action is assign_room_type."})
+        return attrs
+
+
+class BulkRoomDeleteSerializer(serializers.Serializer):
+    """POST /rooms/bulk-delete/ — soft deactivate and/or hard delete when safe."""
+
+    room_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    hard_delete = serializers.BooleanField(default=False)
+
+
+class RoomImportOptionsSerializer(serializers.Serializer):
+    skip_existing = serializers.BooleanField(default=True)
+    deactivate_legacy = serializers.BooleanField(default=False)
+    deactivate_non_catalog = serializers.BooleanField(default=False)
+    with_platform_prices = serializers.BooleanField(default=True)
+    replace_inventory = serializers.BooleanField(default=False)
+
+
+class RoomTypeAdminSerializer(serializers.ModelSerializer):
+    """Room type catalog CRUD (PostgreSQL check-compatible labels)."""
+
+    room_count = serializers.SerializerMethodField()
+    listed_room_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RoomType
+        fields = [
+            "id",
+            "type",
+            "default_price_usd",
+            "description",
+            "default_capacity",
+            "default_area_m2",
+            "default_floor_number",
+            "sort_order",
+            "room_count",
+            "listed_room_count",
+        ]
+        read_only_fields = ["id", "room_count", "listed_room_count"]
+
+    def get_room_count(self, obj):
+        return obj.rooms.count()
+
+    def get_listed_room_count(self, obj):
+        return obj.rooms.filter(is_available=True).count()
+
+    def validate_type(self, value):
+        from apps.rooms.inventory_import import ALLOWED_ROOM_TYPE_LABELS
+
+        v = (value or "").strip()
+        if v not in ALLOWED_ROOM_TYPE_LABELS:
+            raise serializers.ValidationError(
+                f"Type must be one of: {', '.join(sorted(ALLOWED_ROOM_TYPE_LABELS))}."
+            )
+        return v
+
+
+class AmenityAdminSerializer(serializers.ModelSerializer):
+    room_count = serializers.SerializerMethodField()
+
+    class Meta:
+        from apps.rooms.models import Amenity
+
+        model = Amenity
+        fields = [
+            "id",
+            "name",
+            "code",
+            "description",
+            "platform_flag",
+            "sort_order",
+            "is_active",
+            "room_count",
+        ]
+        read_only_fields = ["id", "room_count"]
+
+    def get_room_count(self, obj):
+        from django.db import connection
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COUNT(DISTINCT room_id) FROM room_amenity WHERE amenity_id = %s",
+                    [obj.pk],
+                )
+                row = cursor.fetchone()
+                return int(row[0]) if row else 0
+        except Exception:
+            return 0
+
+    def validate_code(self, value):
+        import re
+
+        v = (value or "").strip().lower().replace(" ", "_")
+        if not re.match(r"^[a-z0-9_]+$", v):
+            raise serializers.ValidationError(
+                "Code must use lowercase letters, numbers, and underscores only."
+            )
+        return v
+
+    def validate_platform_flag(self, value):
+        if not value:
+            return None
+        from apps.rooms.serializers import ROOM_PLATFORM_AMENITY_FLAGS
+
+        allowed = {f for f, _ in ROOM_PLATFORM_AMENITY_FLAGS}
+        v = (value or "").strip()
+        if v not in allowed:
+            raise serializers.ValidationError(f"platform_flag must be one of: {', '.join(sorted(allowed))} or empty.")
+        return v
+
+
+class BuildingAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Building
+        fields = ["id", "building_name", "building_number", "area", "address"]
+        read_only_fields = ["id"]
+
+
+class FloorAdminSerializer(serializers.ModelSerializer):
+    building_name = serializers.CharField(source="building.building_name", read_only=True)
+
+    class Meta:
+        model = Floor
+        fields = [
+            "id",
+            "building",
+            "building_name",
+            "floor_number",
+            "label",
+            "is_active",
+            "sort_order",
+        ]
+        read_only_fields = ["id", "building_name"]
+
+
+class AdminRoomPlatformSerializer(serializers.ModelSerializer):
+    platform_name = serializers.CharField(source="platform.name", read_only=True)
+
+    class Meta:
+        model = RoomPlatform
+        fields = [
+            "id",
+            "room",
+            "platform",
+            "platform_name",
+            "platform_price_usd",
+            "usd_exchange_rate",
+            "description",
+            "platform_room_url",
+            "wifi",
+            "air_conditioning",
+            "heating",
+            "parking",
+            "tv",
+            "mini_bar",
+            "safe",
+            "balcony",
+            "hair_dryer",
+            "kitchen",
+            "is_active",
+            "last_synced_at",
+        ]
+        read_only_fields = ["id", "platform_name", "last_synced_at"]
+
+
+class AdminRoomListSerializer(serializers.Serializer):
+    """Admin list: RoomListSerializer fields + reservation flags for delete UX."""
+
+    def to_representation(self, instance):
+        from apps.rooms.serializers import RoomListSerializer
+
+        data = RoomListSerializer(instance, context=self.context).data
+        if hasattr(instance, "_has_any_reservations"):
+            data["has_any_reservations"] = bool(instance._has_any_reservations)
+        else:
+            data["has_any_reservations"] = instance.reservations.exists()
+        if hasattr(instance, "_has_active_reservations"):
+            data["has_active_reservations"] = bool(instance._has_active_reservations)
+        else:
+            data["has_active_reservations"] = instance.reservations.filter(canceled=False).exists()
+        return data
+
+
+class AdminRoomDetailSerializer(serializers.Serializer):
+    """Admin retrieve: room detail + platform rate rows."""
+
+    def to_representation(self, instance):
+        from apps.rooms.serializers import RoomDetailSerializer
+
+        data = RoomDetailSerializer(instance, context=self.context).data
+        rates = AdminRoomPlatformSerializer(
+            instance.room_platforms.select_related("platform").all(),
+            many=True,
+        ).data
+        data["platform_rates"] = rates
+        data["has_active_reservations"] = instance.reservations.filter(canceled=False).exists()
+        data["has_any_reservations"] = instance.reservations.exists()
+        return data
 
 
 class ScheduleMaintenanceSerializer(serializers.Serializer):
