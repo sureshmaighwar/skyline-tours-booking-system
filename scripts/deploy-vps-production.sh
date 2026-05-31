@@ -60,8 +60,7 @@ rollback() {
     " 2>/dev/null || true
   fi
   sudo systemctl restart stayline-gunicorn 2>/dev/null || true
-  fix_gunicorn_socket_permissions 2>/dev/null || true
-  sudo nginx -t && sudo systemctl reload nginx 2>/dev/null || true
+  sudo /usr/sbin/nginx -t && sudo /usr/bin/systemctl reload nginx 2>/dev/null || true
   log "ROLLBACK complete. DB backup (if any): ${BACKUP_FILE:-none}"
   exit 1
 }
@@ -136,9 +135,34 @@ ensure_db_ownership() {
   bash "$ROOT_DIR/scripts/fix-postgres-ownership.sh"
 }
 
+install_gunicorn_systemd() {
+  local src="$ROOT_DIR/backend/deploy/stayline-gunicorn.service"
+  local dst="/etc/systemd/system/stayline-gunicorn.service"
+  if [ ! -f "$src" ]; then
+    return 0
+  fi
+  if [ ! -f "$dst" ] || ! grep -q '127.0.0.1:8001' "$dst" 2>/dev/null; then
+    log "Installing stayline-gunicorn.service (TCP 127.0.0.1:8001)..."
+    sudo cp "$src" "$dst"
+    sudo /usr/bin/systemctl daemon-reload
+  fi
+}
+
+wait_for_gunicorn_tcp() {
+  local i
+  for i in $(seq 1 30); do
+    if curl -sf -H "Host: staylinebooking.com" "http://127.0.0.1:8001/api/health/" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 deploy_backend() {
   log "Backend: pip, migrate, collectstatic..."
   ensure_db_ownership
+  install_gunicorn_systemd
   sudo -u stayline bash -lc "
     set -e
     cd '$ROOT_DIR/backend'
@@ -149,42 +173,47 @@ deploy_backend() {
   "
   log "Restarting stayline-gunicorn..."
   sudo systemctl restart stayline-gunicorn
-  for _ in $(seq 1 30); do
-    if [ -S "$ROOT_DIR/backend/gunicorn.sock" ]; then
-      break
-    fi
-    sleep 1
-  done
-  fix_gunicorn_socket_permissions
-  if [ ! -S "$ROOT_DIR/backend/gunicorn.sock" ]; then
-    echo "gunicorn.sock missing after restart"
-    sudo journalctl -u stayline-gunicorn -n 40 --no-pager || true
-    exit 1
-  fi
-  if ! curl -sf --unix-socket "$ROOT_DIR/backend/gunicorn.sock" \
-    -H "Host: staylinebooking.com" "http://localhost/api/health/" >/dev/null; then
-    echo "Gunicorn health check failed on unix socket"
+  if ! wait_for_gunicorn_tcp; then
+    echo "Gunicorn health check failed on http://127.0.0.1:8001/api/health/"
     sudo journalctl -u stayline-gunicorn -n 40 --no-pager || true
     exit 1
   fi
   log "Gunicorn health OK"
 }
 
-fix_gunicorn_socket_permissions() {
-  local sock="$ROOT_DIR/backend/gunicorn.sock"
-  if [ -S "$sock" ]; then
-    sudo chown stayline:www-data "$sock" 2>/dev/null || true
-    sudo chmod 660 "$sock" 2>/dev/null || true
+reload_nginx() {
+  log "Reloading nginx..."
+  sudo /usr/sbin/nginx -t
+  sudo /usr/bin/systemctl reload nginx
+}
+
+health_check() {
+  log "Health checks..."
+  sleep 2
+  if ! curl -sf -H "Host: staylinebooking.com" "http://127.0.0.1:8001/api/health/" >/dev/null; then
+    echo "Local Gunicorn http://127.0.0.1:8001/api/health/ failed"
+    sudo journalctl -u stayline-gunicorn -n 30 --no-pager || true
+    exit 1
   fi
+  local api_code
+  api_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/api/health/" 2>/dev/null || echo 000)"
+  if [ "$api_code" != "200" ]; then
+    echo "Public API /api/health/ returned HTTP ${api_code} (expected 200)"
+    echo "Run once as root: sudo bash scripts/fix-nginx-on-vps-now.sh"
+    sudo tail -30 /var/log/nginx/error.log 2>/dev/null || true
+    exit 1
+  fi
+  local home_code
+  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/" 2>/dev/null || echo 000)"
+  [ "$home_code" = "200" ] || { echo "Homepage HTTP $home_code"; exit 1; }
+  log "Health OK"
 }
 
 deploy_frontend() {
   log "Frontend: npm ci + web:build..."
   local mobile_cache="$ROOT_DIR/mobile/.cache"
   local mobile_dir="$ROOT_DIR/mobile"
-  # Metro writes to $TMPDIR; shared /tmp caches from other users cause EACCES for stayline.
   sudo rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
-  # Stale dirs may be root/deploy-owned from older deploy scripts — stayline cannot rm them.
   sudo rm -rf "$mobile_dir/dist.old" "$mobile_dir/dist.build" "$mobile_dir/dist.new" 2>/dev/null || true
   sudo -u stayline bash -lc "
     set -e
@@ -208,37 +237,6 @@ deploy_frontend() {
     chmod -R u=rwX,g=rX,o=rX dist
   "
   log "Frontend dist swapped"
-}
-
-reload_nginx() {
-  fix_gunicorn_socket_permissions
-  local install_nginx="$ROOT_DIR/scripts/install-nginx-stayline-vps.sh"
-  if [ -f "$install_nginx" ]; then
-    log "Nginx: install site config + reload..."
-    sudo /usr/bin/bash "$install_nginx"
-  else
-    sudo /usr/sbin/nginx -t
-    sudo /usr/bin/systemctl reload nginx
-  fi
-}
-
-health_check() {
-  log "Health checks..."
-  sleep 3
-  curl -sf --unix-socket "$ROOT_DIR/backend/gunicorn.sock" \
-    -H "Host: staylinebooking.com" "http://localhost/api/health/" >/dev/null
-  local api_code
-  api_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/api/health/" 2>/dev/null || echo 000)"
-  if [ "$api_code" != "200" ]; then
-    echo "Public API /api/health/ returned HTTP ${api_code} (expected 200)"
-    echo "Fix nginx: ensure location /api/ proxies to gunicorn.sock (see backend/deploy/nginx-stayline-vps.conf)"
-    sudo tail -30 /var/log/nginx/error.log 2>/dev/null || true
-    exit 1
-  fi
-  local home_code
-  home_code="$(curl -sf -o /dev/null -w '%{http_code}' "${HEALTH_URL}/" 2>/dev/null || echo 000)"
-  [ "$home_code" = "200" ] || { echo "Homepage HTTP $home_code"; exit 1; }
-  log "Health OK"
 }
 
 cleanup_success() {

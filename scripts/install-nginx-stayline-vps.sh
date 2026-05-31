@@ -41,12 +41,6 @@ echo "[nginx] Installing $SOURCE -> $SITE_AVAILABLE"
 cp "$SOURCE" "$SITE_AVAILABLE"
 ln -sf "$SITE_AVAILABLE" "$SITE_ENABLED"
 
-sock="$ROOT/backend/gunicorn.sock"
-if [ -S "$sock" ]; then
-  chown stayline:www-data "$sock"
-  chmod 660 "$sock"
-fi
-
 echo "[nginx] Testing configuration..."
 /usr/sbin/nginx -t
 systemctl reload nginx
