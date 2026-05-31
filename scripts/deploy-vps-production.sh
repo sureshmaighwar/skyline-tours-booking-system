@@ -217,48 +217,10 @@ health_check() {
 
 install_mobile_npm() {
   local mobile_dir="$1"
-  local mobile_cache="$mobile_dir/.cache"
-  sudo -u stayline bash -lc "
-    set -e
-    cd '$mobile_dir'
-    mkdir -p '$mobile_cache/tmp'
-    export TMPDIR='$mobile_cache/tmp'
-    export CI=1
-
-    verify_expo() {
-      test -f node_modules/expo/package.json
-    }
-
-    npm_clean_install() {
-      rm -rf node_modules
-      npm ci --no-audit --no-fund
-    }
-
-    log_install() { echo '[deploy][mobile] '"'\$*'"'; }
-
-    log_install 'Removing stale node_modules (prevents npm tar ENOENT corruption)...'
-    rm -rf node_modules
-
-    log_install 'npm ci...'
-    if ! npm ci --no-audit --no-fund; then
-      log_install 'npm ci failed — clearing cache and retrying...'
-      npm cache clean --force
-      npm_clean_install
-    elif ! verify_expo; then
-      log_install 'expo missing after npm ci (partial install) — clearing cache and retrying...'
-      npm cache clean --force
-      npm_clean_install
-    fi
-
-    if ! verify_expo; then
-      echo 'FATAL: node_modules/expo not present after npm ci.'
-      echo 'Check disk space and inodes:'
-      df -h '$mobile_dir' || true
-      df -i '$mobile_dir' || true
-      exit 1
-    fi
-    log_install 'npm dependencies OK (expo present)'
-  "
+  local install_script="$ROOT_DIR/scripts/install-mobile-npm-vps.sh"
+  [ -f "$install_script" ] || { echo "Missing $install_script"; exit 1; }
+  sudo chown -R stayline:stayline "$mobile_dir" 2>/dev/null || true
+  sudo -u stayline env STAYLINE_MOBILE_DIR="$mobile_dir" bash "$install_script"
 }
 
 deploy_frontend() {
@@ -267,8 +229,6 @@ deploy_frontend() {
   local mobile_dir="$ROOT_DIR/mobile"
   sudo rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
   sudo rm -rf "$mobile_dir/dist.old" "$mobile_dir/dist.build" "$mobile_dir/dist.new" 2>/dev/null || true
-  # stayline must own mobile/ so rm -rf node_modules inside npm ci never hits permission errors
-  sudo chown -R stayline:stayline "$mobile_dir" 2>/dev/null || true
   install_mobile_npm "$mobile_dir"
   sudo -u stayline bash -lc "
     set -e
