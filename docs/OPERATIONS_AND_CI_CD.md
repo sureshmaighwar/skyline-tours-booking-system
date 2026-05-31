@@ -179,7 +179,8 @@ This inserts the missing `django_migrations` row for `0004_1` when `0005` is alr
 | Symptom | Check |
 |---------|--------|
 | SSH permission denied | `deploy` user key in `authorized_keys`; `PROD_SSH_KEY` matches |
-| `deploy-vps-production.sh missing` | Push CI commit; script must exist on server after git pull |
+| `deploy-vps-production.sh missing` | VPS on old commit before CI script was added | Workflow auto-runs `git pull`; or manually: `cd /var/www/stayline/skyline_booking && git pull origin main` |
+| `PROD_APP_DIR is not a git repo` | Wrong `PROD_APP_DIR` secret | Must be repo root, e.g. `/var/www/stayline/skyline_booking` |
 | `gunicorn.sock missing` | `journalctl -u stayline-gunicorn`; `.env` and DB credentials |
 | Frontend build fails | `node`/`npm` on server; disk space under `mobile/` |
 | Health check fails | `ALLOWED_HOSTS`, TLS, nginx `root` → `mobile/dist` |

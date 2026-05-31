@@ -131,7 +131,25 @@ jobs:
             "${PROD_USER}@${PROD_HOST}" \
             "set -e
           cd '${PROD_APP_DIR}'
-          test -f scripts/deploy-vps-production.sh || { echo 'deploy-vps-production.sh missing'; exit 1; }
+          if [ ! -d .git ]; then
+            echo 'ERROR: PROD_APP_DIR is not a git repo: ${PROD_APP_DIR}'
+            pwd
+            ls -la
+            exit 1
+          fi
+          git config --global --add safe.directory '${PROD_APP_DIR}' 2>/dev/null || true
+          if [ ! -f scripts/deploy-vps-production.sh ]; then
+            echo 'Bootstrap: deploy script missing — pulling origin/main...'
+            git fetch origin main
+            git checkout -B main origin/main
+            git reset --hard origin/main
+          fi
+          if [ ! -f scripts/deploy-vps-production.sh ]; then
+            echo 'ERROR: deploy-vps-production.sh still missing after git pull'
+            git log -1 --oneline || true
+            ls -la scripts/ 2>/dev/null || ls -la
+            exit 1
+          fi
           bash scripts/deploy-vps-production.sh"
 
       - name: Health check
