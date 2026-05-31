@@ -207,19 +207,19 @@ export function RoomsDataTable({
               </DataCell>
               <DataCell w={ROOM_COL_WIDTH.name} flex={fluid ? ROOM_COL_FLEX.name : undefined} fluid={fluid}>
                 <Text style={styles.td} numberOfLines={2}>
-                  {roomNameDisplay(row as Record<string, unknown>) || "—"}
+                  {roomNameDisplay(row as unknown as Record<string, unknown>) || "—"}
                 </Text>
               </DataCell>
               <DataCell w={ROOM_COL_WIDTH.type} flex={fluid ? ROOM_COL_FLEX.type : undefined} fluid={fluid}>
                 <Text style={styles.td} numberOfLines={1}>
-                  {roomTypeDisplay(row as Record<string, unknown>) || "—"}
+                  {roomTypeDisplay(row as unknown as Record<string, unknown>) || "—"}
                 </Text>
               </DataCell>
               <DataCell w={ROOM_COL_WIDTH.floor} flex={fluid ? ROOM_COL_FLEX.floor : undefined} fluid={fluid}>
                 <Text style={styles.td}>{row.floor_number ?? "—"}</Text>
               </DataCell>
               <DataCell w={ROOM_COL_WIDTH.price} flex={fluid ? ROOM_COL_FLEX.price : undefined} fluid={fluid}>
-                <Text style={styles.tdStrong}>{formatCurrency(row.price_per_night)}</Text>
+                <Text style={styles.tdStrong}>{formatCurrency(row.price_per_night ?? 0)}</Text>
               </DataCell>
               <DataCell w={ROOM_COL_WIDTH.status} flex={fluid ? ROOM_COL_FLEX.status : undefined} fluid={fluid}>
                 <StatusPill label={statusLabel(row.status ?? "")} slug={row.status ?? ""} />
@@ -314,10 +314,10 @@ function CompactRow({
         </Pressable>
         <View style={styles.cardMain}>
           <Text style={styles.cardTitle}>
-            {row.room_number} · {formatCurrency(row.price_per_night)}
+            {row.room_number} · {formatCurrency(row.price_per_night ?? 0)}
           </Text>
           <Text style={styles.cardSub} numberOfLines={2}>
-            {roomNameDisplay(row as Record<string, unknown>) || roomTypeDisplay(row as Record<string, unknown>)}
+            {roomNameDisplay(row as unknown as Record<string, unknown>) || roomTypeDisplay(row as unknown as Record<string, unknown>)}
           </Text>
           <Text style={styles.cardMeta}>
             {labels.floor} {row.floor_number ?? "—"} · {statusLabel(row.status ?? "")} · {listed ? labels.yes : labels.no}
@@ -492,7 +492,7 @@ const styles = StyleSheet.create({
   cardUnlisted: { backgroundColor: "#f8fafc", borderColor: colors.gray200 },
   cardTop: { gap: spacing[3], alignItems: "flex-start", marginBottom: spacing[2] },
   cardMain: { flex: 1, minWidth: 0 },
-  cardTitle: { ...typography.md, fontWeight: "800", color: colors.gray900 },
+  cardTitle: { ...typography.base, fontWeight: "800", color: colors.gray900 },
   cardSub: { ...typography.sm, color: colors.gray600, marginTop: 2 },
   cardMeta: { ...typography.xs, color: colors.gray500, marginTop: 4 },
 });

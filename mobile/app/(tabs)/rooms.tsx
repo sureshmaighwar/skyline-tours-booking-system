@@ -290,10 +290,10 @@ export default function RoomsScreen() {
   );
 
   if (isError && rooms.length === 0) {
-    let errIcon: "wifi-off" | "cloud-alert-outline" | "alert-circle-outline" = "wifi-off";
+    let errIcon: "wifi-off" | "weather-cloudy-alert" | "alert-circle-outline" = "wifi-off";
     if (axios.isAxiosError(error)) {
       const st = error.response?.status;
-      if (st !== undefined && st >= 500) errIcon = "cloud-alert-outline";
+      if (st !== undefined && st >= 500) errIcon = "weather-cloudy-alert";
       else if (st !== undefined) errIcon = "alert-circle-outline";
     }
     const errMessage = getErrorMessage(error);

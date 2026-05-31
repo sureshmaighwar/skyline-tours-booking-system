@@ -822,7 +822,6 @@ const s = StyleSheet.create({
     ...shadows.sm,
   },
   menuCardWeb: {
-    // @ts-expect-error web
     boxShadow: "0 4px 20px rgba(15,23,42,0.07)",
   },
   menuRow: {

@@ -114,7 +114,7 @@ export default function RoomsManagementScreen() {
     setCatalogModal(null);
     invalidateRoomCatalog(queryClient);
     if (params.openCatalog) {
-      router.setParams({ openCatalog: undefined });
+      router.setParams({ openCatalog: "" });
     }
   }, [queryClient, params.openCatalog, router]);
 
@@ -280,7 +280,7 @@ export default function RoomsManagementScreen() {
 
   const openView = (row: AdminRoomRow) => {
     setViewingRoomId(String(row.id));
-    setRoomForm(fillFormFromRoom(row as Record<string, unknown>));
+    setRoomForm(fillFormFromRoom(row as unknown as Record<string, unknown>));
     const rtId = typeof row.room_type === "object" && row.room_type ? (row.room_type as { id?: number }).id : undefined;
     setRoomTypeId(rtId != null ? String(rtId) : roomTypeId);
     setSaveError(null);
@@ -297,7 +297,7 @@ export default function RoomsManagementScreen() {
       const rtId = typeof detail.room_type === "object" ? detail.room_type?.id : detail.room_type;
       if (rtId != null) setRoomTypeId(String(rtId));
     } catch {
-      setRoomForm(fillFormFromRoom(row as Record<string, unknown>));
+      setRoomForm(fillFormFromRoom(row as unknown as Record<string, unknown>));
     }
   };
 
@@ -323,7 +323,7 @@ export default function RoomsManagementScreen() {
   const openDuplicate = (row: AdminRoomRow) => {
     setSaveError(null);
     setViewingRoomId(null);
-    const base = fillFormFromRoom(row as Record<string, unknown>);
+    const base = fillFormFromRoom(row as unknown as Record<string, unknown>);
     setRoomForm({ ...base, room_number: `${base.room_number}-copy` });
     const rtId = typeof row.room_type === "object" && row.room_type ? (row.room_type as { id?: number }).id : undefined;
     if (rtId != null) setRoomTypeId(String(rtId));
