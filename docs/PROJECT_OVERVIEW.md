@@ -2,20 +2,24 @@
 
 Module-by-module analysis of the **Skyline Tours Room Booking System**. All paths are relative to **`skyline_booking/`** (project root).
 
+For an up-to-date **directory tree and URL table**, see **[FILE_STRUCTURE.md](FILE_STRUCTURE.md)** (canonical as of April 2026).
+
 ---
 
 ## 1. High-level structure
 
 | Folder / area | Purpose |
 |---------------|---------|
-| **backend/** | Django 5.x REST API: auth, rooms, bookings, door locks, payments, maintenance, admin dashboard |
+| **backend/** | Django 5.x REST API: auth, rooms, reservations, door locks, payments, maintenance, staff admin API, contact, emails |
 | **mobile/** | React Native (Expo) app — primary client; uses shared package |
 | **shared/** | Shared TypeScript: types, services, store, utils, validators, constants (used by mobile) |
+| **booking.com_scraping/** | Python scraper: Gmail + Booking extranet → JSON state + HTTP POST to `/api/integrations/booking-com/ingest/` |
+| **scripts/** | Shell/BAT/PowerShell helpers: deploy, migrate, auto-sync, Windows Task Scheduler |
 | **docs/** | Central documentation (this file, architecture, API reference, installation, etc.) |
 | **.env / .env.example** | Environment variables (project root); backend loads from here |
-| **docker-compose.yml** | Optional: PostgreSQL, Redis, backend, Celery services |
+| **docker-compose*.yml** | Default stack plus optional overlays (sync, agents, hub, prod) |
 
-There is **no separate `frontend/`** folder; the main client is the **mobile** app.
+There is **no separate `frontend/`** folder; the main client is the **mobile** app (Expo web builds share the same codebase).
 
 ---
 
@@ -27,7 +31,7 @@ There is **no separate `frontend/`** folder; the main client is the **mobile** a
 |------|---------|
 | **settings.py** | Django settings: DB (PostgreSQL), cache (Redis or LocMem if `USE_LOCAL_CACHE=1`), Celery, Channels, CORS, JWT, INSTALLED_APPS, REST_FRAMEWORK, AUTH_USER_MODEL |
 | **settings_test.py** | Test overrides (e.g. SQLite, cache, throttle, payment webhook) |
-| **urls.py** | Root URLconf: `/admin/`, `/api/auth/`, `/api/rooms/`, `/api/bookings/`, `/api/locks/`, `/api/door-locks/`, `/api/payments/`, `/api/maintenance/`, `/api/admin/`, `accounts/` (allauth) |
+| **urls.py** | Root URLconf: `/admin/`, `/api/health/`, `/api/integrations/booking-com/*`, `/api/auth/`, `/api/rooms/`, `/api/reservations/`, `/api/locks/`, `/api/transactions/`, `/api/maintenance/`, `/api/admin/`, `/api/contact/`, `/api/faqs/`, OAuth/allauth routes |
 | **wsgi.py** | WSGI entry for Django |
 | **asgi.py** | ASGI entry for Django Channels (WebSockets) |
 | **celery.py** | Celery app, autodiscover tasks |
@@ -44,9 +48,9 @@ There is **no separate `frontend/`** folder; the main client is the **mobile** a
 |-----|----------------|----------------|------------|
 | **accounts** | User, EmailVerificationToken, PasswordResetToken, AuthProvider | Registration, login (JWT), logout, me, change-password, verify-email, forgot-password, reset-password, OAuth (Google/Facebook); throttling; lockout | `/api/auth/` |
 | **rooms** | RoomType, Amenity, Room, RoomStatus | Room catalog, types, amenities, availability check, featured; filters (price, type, availability) | `/api/rooms/` |
-| **bookings** | Booking, BookingHold, Review, PaymentStatus, BookingStatus | Reservations, holds, reviews; Celery: release holds, confirmation/reminder emails; signals for WebSocket | `/api/bookings/` |
-| **door_locks** | DoorLock, AccessLog, etc. | Unlock/lock/status by room, card register/delete, access logs, generate temp code; LockService (MQTT/HTTP); encryption | `/api/locks/`, `/api/door-locks/` |
-| **payments** | Payment, PaymentStatus | Create/verify/refund payment; gateway integration; webhook; Celery: timeout, reminders | `/api/payments/` |
+| **bookings** | Booking, BookingHold, Review, PaymentStatus, BookingStatus | Reservations, holds, reviews; Celery: release holds, confirmation/reminder emails; signals for WebSocket | `/api/reservations/`; Booking.com scraper: `/api/integrations/booking-com/ingest/`, `.../report/` |
+| **door_locks** | DoorLock, AccessLog, etc. | Unlock/lock/status by lock id, card register/remove, access logs, generate temp code; LockService (MQTT/HTTP); encryption | `/api/locks/`; CardLock ingest: `/api/integrations/cardlock/events/` |
+| **payments** | Payment, PaymentStatus | Ledger + gateway payments, verify/refund, webhook; transaction logs/types/sources; Celery: timeout, reminders | `/api/transactions/` |
 | **maintenance** | MaintenanceSchedule | CRUD maintenance schedules (cleaning, repair, inspection, deep_clean) | `/api/maintenance/` |
 | **admin** | — (uses other apps) | Dashboard: stats, bookings trend, revenue, occupancy; admin bookings/rooms/customers/reports/settings; staff-only | `/api/admin/` |
 | **emails** | — | Email services (templates, SendGrid/console); Celery tasks: welcome, booking confirmation, payment receipt, reminder, checkout thankyou | (called by other apps) |
@@ -117,9 +121,9 @@ Reusable TypeScript used by **mobile** (and future web if added): **types/**, **
 
 1. **Auth:** User registers/logs in via `/api/auth/` → JWT issued → mobile stores tokens → `Authorization: Bearer <access>` on requests.
 2. **Rooms:** List/filter rooms, availability check → `/api/rooms/`.
-3. **Bookings:** Create hold (optional) → create booking → `/api/bookings/`; confirmation email via Celery.
-4. **Payments:** Create payment → gateway redirect → webhook updates Payment and Booking → `/api/payments/`.
-5. **Locks:** Unlock/lock/status by room (user must have confirmed booking) → `/api/locks/`.
+3. **Reservations:** Create hold (optional) → create reservation → `/api/reservations/` (and optional `POST /api/reservations/create/`); confirmation email via Celery.
+4. **Payments:** Record ledger payment or initiate gateway payment under `/api/transactions/` → webhook updates `Payment` / reservation → `POST /api/transactions/webhook/`.
+5. **Locks:** Unlock/lock/status by **lock** id (user must be allowed for that lock) → `/api/locks/<pk>/`.
 6. **Admin:** Staff/superuser → dashboard, bookings, rooms, customers, reports → `/api/admin/`.
 
 ---
@@ -129,6 +133,19 @@ Reusable TypeScript used by **mobile** (and future web if added): **types/**, **
 - **Backend:** Django 5.x, DRF, Simple JWT, PostgreSQL, Redis (or LocMem), Celery, Channels, CORS, python-dotenv.
 - **Mobile:** React Native, Expo, Expo Router, TypeScript, Zustand, Axios, Zod, NativeWind, React Native Paper, Expo Secure Store.
 - **Shared:** TypeScript types, services, store, utils, validators, constants.
+
+---
+
+## 8. External and sibling tools (optional)
+
+Some deployments keep **CardLock** and **Booking.com** helpers **next to** `skyline_booking/` on disk (not necessarily in the same Git remote):
+
+| Folder | Role |
+|--------|------|
+| **website_sync/** | Python agent: read `CardLock.mdb`, POST events to Stayline CardLock ingest |
+| **booking.com_scraping/** | Gmail + extranet workflow; optional POST to Booking ingest |
+
+Authoritative overview: [MONOREPO_AND_EXTERNAL_MODULES.md](MONOREPO_AND_EXTERNAL_MODULES.md). Stayline integration: [AUTO_SYNC_QUICKSTART.md](AUTO_SYNC_QUICKSTART.md), [BOOKING_COM_SCRAPER_INTEGRATION.md](BOOKING_COM_SCRAPER_INTEGRATION.md), [DOOR_LOCK_AUTO_SYNC.md](DOOR_LOCK_AUTO_SYNC.md).
 
 ---
 

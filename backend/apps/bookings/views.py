@@ -4,6 +4,7 @@ Bookings app API — ReservationViewSet (CRUD, cancel, confirm, hold, release_ho
 import logging
 from decimal import Decimal
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -55,6 +56,38 @@ def api_response(success=True, data=None, message=None, status_code=200):
     if message is not None:
         payload["message"] = message
     return Response(payload, status=status_code)
+
+
+def _safe_enqueue_booking_confirmation_email(reservation):
+    """Queue Celery email; broker misconfig must not turn a successful DB create into HTTP 500."""
+    try:
+        from apps.emails.tasks import send_booking_confirmation, send_guest_booking_confirmation
+
+        if reservation.is_guest:
+            send_guest_booking_confirmation.delay(reservation.id)
+        else:
+            send_booking_confirmation.delay(reservation.id)
+    except Exception as exc:
+        logger.warning(
+            "booking_confirmation_email_enqueue_failed reservation_id=%s err=%s",
+            reservation.id,
+            exc,
+            exc_info=True,
+        )
+
+
+def _safe_send_new_booking_notification(reservation):
+    try:
+        from apps.bookings.signals_ws import send_new_booking_notification
+
+        send_new_booking_notification(reservation)
+    except Exception as exc:
+        logger.warning(
+            "send_new_booking_notification_failed reservation_id=%s err=%s",
+            reservation.id,
+            exc,
+            exc_info=True,
+        )
 
 
 def _reservation_detail_qs():
@@ -134,14 +167,8 @@ def create_reservation(request):
             "ip": request.META.get("REMOTE_ADDR"),
         },
     )
-    from apps.emails.tasks import send_booking_confirmation, send_guest_booking_confirmation
-    from apps.bookings.signals_ws import send_new_booking_notification
-
-    if reservation.is_guest:
-        send_guest_booking_confirmation.delay(reservation.id)
-    else:
-        send_booking_confirmation.delay(reservation.id)
-    send_new_booking_notification(reservation)
+    _safe_enqueue_booking_confirmation_email(reservation)
+    _safe_send_new_booking_notification(reservation)
 
     out = ReservationSerializer(
         _reservation_detail_qs().get(pk=reservation.pk)
@@ -353,14 +380,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
                 "ip": request.META.get("REMOTE_ADDR"),
             },
         )
-        from apps.emails.tasks import send_booking_confirmation, send_guest_booking_confirmation
-        from apps.bookings.signals_ws import send_new_booking_notification
-
-        if reservation.is_guest:
-            send_guest_booking_confirmation.delay(reservation.id)
-        else:
-            send_booking_confirmation.delay(reservation.id)
-        send_new_booking_notification(reservation)
+        _safe_enqueue_booking_confirmation_email(reservation)
+        _safe_send_new_booking_notification(reservation)
         return api_response(
             success=True,
             data=ReservationDetailSerializer(reservation).data,
@@ -395,6 +416,13 @@ class ReservationViewSet(viewsets.ModelViewSet):
         ser.is_valid(raise_exception=True)
         ser.save()
         instance.refresh_from_db()
+        if getattr(settings, "EMAIL_NOTIFY_BOOKING_UPDATES", True):
+            try:
+                from apps.emails.tasks import send_booking_updated
+
+                send_booking_updated.delay(instance.id, "")
+            except Exception:
+                logger.warning("schedule_booking_updated_email_failed", exc_info=True)
         return api_response(
             success=True,
             data=ReservationDetailSerializer(instance).data,

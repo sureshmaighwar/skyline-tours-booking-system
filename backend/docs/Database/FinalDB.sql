@@ -139,7 +139,10 @@ CREATE TABLE IF NOT EXISTS public.door_lock (
     last_accessed TIMESTAMP,
     status VARCHAR(20) DEFAULT 'active',
     battery_level INTEGER,
-    firmware_version VARCHAR(50)
+    firmware_version VARCHAR(50),
+    card_holder VARCHAR(255) NOT NULL DEFAULT '',
+    mdb_card_status VARCHAR(100) NOT NULL DEFAULT '',
+    room_status_mdb VARCHAR(64) NOT NULL DEFAULT ''
 );
 
 -- 15. ACCESS LOG TABLE

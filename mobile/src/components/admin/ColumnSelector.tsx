@@ -1,25 +1,16 @@
 /**
- * Column selector modal for report generation.
- * Search, select all / deselect all, checkbox list, Generate / Cancel.
+ * Column selector modal — compact sheet; reuses ReportColumnGrid for consistency.
  */
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 
-import {
-  View,
-  Text,
-  Pressable,
-  TextInput,
-  ScrollView,
-  I18nManager,
-  StyleSheet,
-} from "react-native";
-
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { View, Text, StyleSheet, I18nManager, Platform } from "react-native";
+import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
-import { colors, spacing } from "@/components/ui/theme";
+import { colors, spacing, radius, typography, shadows } from "@/components/ui/theme";
 
+import { ReportColumnGrid } from "./ReportColumnGrid";
 import type { ReportColumnDef } from "./reportColumns";
 
 export interface ColumnSelectorProps {
@@ -43,148 +34,61 @@ export function ColumnSelector({
   onGenerate,
   showGenerateButton = true,
 }: ColumnSelectorProps) {
-  const [search, setSearch] = useState("");
-  const [localSelected, setLocalSelected] = useState<Set<string>>(new Set(selectedIds));
+  const { t } = useTranslation();
+  const [localSelected, setLocalSelected] = useState<string[]>(selectedIds);
   const isRTL = I18nManager.isRTL;
+  const rowDir = isRTL ? ("row-reverse" as const) : ("row" as const);
 
   useEffect(() => {
     if (visible) {
-      setLocalSelected(new Set(selectedIds));
-      setSearch("");
+      setLocalSelected([...selectedIds]);
     }
   }, [visible, selectedIds]);
 
-  const filteredColumns = useMemo(() => {
-    if (!search.trim()) return columns;
-    const q = search.trim().toLowerCase();
-    return columns.filter((c) => c.label.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
-  }, [columns, search]);
-
-  const selectedCount = useMemo(() => filteredColumns.filter((c) => localSelected.has(c.id)).length, [filteredColumns, localSelected]);
-  const totalCount = columns.length;
-  const allFilteredSelected = filteredColumns.length > 0 && filteredColumns.every((c) => localSelected.has(c.id));
-  const noneSelected = localSelected.size === 0;
-
-  const toggle = (id: string) => {
-    setLocalSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const selectAll = () => {
-    setLocalSelected((prev) => {
-      const next = new Set(prev);
-      filteredColumns.forEach((c) => next.add(c.id));
-      return next;
-    });
-  };
-
-  const deselectAll = () => {
-    setLocalSelected((prev) => {
-      const next = new Set(prev);
-      filteredColumns.forEach((c) => next.delete(c.id));
-      return next;
-    });
-  };
+  const noneSelected = localSelected.length === 0;
 
   const handleApply = () => {
-    onApply(Array.from(localSelected));
+    onApply(localSelected);
     onClose();
   };
 
   const handleGenerate = () => {
-    const ids = Array.from(localSelected);
-    if (ids.length === 0) return;
-    onApply(ids);
-    onGenerate?.(ids);
+    if (localSelected.length === 0) return;
+    onApply(localSelected);
+    onGenerate?.(localSelected);
     onClose();
   };
 
   return (
     <Modal visible={visible} onClose={onClose} title={title} scrollable={false}>
-      <View style={styles.content}>
-        <View style={[styles.searchRow, isRTL && styles.searchRowRTL]}>
-          <MaterialCommunityIcons name="magnify" size={20} color={colors.gray500} style={styles.searchIcon} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search columns..."
-            placeholderTextColor={colors.gray500}
-            value={search}
-            onChangeText={setSearch}
-          />
-        </View>
+      <View style={styles.sheet}>
+        <ReportColumnGrid
+          columns={columns}
+          selectedIds={localSelected}
+          onSelectedIdsChange={setLocalSelected}
+          searchPlaceholder={t("reports.search_columns")}
+          selectAllLabel={t("reports.select_all")}
+          deselectAllLabel={t("reports.deselect_all")}
+          selectedSummary={t("reports.columns_selected", { n: localSelected.length, total: columns.length })}
+          noResultsLabel={t("reports.no_column_match")}
+        />
 
-        <View style={[styles.actionsRow, isRTL && styles.actionsRowRTL]}>
-          <Pressable onPress={selectAll} style={styles.actionBtn}>
-            <Text style={styles.actionBtnText}>Select All</Text>
-          </Pressable>
-          <Pressable onPress={deselectAll} style={styles.actionBtn}>
-            <Text style={styles.actionBtnText}>Deselect All</Text>
-          </Pressable>
-        </View>
+        {noneSelected ? (
+          <Text style={styles.warningText}>{t("reports.select_at_least_one_column")}</Text>
+        ) : null}
 
-        <View style={styles.countRow}>
-          <Text style={styles.countText}>
-            {localSelected.size} of {totalCount} columns selected
-          </Text>
-        </View>
-
-        <ScrollView style={styles.listScroll} showsVerticalScrollIndicator>
-          {filteredColumns.length === 0 ? (
-            <Text style={styles.emptyText}>No columns match your search.</Text>
-          ) : (
-            filteredColumns.map((col) => {
-              const isSelected = localSelected.has(col.id);
-              return (
-                <Pressable
-                  key={col.id}
-                  style={[styles.row, isRTL && styles.rowRTL]}
-                  onPress={() => toggle(col.id)}
-                >
-                  <Text style={styles.label} numberOfLines={1}>
-                    {col.label}
-                  </Text>
-                  <MaterialCommunityIcons
-                    name={isSelected ? "checkbox-marked" : "checkbox-blank-outline"}
-                    size={24}
-                    color={isSelected ? colors.primary : colors.gray400}
-                  />
-                </Pressable>
-              );
-            })
-          )}
-        </ScrollView>
-
-        {noneSelected && (
-          <Text style={styles.warningText}>Select at least one column to generate the report.</Text>
-        )}
-
-        <View style={[styles.footer, isRTL && styles.footerRTL]}>
-          <Button
-            title="Cancel"
-            variant="outline"
-            onPress={onClose}
-            style={styles.footerBtn}
-          />
+        <View style={[styles.footer, { flexDirection: rowDir }]}>
+          <Button title={t("common.cancel")} variant="outline" onPress={onClose} style={styles.footerBtn} />
           {showGenerateButton ? (
             <Button
-              title="Generate"
+              title={t("reports.generate")}
               variant="primary"
               onPress={handleGenerate}
               disabled={noneSelected}
               style={styles.footerBtn}
             />
           ) : (
-            <Button
-              title="Apply"
-              variant="primary"
-              onPress={handleApply}
-              disabled={noneSelected}
-              style={styles.footerBtn}
-            />
+            <Button title={t("common.apply")} variant="primary" onPress={handleApply} disabled={noneSelected} style={styles.footerBtn} />
           )}
         </View>
       </View>
@@ -193,96 +97,35 @@ export function ColumnSelector({
 }
 
 const styles = StyleSheet.create({
-  content: {
+  sheet: {
     padding: spacing[4],
-    maxHeight: 480,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.gray300,
-    borderRadius: 12,
-    marginBottom: spacing[4],
-  },
-  searchRowRTL: {
-    flexDirection: "row-reverse",
-  },
-  searchIcon: {
-    marginLeft: spacing[3],
-  },
-  searchInput: {
-    flex: 1,
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[2],
-    fontSize: 16,
-    color: colors.gray900,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: spacing[2],
-    marginBottom: spacing[2],
-  },
-  actionsRowRTL: {
-    flexDirection: "row-reverse",
-  },
-  actionBtn: {
-    paddingVertical: spacing[2],
-    paddingHorizontal: spacing[3],
-  },
-  actionBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.primary,
-  },
-  countRow: {
-    marginBottom: spacing[2],
-  },
-  countText: {
-    fontSize: 13,
-    color: colors.gray600,
-  },
-  listScroll: {
-    maxHeight: 260,
-    marginBottom: spacing[4],
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[2],
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.gray200,
-  },
-  rowRTL: {
-    flexDirection: "row-reverse",
-  },
-  label: {
-    flex: 1,
-    fontSize: 15,
-    color: colors.gray900,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.gray500,
-    paddingVertical: spacing[4],
-    textAlign: "center",
+    paddingBottom: spacing[6],
+    maxHeight: 520,
+    ...(Platform.OS === "web"
+      ? ({
+          maxWidth: 560,
+          width: "100%",
+          alignSelf: "center",
+          borderTopLeftRadius: radius["2xl"],
+          borderTopRightRadius: radius["2xl"],
+          boxShadow: "0 -8px 40px rgba(15, 23, 42, 0.12)",
+        } as object)
+      : {}),
+    ...shadows.sm,
   },
   warningText: {
-    fontSize: 13,
+    ...typography.sm,
     color: colors.error,
-    marginBottom: spacing[3],
+    marginTop: spacing[3],
+    marginBottom: spacing[2],
   },
   footer: {
-    flexDirection: "row",
+    marginTop: spacing[4],
     gap: spacing[3],
     justifyContent: "flex-end",
-  },
-  footerRTL: {
-    flexDirection: "row-reverse",
+    flexWrap: "wrap",
   },
   footerBtn: {
-    minWidth: 100,
+    minWidth: 108,
   },
 });

@@ -19,14 +19,32 @@ class RoomStatus(models.Model):
 
 
 class RoomType(models.Model):
-    """public.room_type — lookup only (type)."""
+    """public.room_type — catalog with default pricing and room defaults."""
 
     id = models.BigAutoField(primary_key=True)
     type = models.CharField(max_length=100, unique=True, db_column="type")
+    default_price_usd = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        db_column="default_price_usd",
+    )
+    description = models.TextField(blank=True, default="", db_column="description")
+    default_capacity = models.IntegerField(null=True, blank=True, db_column="default_capacity")
+    default_area_m2 = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+        db_column="default_area_m2",
+    )
+    default_floor_number = models.IntegerField(null=True, blank=True, db_column="default_floor_number")
+    sort_order = models.IntegerField(default=0, db_column="sort_order")
 
     class Meta:
         db_table = "room_type"
-        ordering = ["type"]
+        ordering = ["sort_order", "type"]
 
     def __str__(self):
         return self.type
@@ -47,6 +65,35 @@ class Building(models.Model):
 
     def __str__(self):
         return self.building_name
+
+
+class Floor(models.Model):
+    """Catalog floor within a building (validates room.floor_number)."""
+
+    id = models.BigAutoField(primary_key=True)
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.CASCADE,
+        related_name="floors",
+        db_column="building_id",
+    )
+    floor_number = models.IntegerField(db_column="floor_number")
+    label = models.CharField(max_length=100, db_column="label")
+    is_active = models.BooleanField(default=True, db_column="is_active")
+    sort_order = models.IntegerField(default=0, db_column="sort_order")
+
+    class Meta:
+        db_table = "building_floors"
+        ordering = ["building_id", "sort_order", "floor_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["building", "floor_number"],
+                name="uniq_building_floor_number",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.building.building_name} — Floor {self.floor_number}"
 
 
 class Room(models.Model):
@@ -101,6 +148,10 @@ class Room(models.Model):
         indexes = [
             models.Index(fields=["room_type_id"], name="idx_rooms_room_type"),
             models.Index(fields=["room_status_id"], name="idx_rooms_room_status"),
+            models.Index(
+                fields=["is_available", "websites_price_per_night", "floor_number", "room_number"],
+                name="idx_rooms_featured_home",
+            ),
         ]
 
     def __str__(self):
@@ -117,12 +168,13 @@ class Room(models.Model):
             return self.room_status.status
         return "available"
 
-    def is_available_for(self, check_in, check_out):
+    def is_available_for(self, check_in, check_out, exclude_reservation_id=None):
+        """If *exclude_reservation_id* is set, ignore that reservation (e.g. admin editing dates)."""
         from apps.bookings.models import Reservation
 
         if (self.status or "").lower() == "maintenance":
             return False
-        overlap = Reservation.objects.filter(
+        qs = Reservation.objects.filter(
             room=self,
             canceled=False,
         ).filter(
@@ -130,8 +182,10 @@ class Room(models.Model):
             check_out__gt=check_in,
         ).exclude(
             hold=True,
-        ).exists()
-        return not overlap
+        )
+        if exclude_reservation_id is not None:
+            qs = qs.exclude(pk=exclude_reservation_id)
+        return not qs.exists()
 
 
 class RoomImage(models.Model):
@@ -160,15 +214,23 @@ class RoomImage(models.Model):
 
 
 class Amenity(models.Model):
-    """Not present in new_schema — unmanaged placeholder for legacy imports."""
+    """Admin-managed catalog; optional ``platform_flag`` maps to ``room_platforms`` boolean columns."""
 
     id = models.AutoField(primary_key=True)
     name = models.CharField(max_length=100)
+    code = models.CharField(max_length=64, unique=True)
     description = models.TextField(blank=True, null=True)
+    platform_flag = models.CharField(max_length=64, blank=True, null=True, db_index=True)
+    sort_order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "amenity"
+        ordering = ["sort_order", "name"]
+
+    def __str__(self):
+        return self.name
 
 
 class RoomAmenity(models.Model):

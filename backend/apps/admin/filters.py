@@ -1,12 +1,22 @@
 """
 Admin dashboard filters - reservations, rooms, customers.
 """
-from django.db.models import F, Q
+from django.db.models import CharField, F, Q
+from django.db.models.functions import Cast
 from django_filters import rest_framework as rf
+from django_filters import BaseInFilter, NumberFilter, CharFilter
 
-from apps.bookings.models import Booking, PaymentStatus
-from apps.rooms.models import Room
+from apps.bookings.models import Booking, PaymentStatus, RoomPlatform
+from apps.rooms.models import Amenity, Building, Floor, Room, RoomType
 from apps.accounts.models import User
+
+
+class NumberInFilter(BaseInFilter, NumberFilter):
+    pass
+
+
+class CharInFilter(BaseInFilter, CharFilter):
+    pass
 
 
 class AdminBookingFilter(rf.FilterSet):
@@ -15,6 +25,8 @@ class AdminBookingFilter(rf.FilterSet):
     booking_status = rf.CharFilter(method="filter_status_alias")
     reservation_status = rf.CharFilter(method="filter_reservation_status")
     payment_status = rf.CharFilter(method="filter_payment_status")
+    ota_source = rf.CharFilter(method="filter_ota_source")
+    has_ota = rf.BooleanFilter(method="filter_has_ota")
     room_id = rf.NumberFilter(field_name="room_id")
     check_in_from = rf.DateFilter(field_name="check_in", lookup_expr="gte")
     check_in_to = rf.DateFilter(field_name="check_in", lookup_expr="lte")
@@ -65,46 +77,143 @@ class AdminBookingFilter(rf.FilterSet):
             return qs.filter(canceled=True)
         return qs
 
+    def filter_ota_source(self, qs, name, value):
+        if not value:
+            return qs
+        v = value.strip().lower()
+        if v in ("all", "any"):
+            return qs
+        if v == "direct":
+            return qs.filter(Q(ota_source__isnull=True) | Q(ota_source=""))
+        return qs.filter(ota_source__iexact=v)
+
+    def filter_has_ota(self, qs, name, value):
+        if value is not True:
+            return qs
+        return qs.exclude(Q(ota_source__isnull=True) | Q(ota_source=""))
+
     def filter_search(self, qs, name, value):
+        """
+        Single-pass search across reservation, user, room, platform, notes (guest JSON), and dates.
+        Uses icontains so any substring (e.g. one letter, part of phone, email, passport in notes) matches.
+        """
         if not value:
             return qs
         v = value.strip()
+        if not v:
+            return qs
+
+        # Exact reference: RES-00005171 → id 5171
         if v.upper().startswith("RES-"):
-            digits = v.split("-", 1)[-1].lstrip("0") or "0"
+            tail = v.split("-", 1)[-1].strip()
+            digits = tail.lstrip("0") or "0"
             if digits.isdigit():
-                return qs.filter(id=int(digits))
-        if v.isdigit():
-            return qs.filter(Q(id=int(v)) | Q(room__room_number__icontains=v))
+                try:
+                    return qs.filter(id=int(digits))
+                except (ValueError, OverflowError):
+                    pass
+
+        qs = qs.annotate(
+            _search_id_text=Cast("id", output_field=CharField(max_length=32)),
+            _search_check_in_text=Cast("check_in", output_field=CharField(max_length=32)),
+            _search_check_out_text=Cast("check_out", output_field=CharField(max_length=32)),
+        )
+
         return qs.filter(
             Q(user__email__icontains=v)
             | Q(user__username__icontains=v)
             | Q(user__first_name__icontains=v)
             | Q(user__last_name__icontains=v)
+            | Q(user__phone__icontains=v)
+            | Q(ota_source__icontains=v)
+            | Q(ota_reservation_id__icontains=v)
+            | Q(notes__icontains=v)
             | Q(room__room_number__icontains=v)
             | Q(room__room_name__icontains=v)
-        )
+            | Q(room__room_type__type__icontains=v)
+            | Q(platform__name__icontains=v)
+            | Q(confirmed_by__icontains=v)
+            | Q(held_by__icontains=v)
+            | Q(canceled_by__icontains=v)
+            | Q(_search_id_text__icontains=v)
+            | Q(_search_check_in_text__icontains=v)
+            | Q(_search_check_out_text__icontains=v)
+        ).distinct()
+
+
+class AdminRoomTypeFilter(rf.FilterSet):
+    price_min = rf.NumberFilter(field_name="default_price_usd", lookup_expr="gte")
+    price_max = rf.NumberFilter(field_name="default_price_usd", lookup_expr="lte")
+
+    class Meta:
+        model = RoomType
+        fields = ["price_min", "price_max"]
+
+
+class AdminAmenityFilter(rf.FilterSet):
+    is_active = rf.BooleanFilter(field_name="is_active")
+
+    class Meta:
+        model = Amenity
+        fields = ["is_active"]
+
+
+class AdminBuildingFilter(rf.FilterSet):
+    class Meta:
+        model = Building
+        fields = []
+
+
+class AdminFloorFilter(rf.FilterSet):
+    building = rf.NumberFilter(field_name="building_id")
+    is_active = rf.BooleanFilter(field_name="is_active")
+
+    class Meta:
+        model = Floor
+        fields = ["building", "is_active"]
 
 
 class AdminRoomFilter(rf.FilterSet):
     """Room no longer has a DB column `status`; use room_status FK."""
 
-    status = rf.CharFilter(field_name="room_status__status", lookup_expr="iexact")
-    room_type = rf.NumberFilter(field_name="room_type_id")
+    status = CharInFilter(field_name="room_status__status", lookup_expr="in")
+    room_type = NumberInFilter(field_name="room_type_id", lookup_expr="in")
     floor_number = rf.NumberFilter(field_name="floor_number")
+    is_available = rf.BooleanFilter(field_name="is_available")
+    building = rf.NumberFilter(field_name="building_id")
+    price_min = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    price_max = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    min_price = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="gte")
+    max_price = rf.NumberFilter(field_name="websites_price_per_night", lookup_expr="lte")
+    capacity_min = rf.NumberFilter(field_name="capacity", lookup_expr="gte")
 
     class Meta:
         model = Room
-        fields = ["status", "room_type", "floor_number"]
+        fields = [
+            "status",
+            "room_type",
+            "floor_number",
+            "is_available",
+            "building",
+            "price_min",
+            "price_max",
+            "min_price",
+            "max_price",
+            "capacity_min",
+        ]
 
 
 class AdminCustomerFilter(rf.FilterSet):
     role = rf.CharFilter(field_name="user_type__type")
     user_type_id = rf.NumberFilter(field_name="user_type_id")
     is_verified = rf.BooleanFilter(field_name="is_verified")
+    # Join date uses users.created_at (same as User.date_joined property).
+    joined_from = rf.DateFilter(field_name="created_at", lookup_expr="date__gte")
+    joined_to = rf.DateFilter(field_name="created_at", lookup_expr="date__lte")
 
     class Meta:
         model = User
-        fields = ["role", "user_type_id", "is_verified"]
+        fields = ["role", "user_type_id", "is_verified", "joined_from", "joined_to"]
 
 
 class AdminEmployeeFilter(rf.FilterSet):
@@ -113,10 +222,21 @@ class AdminEmployeeFilter(rf.FilterSet):
     role = rf.CharFilter(method="filter_role")
     user_type_id = rf.NumberFilter(field_name="user_type_id")
     search = rf.CharFilter(method="filter_search")
+    joined_from = rf.DateFilter(field_name="created_at", lookup_expr="date__gte")
+    joined_to = rf.DateFilter(field_name="created_at", lookup_expr="date__lte")
 
     class Meta:
         model = User
-        fields = ["role", "user_type_id"]
+        fields = ["role", "user_type_id", "joined_from", "joined_to"]
+
+
+class AdminRoomPlatformFilter(rf.FilterSet):
+    room_id = rf.NumberFilter(field_name="room_id")
+    platform_id = rf.NumberFilter(field_name="platform_id")
+
+    class Meta:
+        model = RoomPlatform
+        fields = ["room_id", "platform_id"]
 
     def filter_role(self, qs, name, value):
         if not value:

@@ -1104,7 +1104,7 @@ export default function SystemHealthScreen() {
           <View style={[styles.heroTopRow, { flexDirection: rowDir }]}>
             <View style={[styles.heroLivePill, { flexDirection: rowDir }]}>
               <PulseDot active color={heroPulseColor} />
-              <Text style={styles.heroLiveText}>LIVE</Text>
+              <Text style={styles.heroLiveText}>{t("system_health.live_badge")}</Text>
             </View>
             <MaterialCommunityIcons name="radar" size={22} color="rgba(148,163,184,0.9)" />
           </View>
@@ -1206,11 +1206,11 @@ export default function SystemHealthScreen() {
           </Pressable>
           <Pressable onPress={exportIssuesJson} style={styles.dockGhostBtn} accessibilityRole="button">
             <MaterialCommunityIcons name="code-json" size={20} color="#94a3b8" />
-            <Text style={styles.dockGhostText}>JSON</Text>
+            <Text style={styles.dockGhostText}>{t("system_health.format_json")}</Text>
           </Pressable>
           <Pressable onPress={exportIssuesCsv} style={styles.dockGhostBtn} accessibilityRole="button">
             <MaterialCommunityIcons name="file-delimited-outline" size={20} color="#94a3b8" />
-            <Text style={styles.dockGhostText}>CSV</Text>
+            <Text style={styles.dockGhostText}>{t("system_health.format_csv")}</Text>
           </Pressable>
           <Pressable onPress={handleEmailReport} style={styles.dockGhostBtn} accessibilityRole="button">
             <MaterialCommunityIcons name="email-outline" size={20} color="#94a3b8" />

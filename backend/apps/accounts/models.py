@@ -17,6 +17,8 @@ from django.contrib.auth.hashers import (
 from django.db import models
 from django.utils.crypto import salted_hmac
 
+from apps.accounts.phone_normalizer import normalize_phone_for_storage
+
 
 class UserRole(models.TextChoices):
     SUPER_ADMIN = "super_admin", "Super Admin"
@@ -32,6 +34,7 @@ class AuthProvider(models.TextChoices):
     EMAIL = "email", "Email"
     GOOGLE = "google", "Google"
     FACEBOOK = "facebook", "Facebook"
+    BOOKING_COM = "booking_com", "Booking.com"
 
 
 # Values stored in PostgreSQL user_types.type (new_schema seed data)
@@ -151,6 +154,11 @@ class User(models.Model):
         default=AuthProvider.EMAIL.value,
         db_column="auth_provider",
     )
+    product_announcement_opt_in = models.BooleanField(
+        default=False,
+        db_column="product_announcement_opt_in",
+        help_text="User opted in to rare product / maintenance emails (separate from booking transactional mail).",
+    )
 
     objects = UserManager()
 
@@ -226,6 +234,14 @@ class User(models.Model):
 
     def get_username(self):
         return getattr(self, self.USERNAME_FIELD)
+
+    def save(self, *args, **kwargs):
+        # DB check: mobile IS NULL OR E.164 (+ and 10–15 digits). Empty string violates the constraint.
+        if self.phone is not None and not str(self.phone).strip():
+            self.phone = None
+        if self.phone and str(self.phone).strip():
+            self.phone = normalize_phone_for_storage(self.phone, self.nationality)
+        super().save(*args, **kwargs)
 
     def get_full_name(self):
         parts = [self.first_name or "", self.middle_name or "", self.last_name or ""]

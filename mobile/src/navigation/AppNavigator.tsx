@@ -69,7 +69,9 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
       router.replace("/(auth)/login");
       return;
     }
-    if (isAuthenticated && inAuthGroup) {
+    const authScreen = segments[1];
+    const onVerifyEmailRoute = inAuthGroup && authScreen === "verify-email";
+    if (isAuthenticated && inAuthGroup && !onVerifyEmailRoute) {
       router.replace((getAuthenticatedHomeRoute(user) as `${string}`) as any);
       return;
     }
@@ -81,6 +83,7 @@ export function AppNavigator({ children }: { children: React.ReactNode }) {
       rootSegment !== "(booking)" &&
       rootSegment !== "(admin)" &&
       rootSegment !== "(staff)" &&
+      rootSegment !== "dashboard" &&
       !isProtectedSegment(rootSegment)
     ) {
       router.replace((getAuthenticatedHomeRoute(user) as `${string}`) as any);

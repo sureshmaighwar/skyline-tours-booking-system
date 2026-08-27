@@ -3,7 +3,7 @@
  */
 import React, { useMemo, useState } from "react";
 
-import { View, Text, Pressable, I18nManager, StyleSheet, useWindowDimensions } from "react-native";
+import { View, Text, Pressable, I18nManager, StyleSheet, useWindowDimensions, Alert } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
@@ -19,19 +19,24 @@ import {
   isSameMonth,
   isBefore,
   isAfter,
+  differenceInCalendarDays,
 } from "date-fns";
 import { useTranslation } from "react-i18next";
+
+import { colors } from "@/components/ui/theme";
 
 import { formatCurrency } from "@/utils/currency";
 
 export interface DayStatus {
   date: string;
-  status: "available" | "booked" | "limited";
+  status: "available" | "booked" | "limited" | "unknown";
   price?: number;
 }
 
 export interface AvailabilityCalendarProps {
   days?: DayStatus[];
+  /** True when the availability API failed or returned 404 — empty cells are not treated as “available”. */
+  availabilityUnknown?: boolean;
   minStayNights?: number;
   /** When set with `onChangeRange`, taps update the booking bar (check-out is exclusive: morning you leave). */
   checkIn?: Date;
@@ -39,12 +44,16 @@ export interface AvailabilityCalendarProps {
   onChangeRange?: (checkIn: Date, checkOut: Date) => void;
 }
 
+/** Taps at least this many calendar days after checkout start a new stay (new check-in) instead of extending. */
+const TAP_NEW_STAY_MIN_DAYS_AFTER_CHECKOUT = 6;
+
 const CELL_SIZE = 42;
 const DAYS_TO_SHOW = 90;
 const WEEK_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 export function AvailabilityCalendar({
   days = [],
+  availabilityUnknown = false,
   minStayNights = 1,
   checkIn: checkInProp,
   checkOut: checkOutProp,
@@ -92,7 +101,7 @@ export function AvailabilityCalendar({
           disabled={!canGoPrev}
           accessibilityLabel={t("ui.previous_month")}
         >
-          <MaterialCommunityIcons name="chevron-left" size={20} color={canGoPrev ? "#1e40af" : "#9ca3af"} />
+          <MaterialCommunityIcons name="chevron-left" size={20} color={canGoPrev ? "${colors.primary}" : "#9ca3af"} />
         </Pressable>
         <Text style={styles.monthLabel}>{format(viewedMonth, "MMMM yyyy")}</Text>
         <Pressable
@@ -101,7 +110,7 @@ export function AvailabilityCalendar({
           disabled={!canGoNext}
           accessibilityLabel={t("ui.next_month")}
         >
-          <MaterialCommunityIcons name="chevron-right" size={20} color={canGoNext ? "#1e40af" : "#9ca3af"} />
+          <MaterialCommunityIcons name="chevron-right" size={20} color={canGoNext ? colors.primary : colors.gray400} />
         </Pressable>
       </View>
 
@@ -143,10 +152,18 @@ export function AvailabilityCalendar({
               ? styles.cellBooked
               : status === "limited"
               ? styles.cellLimited
+              : status === "unknown"
+              ? styles.cellUnknown
               : styles.cellAvailable;
           const minN = Math.max(1, minStayNights ?? 1);
           const handlePress = () => {
-            if (!inRange || isBooked) return;
+            if (!inRange) return;
+            if (isBooked) {
+              Alert.alert(t("rooms.booked_day_title"), t("rooms.booked_day_message"), [
+                { text: t("common.close"), style: "cancel" },
+              ]);
+              return;
+            }
             if (!onChangeRange) {
               setActiveDate((prev) => (prev === dateStr ? null : dateStr));
               return;
@@ -156,11 +173,24 @@ export function AvailabilityCalendar({
               onChangeRange(tapped, addDays(tapped, minN));
               return;
             }
-            const earliestCheckoutMorning = addDays(ci, minN);
-            if (isBefore(tapped, ci) || tapped.getTime() === ci.getTime()) {
+            const co0 = startOfDay(co);
+
+            if (!isAfter(tapped, ci) || tapped.getTime() === ci.getTime()) {
               onChangeRange(tapped, addDays(tapped, minN));
               return;
             }
+
+            if (isAfter(tapped, co0)) {
+              const gap = differenceInCalendarDays(tapped, co0);
+              if (gap >= TAP_NEW_STAY_MIN_DAYS_AFTER_CHECKOUT) {
+                onChangeRange(tapped, addDays(tapped, minN));
+              } else {
+                onChangeRange(ci, tapped);
+              }
+              return;
+            }
+
+            const earliestCheckoutMorning = addDays(ci, minN);
             if (!isBefore(tapped, earliestCheckoutMorning)) {
               onChangeRange(ci, tapped);
               return;
@@ -170,7 +200,7 @@ export function AvailabilityCalendar({
           return (
             <Pressable
               key={dateStr}
-              disabled={!inRange || isBooked}
+              disabled={!inRange}
               style={[
                 styles.cell,
                 bg,
@@ -208,7 +238,7 @@ export function AvailabilityCalendar({
           <MaterialCommunityIcons
             name={isExpanded ? "chevron-up" : "chevron-down"}
             size={22}
-            color="#1e40af"
+            color={colors.primary}
           />
         )}
       </Pressable>
@@ -229,7 +259,14 @@ export function AvailabilityCalendar({
               <View style={[styles.legendDot, styles.legendDotBooked]} />
               <Text style={styles.legendText}>{t("rooms.booked")}</Text>
             </View>
+            {availabilityUnknown && (
+              <View style={[styles.legendItem, isRTL && styles.legendItemRTL]}>
+                <View style={[styles.legendDot, styles.legendDotUnknown]} />
+                <Text style={styles.legendText}>{t("rooms.availability_unknown_legend")}</Text>
+              </View>
+            )}
           </View>
+          {availabilityUnknown && <Text style={styles.dataHint}>{t("rooms.availability_data_hint")}</Text>}
           {minStayNights > 1 && (
             <Text style={styles.minStay}>
               {t("booking.min_stay")}: {minStayNights} {t("booking.nights")}
@@ -263,7 +300,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#eff6ff",
   },
   navBtnDisabled: { backgroundColor: "#f3f4f6" },
-  monthLabel: { fontSize: 16, fontWeight: "700", color: "#1e40af" },
+  monthLabel: { fontSize: 16, fontWeight: "700", color: colors.primary },
   weekHeader: { flexDirection: "row", marginBottom: 6 },
   weekHeaderText: { width: `${100 / 7}%`, textAlign: "center", fontSize: 12, color: "#6b7280", fontWeight: "600" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
@@ -280,11 +317,12 @@ const styles = StyleSheet.create({
   cellAvailable: { backgroundColor: "#dcfce7" },
   cellLimited: { backgroundColor: "#fef3c7" },
   cellBooked: { backgroundColor: "#fecaca" },
+  cellUnknown: { backgroundColor: "#e5e7eb" },
   cellDisabled: { opacity: 0.35 },
-  cellToday: { borderWidth: 2, borderColor: "#1e40af" },
+  cellToday: { borderWidth: 2, borderColor: colors.primary },
   cellInRange: { borderWidth: 2, borderColor: "#3b82f6", backgroundColor: "#dbeafe" },
   cellRangeEdge: { borderWidth: 2, borderColor: "#1d4ed8" },
-  cellSelected: { borderWidth: 2, borderColor: "#1e40af", transform: [{ scale: 1.05 }] },
+  cellSelected: { borderWidth: 2, borderColor: colors.primary, transform: [{ scale: 1.05 }] },
   cellText: { fontSize: 12, fontWeight: "700", color: "#374151" },
   priceHint: {
     position: "absolute",
@@ -303,6 +341,8 @@ const styles = StyleSheet.create({
   legendDotAvailable: { backgroundColor: "#22c55e" },
   legendDotLimited: { backgroundColor: "#eab308" },
   legendDotBooked: { backgroundColor: "#ef4444" },
+  legendDotUnknown: { backgroundColor: "#9ca3af" },
   legendText: { fontSize: 12, color: "#6b7280" },
+  dataHint: { fontSize: 12, color: "#6b7280", marginTop: 10, lineHeight: 18 },
   minStay: { fontSize: 12, color: "#6b7280", marginTop: 8 },
 });

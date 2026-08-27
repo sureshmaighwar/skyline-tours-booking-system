@@ -124,8 +124,10 @@ export interface AdminReservationUser {
   id: number;
   email: string;
   first_name?: string;
+  middle_name?: string;
   last_name?: string;
   phone?: string;
+  nationality?: string | null;
 }
 
 /** Mirrors `AdminReservationReadSerializer` (backend). */
@@ -149,6 +151,8 @@ export interface AdminReservation {
   hold: boolean;
   holding_date: string | null;
   held_by: string | null;
+  /** DB ``creation_date`` (booked-on for imports is often ``ota_book_date`` in meta). */
+  creation_date?: string | null;
   room?: AdminReservationRoom | null;
   booking_reference?: string;
   reservation_reference?: string;
@@ -159,6 +163,76 @@ export interface AdminReservation {
   reservation_status?: string;
   payment_status?: string;
   user?: AdminReservationUser | null;
+  /** Booking.com extranet import */
+  ota_source?: string | null;
+  ota_reservation_id?: string | null;
+  ota_extranet_url?: string | null;
+  ota_property_name?: string | null;
+  ota_room_label?: string | null;
+  /** Guest-notes meta from Booking.com ingest */
+  ota_meal_plan?: string | null;
+  ota_price_currency?: string | null;
+  ota_commission_formatted?: string | null;
+  ota_synced_at?: string | null;
+  ota_charges?: Array<{
+    name?: string;
+    amount_flat?: number | null;
+    currency?: string;
+    excluded?: boolean;
+    conditional?: boolean;
+  }> | null;
+  ota_adults?: string | null;
+  ota_children?: string | null;
+  ota_book_date?: string | null;
+  ota_length_of_stay?: string | null;
+  ota_guest_country?: string | null;
+  ota_guest_address?: string | null;
+  ota_total_price_formatted?: string | null;
+  ota_booking_number_meta?: string | null;
+  ota_booked_by?: string | null;
+  ota_import_payment_status?: string | null;
+  ota_import_payment_method?: string | null;
+  ota_import_remarks?: string | null;
+  ota_travel_purpose?: string | null;
+  ota_device?: string | null;
+  ota_persons?: string | null;
+  ota_children_ages?: string | null;
+  ota_commission_percent?: string | null;
+  ota_commission_amount?: string | null;
+  guest_email?: string | null;
+  guest_phone?: string | null;
+  guest_first_name?: string | null;
+  guest_last_name?: string | null;
+  guest_id_number?: string | null;
+  is_guest_booking?: boolean;
+  /** Staff manual entry (guest notes meta) */
+  manual_payment_method?: string | null;
+  arrival_time?: string | null;
+  /** Plain-text guest requests (from notes JSON split); PATCH `special_requests` updates this. */
+  special_requests?: string | null;
+  /** From guest-notes meta; defaults to 1 when absent. */
+  guest_count?: number;
+}
+
+/** POST /admin/reservations/ — staff-created reservation (walk-in / phone). */
+export interface AdminReservationCreateBody {
+  room_id: number;
+  check_in: string;
+  check_out: string;
+  platform_id: number;
+  guest_first_name: string;
+  guest_last_name: string;
+  guest_email?: string;
+  guest_phone: string;
+  guest_id_number: string;
+  check_in_time?: string;
+  payment_method: string;
+  total_payment?: string;
+  actually_paid?: string;
+  mark_fully_paid?: boolean;
+  confirmed?: boolean;
+  special_requests?: string;
+  guest_count?: number;
 }
 
 export interface AdminReservationsParams {
@@ -169,6 +243,9 @@ export interface AdminReservationsParams {
   /** Legacy alias; sent as `reservation_status` when `reservation_status` omitted. */
   booking_status?: string;
   payment_status?: string;
+  ota_source?: string;
+  /** When true, only reservations with a non-empty OTA source */
+  has_ota?: boolean;
   room_id?: string | number;
   check_in_from?: string;
   check_in_to?: string;
@@ -192,6 +269,8 @@ function reservationListParams(params: AdminReservationsParams): Record<string, 
   const st = params.reservation_status ?? params.booking_status;
   if (st) q.reservation_status = st;
   if (params.payment_status) q.payment_status = params.payment_status;
+  if (params.ota_source) q.ota_source = params.ota_source;
+  if (params.has_ota === true) q.has_ota = "true";
   if (params.room_id != null) q.room_id = params.room_id;
   if (params.check_in_from) q.check_in_from = params.check_in_from;
   if (params.check_in_to) q.check_in_to = params.check_in_to;
@@ -224,6 +303,48 @@ export async function getAdminReservationById(id: string): Promise<AdminReservat
   const data = unwrap<AdminReservation>(res);
   if (data) return data;
   return (res.data as any)?.data ?? res.data;
+}
+
+export async function createAdminReservation(body: AdminReservationCreateBody): Promise<AdminReservation> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/`, body);
+  const data = unwrap<AdminReservation>(res);
+  if (data) return data;
+  return (res.data as any)?.data ?? res.data;
+}
+
+/** PATCH /admin/reservations/{id}/ — same fields as create, all optional. */
+export interface AdminReservationPatchBody {
+  room_id?: number;
+  platform_id?: number;
+  check_in?: string;
+  check_out?: string;
+  guest_first_name?: string;
+  guest_last_name?: string;
+  guest_email?: string;
+  guest_phone?: string;
+  guest_id_number?: string;
+  guest_count?: number;
+  total_payment?: string;
+  actually_paid?: string;
+  payment_method?: string;
+  check_in_time?: string;
+  special_requests?: string;
+}
+
+export async function patchAdminReservation(id: string, body: AdminReservationPatchBody): Promise<AdminReservation> {
+  const res = await api.patch(`${ADMIN_RESERVATIONS}/${id}/`, body);
+  const data = unwrap<AdminReservation>(res);
+  if (data) return data;
+  return (res.data as any)?.data ?? res.data;
+}
+
+/** Public list under /api/rooms/platforms/ — used for source / OTA pickers. */
+export async function getBookingPlatforms(): Promise<Array<{ id: number; name: string }>> {
+  const res = await api.get("/rooms/platforms/");
+  const raw = unwrap<unknown>(res);
+  if (Array.isArray(raw)) return raw as Array<{ id: number; name: string }>;
+  const o = raw as { results?: Array<{ id: number; name: string }> } | undefined;
+  return o?.results ?? [];
 }
 
 export async function updateAdminReservationStatus(
@@ -269,6 +390,185 @@ export async function exportAdminReservations(
   return res.data;
 }
 
+/** Booking.com / extranet spreadsheet bulk import (preview → commit). */
+
+/** One parsed row; keys match ``preview_column_keys`` from the server (all mapped fields). */
+export type BookingComImportPreviewRow = Record<string, string>;
+
+export interface BookingComImportPreviewResult {
+  preview_id: string;
+  filename: string;
+  total_rows: number;
+  preview_rows: BookingComImportPreviewRow[];
+  /** Stable column order for the preview table (union of keys across preview rows). */
+  preview_column_keys?: string[];
+  warnings: string[];
+  preview_row_cap: number;
+  /** Server estimate of non-canceled rows (transaction log candidates). */
+  estimated_transactions?: number;
+  estimated_guest_rows?: number;
+  /** Rough count of unique guest name + phone pairs (UI hint; actual users use get_or_create per Booking id). */
+  estimated_users?: number;
+}
+
+export interface BookingComImportRowResult {
+  row: number;
+  booking_com_id: string;
+  status: "created" | "updated" | "skipped" | "error";
+  reservation_id?: number;
+  detail?: string;
+}
+
+export interface BookingComImportCommitResult {
+  created: number;
+  updated: number;
+  skipped?: number;
+  errors: number;
+  error_messages: string[];
+  users_created?: number;
+  transactions_created?: number;
+  /** Existing ``TransactionLog`` rows updated from spreadsheet data. */
+  transactions_synced?: number;
+  transactions_deleted?: number;
+  /** One entry per spreadsheet row (order matches row numbers). */
+  row_results?: BookingComImportRowResult[];
+}
+
+export interface BookingComImportCommitOptions {
+  create_users?: boolean;
+  create_transactions?: boolean;
+  /** When false, existing OTA reservation ids are left unchanged (skipped). */
+  force?: boolean;
+}
+
+/** Django validates extension on the uploaded filename; ensure one is present. */
+function ensureBookingImportFilename(name: string | undefined, mime: string): string {
+  const trimmed = (name || "").trim() || "booking-export";
+  if (/\.(xls|xlsx|csv|xlsm)$/i.test(trimmed)) {
+    return trimmed.slice(0, 255);
+  }
+  const m = (mime || "").toLowerCase();
+  if (m.includes("csv") || m.includes("comma-separated")) return `${trimmed}.csv`.slice(0, 255);
+  if (m.includes("spreadsheetml") || m.includes("openxml")) return `${trimmed}.xlsx`.slice(0, 255);
+  return `${trimmed}.xls`.slice(0, 255);
+}
+
+function assertAdminSuccess<T>(res: { data?: unknown }): T {
+  const body = res.data as { success?: boolean; data?: T; message?: string } | undefined;
+  if (body && body.success === false) {
+    throw new Error(body.message || "Request failed");
+  }
+  if (body?.data === undefined || body?.data === null) {
+    throw new Error("Invalid server response");
+  }
+  return body.data as T;
+}
+
+/**
+ * Preview upload: pass a browser `File` (web drag/drop or `<input type="file">`), or native `{ uri, name, type }`.
+ * On web, React Native's `{ uri }` object is converted via `fetch` → `Blob` because browsers ignore RN FormData shapes.
+ */
+export async function previewBookingComImport(
+  file: File | { uri: string; name: string; type?: string }
+): Promise<BookingComImportPreviewResult> {
+  const form = new FormData();
+
+  if (Platform.OS === "web") {
+    if (typeof File !== "undefined" && file instanceof File) {
+      const fn = ensureBookingImportFilename(file.name, file.type);
+      form.append("file", file, fn);
+    } else {
+      const f = file as { uri: string; name: string; type?: string };
+      const resp = await fetch(f.uri);
+      if (!resp.ok) {
+        throw new Error("Could not read the selected file. Try again or pick the file from Choose file.");
+      }
+      const blob = await resp.blob();
+      const filename = ensureBookingImportFilename(f.name, blob.type || f.type || "");
+      form.append("file", blob, filename);
+    }
+  } else if (typeof File !== "undefined" && file instanceof File) {
+    form.append("file", file);
+  } else {
+    const f = file as { uri: string; name: string; type?: string };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    form.append("file", { uri: f.uri, name: f.name || "export.xls", type: f.type || "application/octet-stream" } as any);
+  }
+
+  const res = await api.post(`${ADMIN_RESERVATIONS}/import-booking-com-preview/`, form);
+  return assertAdminSuccess<BookingComImportPreviewResult>(res);
+}
+
+export async function commitBookingComImport(
+  previewId: string,
+  options?: BookingComImportCommitOptions
+): Promise<BookingComImportCommitResult> {
+  const res = await api.post(`${ADMIN_RESERVATIONS}/import-booking-com-commit/`, {
+    preview_id: previewId,
+    create_users: options?.create_users ?? true,
+    create_transactions: options?.create_transactions ?? true,
+    force: options?.force ?? true,
+  });
+  return assertAdminSuccess<BookingComImportCommitResult>(res);
+}
+
+const ADMIN_OTA_ROOM_MAPPINGS = `${ADMIN}/ota-room-mappings`;
+
+export interface AdminOtaRoomMapping {
+  id: number;
+  platform: number;
+  platform_name?: string;
+  match_substring: string;
+  room: number;
+  room_number?: string;
+  priority: number;
+}
+
+export interface BookingPlatformRef {
+  id: number;
+  name: string;
+}
+
+export async function getBookingComPlatform(): Promise<BookingPlatformRef> {
+  const res = await api.get(`${ADMIN_OTA_ROOM_MAPPINGS}/booking-platform/`);
+  return assertAdminSuccess<BookingPlatformRef>(res);
+}
+
+export async function listOtaRoomMappings(params?: {
+  page?: number;
+  page_size?: number;
+  platform_id?: number;
+}): Promise<PaginatedData<AdminOtaRoomMapping>> {
+  const res = await api.get(ADMIN_OTA_ROOM_MAPPINGS + "/", { params: params as Record<string, number | undefined> });
+  const data = unwrap<PaginatedData<AdminOtaRoomMapping>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as { data?: PaginatedData<AdminOtaRoomMapping> })?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createOtaRoomMapping(body: {
+  platform: number;
+  match_substring: string;
+  room: number;
+  priority?: number;
+}): Promise<AdminOtaRoomMapping> {
+  const res = await api.post(`${ADMIN_OTA_ROOM_MAPPINGS}/`, body);
+  return assertAdminSuccess<AdminOtaRoomMapping>(res);
+}
+
+export async function deleteOtaRoomMapping(id: number): Promise<void> {
+  const res = await api.delete(`${ADMIN_OTA_ROOM_MAPPINGS}/${id}/`);
+  const body = res.data as { success?: boolean; message?: string } | undefined;
+  if (body && body.success === false) {
+    throw new Error(body.message || "Request failed");
+  }
+}
+
 /** Trigger browser download (web) or share text snippet (native) for CSV/Excel exports. */
 export async function downloadAdminExport(
   data: Blob | ArrayBuffer | string,
@@ -305,10 +605,93 @@ export interface AdminRoomsParams {
   floor_number?: number;
   search?: string;
   ordering?: string;
+  is_available?: boolean;
+  price_min?: number;
+  price_max?: number;
+  building?: number;
+  capacity_min?: number;
+}
+
+export interface AdminRoomTypeRecord {
+  id: number;
+  type: string;
+  default_price_usd?: string | number | null;
+  description?: string;
+  default_capacity?: number | null;
+  default_area_m2?: string | number | null;
+  default_floor_number?: number | null;
+  sort_order?: number;
+  room_count?: number;
+  listed_room_count?: number;
+}
+
+export interface AdminBuildingRecord {
+  id: number;
+  building_name: string;
+  building_number: string;
+  area: number;
+  address: string;
+}
+
+export interface AdminFloorRecord {
+  id: number;
+  building: number;
+  building_name?: string;
+  floor_number: number;
+  label: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface AdminAmenityRecord {
+  id: number;
+  name: string;
+  code: string;
+  description?: string;
+  platform_flag?: string | null;
+  sort_order?: number;
+  is_active?: boolean;
+  room_count?: number;
+}
+
+export type AdminAmenityPayload = Partial<
+  Pick<AdminAmenityRecord, "name" | "code" | "description" | "platform_flag" | "sort_order" | "is_active">
+> & { name?: string; code?: string };
+
+export type AdminRoomTypePayload = Partial<
+  Pick<
+    AdminRoomTypeRecord,
+    "type" | "default_price_usd" | "description" | "default_capacity" | "default_area_m2" | "default_floor_number" | "sort_order"
+  >
+> & { type?: string };
+
+export interface RoomImportCatalogSummaryItem {
+  label: string;
+  qty: number;
+  price_usd: string;
+  room_type: string;
+  prefix: string;
+  capacity: number;
+  sample_room_number: string;
+}
+
+export interface RoomImportPreviewResult {
+  total_planned: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  legacy_deactivated: number;
+  non_catalog_deactivated?: number;
+  import_token?: string;
+  import_cache_ok?: boolean;
+  parse_source?: "spreadsheet" | "default_fallback" | "unknown";
+  catalog_summary?: RoomImportCatalogSummaryItem[];
+  sample_rows?: Array<Record<string, unknown>>;
+  rows?: Array<Record<string, unknown>>;
 }
 
 export async function getAdminRooms(params: AdminRoomsParams = {}): Promise<PaginatedData<any>> {
-  const res = await api.get(`${ADMIN}/rooms/`, { params: params as Record<string, string | number | undefined> });
+  const res = await api.get(`${ADMIN}/rooms/`, { params: params as Record<string, string | number | boolean | undefined> });
   const data = unwrap<PaginatedData<any>>(res);
   if (data?.results) return data;
   const raw = (res.data as any)?.data ?? res.data;
@@ -330,10 +713,237 @@ export async function updateAdminRoomStatus(id: string, status: string): Promise
   return unwrap<any>(res) ?? (res.data as any)?.data ?? res.data;
 }
 
-export async function bulkUpdateAdminRooms(room_ids: string[], action: string): Promise<{ updated_count: number }> {
-  const res = await api.post(`${ADMIN}/rooms/bulk-update/`, { room_ids, action });
+export async function bulkUpdateAdminRooms(
+  room_ids: (string | number)[],
+  action: string,
+  extra?: { price?: string | number; room_type_id?: number }
+): Promise<{ updated_count: number }> {
+  const res = await api.post(`${ADMIN}/rooms/bulk-update/`, {
+    room_ids: room_ids.map((id) => Number(id)),
+    action,
+    ...extra,
+  });
   const data = unwrap<{ updated_count: number }>(res);
   return data ?? { updated_count: 0 };
+}
+
+export async function bulkDeleteAdminRooms(
+  room_ids: (string | number)[],
+  hard_delete = false
+): Promise<{ deactivated: number; deleted: number; blocked: number[] }> {
+  const res = await api.post(`${ADMIN}/rooms/bulk-delete/`, {
+    room_ids: room_ids.map((id) => Number(id)),
+    hard_delete,
+  });
+  return unwrap(res) ?? { deactivated: 0, deleted: 0, blocked: [] };
+}
+
+export async function getAdminRoomFloorOptions(): Promise<number[]> {
+  const res = await api.get(`${ADMIN}/rooms/floor-options/`);
+  const data = unwrap<number[]>(res) ?? (res.data as any)?.data;
+  return Array.isArray(data) ? data : [];
+}
+
+export async function exportAdminRooms(params: AdminRoomsParams = {}): Promise<void> {
+  const res = await api.get(`${ADMIN}/rooms/export/`, {
+    params: params as Record<string, string | number | boolean | undefined>,
+    responseType: "blob",
+  });
+  await downloadAdminExport(res.data, "rooms_inventory.csv", "text/csv");
+}
+
+export async function previewAdminRoomsImport(
+  file: File | Blob,
+  options: {
+    skip_existing?: boolean;
+    deactivate_legacy?: boolean;
+    deactivate_non_catalog?: boolean;
+    with_platform_prices?: boolean;
+    replace_inventory?: boolean;
+  } = {}
+): Promise<RoomImportPreviewResult> {
+  const form = new FormData();
+  form.append("file", file as File);
+  if (options.skip_existing !== undefined) form.append("skip_existing", String(options.skip_existing));
+  if (options.deactivate_legacy !== undefined) form.append("deactivate_legacy", String(options.deactivate_legacy));
+  if (options.deactivate_non_catalog !== undefined) {
+    form.append("deactivate_non_catalog", String(options.deactivate_non_catalog));
+  }
+  if (options.with_platform_prices !== undefined) form.append("with_platform_prices", String(options.with_platform_prices));
+  if (options.replace_inventory !== undefined) form.append("replace_inventory", String(options.replace_inventory));
+  const res = await api.post(`${ADMIN}/rooms/import/preview/`, form);
+  return unwrap<RoomImportPreviewResult>(res) ?? (res.data as any)?.data ?? {};
+}
+
+export interface RoomImportCommitResult {
+  created?: number;
+  updated?: number;
+  skipped?: number;
+  legacy_deactivated?: number;
+  non_catalog_deactivated?: number;
+  types_detached?: number;
+  orphan_types_removed?: string[];
+  types_upserted?: number;
+  total_planned?: number;
+}
+
+export async function commitAdminRoomsImport(
+  import_token: string,
+  file?: File | Blob,
+  options: {
+    skip_existing?: boolean;
+    deactivate_legacy?: boolean;
+    deactivate_non_catalog?: boolean;
+    with_platform_prices?: boolean;
+    replace_inventory?: boolean;
+  } = {}
+): Promise<RoomImportCommitResult> {
+  const form = new FormData();
+  form.append("import_token", import_token);
+  if (file) form.append("file", file as File);
+  if (options.skip_existing !== undefined) form.append("skip_existing", String(options.skip_existing));
+  if (options.deactivate_legacy !== undefined) form.append("deactivate_legacy", String(options.deactivate_legacy));
+  if (options.deactivate_non_catalog !== undefined) {
+    form.append("deactivate_non_catalog", String(options.deactivate_non_catalog));
+  }
+  if (options.with_platform_prices !== undefined) form.append("with_platform_prices", String(options.with_platform_prices));
+  if (options.replace_inventory !== undefined) form.append("replace_inventory", String(options.replace_inventory));
+  const res = await api.post(`${ADMIN}/rooms/import/commit/`, form);
+  return unwrap<RoomImportCommitResult>(res) ?? (res.data as any)?.data ?? {};
+}
+
+export async function getAdminRoomTypesPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  price_min?: number;
+  price_max?: number;
+}): Promise<PaginatedData<AdminRoomTypeRecord>> {
+  const res = await api.get(`${ADMIN}/room-types/`, { params });
+  const data = unwrap<PaginatedData<AdminRoomTypeRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createAdminRoomType(payload: AdminRoomTypePayload): Promise<AdminRoomTypeRecord> {
+  const res = await api.post(`${ADMIN}/room-types/`, payload);
+  return unwrap<AdminRoomTypeRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminRoomType(id: number, payload: AdminRoomTypePayload): Promise<AdminRoomTypeRecord> {
+  const res = await api.put(`${ADMIN}/room-types/${id}/`, payload);
+  return unwrap<AdminRoomTypeRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminRoomType(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/room-types/${id}/`);
+}
+
+export async function applyAdminRoomTypePrice(id: number): Promise<{ updated_count: number }> {
+  const res = await api.post(`${ADMIN}/room-types/${id}/apply-price-to-rooms/`, {});
+  return unwrap(res) ?? (res.data as any)?.data ?? { updated_count: 0 };
+}
+
+export async function getAdminAmenitiesPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  is_active?: boolean;
+}): Promise<PaginatedData<AdminAmenityRecord>> {
+  const res = await api.get(`${ADMIN}/amenities/`, { params });
+  const data = unwrap<PaginatedData<AdminAmenityRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function createAdminAmenity(payload: AdminAmenityPayload): Promise<AdminAmenityRecord> {
+  const res = await api.post(`${ADMIN}/amenities/`, payload);
+  return unwrap<AdminAmenityRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminAmenity(id: number, payload: AdminAmenityPayload): Promise<AdminAmenityRecord> {
+  const res = await api.put(`${ADMIN}/amenities/${id}/`, payload);
+  return unwrap<AdminAmenityRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminAmenity(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/amenities/${id}/`);
+}
+
+export async function getAdminBuildingsPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+}): Promise<PaginatedData<AdminBuildingRecord>> {
+  const res = await api.get(`${ADMIN}/buildings/`, { params });
+  const data = unwrap<PaginatedData<AdminBuildingRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return { results: raw?.results ?? [], count: raw?.count ?? 0, next: raw?.next ?? null, previous: raw?.previous ?? null };
+}
+
+export async function createAdminBuilding(payload: Omit<AdminBuildingRecord, "id">): Promise<AdminBuildingRecord> {
+  const res = await api.post(`${ADMIN}/buildings/`, payload);
+  return unwrap<AdminBuildingRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminBuilding(id: number, payload: Partial<AdminBuildingRecord>): Promise<AdminBuildingRecord> {
+  const res = await api.put(`${ADMIN}/buildings/${id}/`, payload);
+  return unwrap<AdminBuildingRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminBuilding(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/buildings/${id}/`);
+}
+
+export async function getAdminFloorsPaginated(params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  ordering?: string;
+  building?: number;
+  is_active?: boolean;
+}): Promise<PaginatedData<AdminFloorRecord>> {
+  const res = await api.get(`${ADMIN}/floors/`, { params });
+  const data = unwrap<PaginatedData<AdminFloorRecord>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return { results: raw?.results ?? [], count: raw?.count ?? 0, next: raw?.next ?? null, previous: raw?.previous ?? null };
+}
+
+export async function createAdminFloor(
+  payload: Pick<AdminFloorRecord, "building" | "floor_number" | "label"> & Partial<AdminFloorRecord>
+): Promise<AdminFloorRecord> {
+  const res = await api.post(`${ADMIN}/floors/`, payload);
+  return unwrap<AdminFloorRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function updateAdminFloor(id: number, payload: Partial<AdminFloorRecord>): Promise<AdminFloorRecord> {
+  const res = await api.put(`${ADMIN}/floors/${id}/`, payload);
+  return unwrap<AdminFloorRecord>(res) ?? (res.data as any)?.data;
+}
+
+export async function deleteAdminFloor(id: number): Promise<void> {
+  await api.delete(`${ADMIN}/floors/${id}/`);
+}
+
+export async function bulkUpdateAdminRoomsLegacy(room_ids: string[], action: string): Promise<{ updated_count: number }> {
+  return bulkUpdateAdminRooms(room_ids, action);
 }
 
 export async function scheduleRoomMaintenance(
@@ -343,21 +953,28 @@ export async function scheduleRoomMaintenance(
   await api.post(`${ADMIN}/rooms/${roomId}/maintenance/`, payload);
 }
 
+/** Mirrors `RoomCreateUpdateSerializer` + write-only `status` / `images` (see backend). */
 export interface CreateRoomPayload {
   room_number: string;
+  /** Staff listing title / short copy (maps to `rooms.room_name`). */
+  room_name?: string;
   room_type_id?: number;
-  floor_number?: number;
+  building?: number | null;
+  floor_number: number;
+  capacity: number;
+  max_beds?: number;
+  bathrooms?: number;
+  /** Square meters (DB column `area_m2`). */
+  area_m2: string | number;
   price_per_night: string | number;
-  description?: string;
+  is_available?: boolean;
+  room_status_id?: number;
+  /** Write-only: slug e.g. available | booked | maintenance */
   status?: string;
-  bed_type?: string;
-  room_size_sqft?: number | null;
-  bed_size?: string;
-  max_occupancy?: number;
-  number_of_beds?: number;
-  number_of_washrooms?: number;
+  /** Write-only: absolute image URLs; replaces gallery when sent on update. */
   images?: string[];
-  amenities?: number[];
+  /** Write-only: amenity primary keys; replaces `room_amenity` rows when sent on update. */
+  amenity_ids?: number[];
 }
 
 export async function getRoomTypes(): Promise<{ id: number; code: string; name: string }[]> {
@@ -367,7 +984,7 @@ export async function getRoomTypes(): Promise<{ id: number; code: string; name: 
 }
 
 /** Room types via admin API (uses same auth as other admin calls). Prefer this in admin panel. */
-export async function getAdminRoomTypes(): Promise<{ id: number; code: string; name: string }[]> {
+export async function getAdminRoomTypes(): Promise<{ id: number; code: string; name?: string; type?: string }[]> {
   const res = await api.get(`${ADMIN}/rooms/room-types/`);
   const data = (res.data as any)?.data ?? (res.data as any)?.results ?? res.data;
   return Array.isArray(data) ? data : [];
@@ -381,9 +998,13 @@ export async function getAmenities(): Promise<{ id: number; code: string; name: 
 
 /** Map frontend room_type_id to API field room_type for Django REST. Omit room_type when undefined so backend can accept null. */
 function toApiRoomPayload(payload: CreateRoomPayload | Partial<CreateRoomPayload>): Record<string, unknown> {
-  const { room_type_id, ...rest } = payload as CreateRoomPayload & { room_type_id?: number };
+  const { room_type_id, room_status_id, ...rest } = payload as CreateRoomPayload & {
+    room_type_id?: number;
+    room_status_id?: number;
+  };
   const out: Record<string, unknown> = { ...rest };
   if (room_type_id !== undefined && room_type_id !== null) out.room_type = room_type_id;
+  if (room_status_id !== undefined && room_status_id !== null) out.room_status = room_status_id;
   return out;
 }
 
@@ -425,6 +1046,9 @@ export interface AdminCustomersParams {
   is_verified?: boolean;
   search?: string;
   ordering?: string;
+  /** ISO date YYYY-MM-DD — filter by account created (join) date */
+  joined_from?: string;
+  joined_to?: string;
 }
 
 export async function getAdminCustomers(params: AdminCustomersParams = {}): Promise<PaginatedData<any>> {
@@ -497,23 +1121,37 @@ export interface AdminEmployeesParams {
   search?: string;
   role?: string;
   user_type_id?: number;
+  ordering?: string;
+  joined_from?: string;
+  joined_to?: string;
 }
 
 export async function getAdminEmployees(params: AdminEmployeesParams = {}): Promise<PaginatedData<any>> {
-  try {
-    const res = await api.get(`${ADMIN}/employees/`, { params: params as Record<string, string | number | undefined> });
-    const data = unwrap<PaginatedData<any>>(res);
-    if (data?.results) return data;
-    const raw = (res.data as any)?.data ?? res.data;
-    return {
-      results: raw?.results ?? [],
-      count: raw?.count ?? 0,
-      next: raw?.next ?? null,
-      previous: raw?.previous ?? null,
-    };
-  } catch {
-    return { results: [], count: 0, next: null, previous: null };
-  }
+  const res = await api.get(`${ADMIN}/employees/`, { params: params as Record<string, string | number | undefined> });
+  const data = unwrap<PaginatedData<any>>(res);
+  if (data?.results) return data;
+  const raw = (res.data as any)?.data ?? res.data;
+  return {
+    results: raw?.results ?? [],
+    count: raw?.count ?? 0,
+    next: raw?.next ?? null,
+    previous: raw?.previous ?? null,
+  };
+}
+
+export async function getAdminEmployeeById(id: string): Promise<any> {
+  const res = await api.get(`${ADMIN}/employees/${id}/`);
+  return unwrap<any>(res) ?? (res.data as any)?.data ?? res.data;
+}
+
+export async function blockEmployee(id: string): Promise<any> {
+  const res = await api.post(`${ADMIN}/employees/${id}/block/`);
+  return unwrap<any>(res) ?? res.data;
+}
+
+export async function unblockEmployee(id: string): Promise<any> {
+  const res = await api.delete(`${ADMIN}/employees/${id}/block/`);
+  return unwrap<any>(res) ?? res.data;
 }
 
 export interface CreateEmployeePayload {
@@ -521,7 +1159,8 @@ export interface CreateEmployeePayload {
   first_name?: string;
   last_name?: string;
   phone?: string;
-  password: string;
+  /** Omit or leave blank to let the server generate a temporary password. */
+  password?: string;
   role: string;
 }
 

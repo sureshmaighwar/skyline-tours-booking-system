@@ -13,18 +13,19 @@ Smart lock control: unlock/lock, status, card registration, and access logs. Int
 
 ---
 
-## API (prefix: `/api/locks/` or `/api/door-locks/`)
+## API (prefix: `/api/locks/`)
 
-All endpoints use **room UUID** in path. Authenticated.
+List is **lock-admin** only; guest/staff actions use **lock** integer `pk` (`DoorLock.id`). CardLock device ingest: **`POST /api/integrations/cardlock/events/`** (see settings).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `<uuid:room_id>/unlock/` | Unlock room |
-| POST | `<uuid:room_id>/lock/` | Lock room |
-| GET | `<uuid:room_id>/status/` | Lock status (battery, firmware, etc.) |
-| POST | `<uuid:room_id>/card/` | Register card (body: card_id, etc.) |
-| DELETE | `<uuid:room_id>/card/<card_id>/` | Delete card |
-| GET | `<uuid:room_id>/access-logs/` | List access logs for that lock |
+| POST | `<pk>/unlock/` | Unlock |
+| POST | `<pk>/lock/` | Lock |
+| GET | `<pk>/status/` | Lock status (battery, firmware, etc.) |
+| POST | `<pk>/card/` | Register card (body: card_id, etc.; admin) |
+| POST | `<pk>/card/remove/` | Deactivate card (body: `card_id`; admin) |
+| GET | `<pk>/access_logs/` | List access logs for that lock |
+| POST | `<pk>/generate-code/` | Generate temporary access code |
 
 ---
 

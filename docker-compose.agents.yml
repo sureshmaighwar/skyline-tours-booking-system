@@ -1,0 +1,60 @@
+# 24/7 sync agents (Booking.com scraper + CardLock → API). Run from this folder (skyline_booking).
+#
+# website_sync build context: use ../website_sync when the CardLock agent lives next to skyline_booking
+# (Room-Booking/website_sync). If you vendor website_sync inside skyline_booking/, change context back to ./website_sync.
+#
+# Setup:
+#   1. cp booking.com_scraping/.env.docker.example booking.com_scraping/.env   (Gmail, BOOKING_COOKIE_HEADER, API_*)
+#   2. cp website_sync/config.docker.example.json website_sync/config.docker.json
+#   3. cp .env.agents.example .env.agents  → set CARDLOCK_MDB_HOST_PATH (host path to CardLock.mdb)
+#
+# Run (always-on: restart unless-stopped + RUN_FOREVER in scraper .env):
+#   docker compose -f docker-compose.agents.yml --env-file .env.agents up -d --build
+#
+# Logs: docker compose -f docker-compose.agents.yml logs -f
+
+name: skyline-sync-agents
+
+services:
+  booking-com-scraper:
+    build:
+      context: ./booking.com_scraping
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./booking.com_scraping/.env
+    environment:
+      RUN_FOREVER: "${BOOKING_RUN_FOREVER:-1}"
+      # BOOKING_HEADLESS: set in booking.com_scraping/.env only (do not override here — .env.agents
+      # was forcing headless=1 and ignoring .env). Docker: use HEADLESS=1 + fresh BOOKING_COOKIE_HEADER.
+      # Overrides booking.com_scraping/.env — image has Chromium only, not /opt/google/chrome.
+      BOOKING_BROWSER_CHANNEL: ""
+      OUTPUT_DIR: "/app/output"
+    volumes:
+      - booking_scraper_output:/app/output
+      - booking_browser_profile:/app/.booking_browser_profile
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  website-sync:
+    build:
+      context: ../website_sync
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ../website_sync/config.docker.json:/config/config.json:ro
+      - "${CARDLOCK_MDB_HOST_PATH}:/data/CardLock.mdb:ro"
+      - website_sync_state:/data/agent
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+volumes:
+  booking_scraper_output:
+  booking_browser_profile:
+  website_sync_state:

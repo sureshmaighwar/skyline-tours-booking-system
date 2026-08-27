@@ -3,7 +3,8 @@
  * Tailwind Play CDN + inline fallback so className-based styles work on web.
  *
  * React DevTools browser extension injects proxy.js and talks over a message port; after HMR/reload
- * the port is often dead → "Attempting to use a disconnected port object". That is not an app bug.
+ * the port is often dead → "Attempting to use a disconnected port object" (stack: proxy.js / react_devtools_backend).
+ * That is not an app bug — disable the extension on localhost or ignore those lines.
  * By default we mark the DevTools hook disabled before react-dom loads so React skips hook.inject().
  * Set EXPO_PUBLIC_REACT_DEVTOOLS=1 when you need the extension (expect possible port noise after refresh).
  */
@@ -30,12 +31,13 @@ const tailwindConfig = {
 
 // Inline fallback aligned with WebTailwindStyles: variables, reset, utilities (CDN may load late)
 const fallbackCss = `
-  /* If anything still asks for Roboto by name, map to system UI (avoids broken /Roboto-Regular.ttf on dev server). */
+  /* If RN Paper / MD3 still requests Roboto by name, map to system UI. A direct fetch of /Roboto-Regular.ttf
+     otherwise returns the SPA HTML (wrong MIME) → OTS "invalid sfntVersion". */
   @font-face{font-family:Roboto;font-style:normal;font-weight:100 900;font-display:swap;src:local("Segoe UI"),local("Helvetica Neue"),local(Arial),local(sans-serif);}
   :root{--color-primary:#1e40af;--color-primary-dark:#1e3a8a;--color-primary-light:#3b82f6;--color-secondary:#3b82f6;--color-accent:#ec4899;--color-accent-dark:#db2777;--color-accent-light:#f472b6;}
   *,*::before,*::after{box-sizing:border-box;}
-  html,body,#root{height:100%;margin:0;}
-  body{font-family:System,Inter,Poppins,sans-serif;-webkit-font-smoothing:antialiased;}
+  html,body,#root{height:100%;width:100%;max-width:100%;margin:0;}
+  body{font-family:System,Inter,Poppins,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
   .flex-1{flex:1 1 0%}.flex-2{flex:2 1 0%}.flex-row{flex-direction:row}.flex-col{flex-direction:column}
   .flex-wrap{flex-wrap:wrap}.flex-shrink-0{flex-shrink:0}.items-center{align-items:center}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.justify-end{justify-content:flex-end}.justify-start{justify-content:flex-start}
   .px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}
@@ -81,9 +83,14 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <title>Stayline Luxury Booking</title>
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+        <link rel="manifest" href="/site.webmanifest" />
         {/**
-         * Do not load Google Roboto here: it triggers duplicate fetches / OTS decode errors on web
-         * when CSS points at WOFF2 URLs that extensions or proxies mishandle. RN Paper + _layout.tsx
+         * Static files above are served from /public (see scripts/ensure-brand-assets.cjs).
+         * Do not load Google Roboto here: duplicate fetches / OTS errors. RN Paper + _layout.tsx
          * use a system-ui stack for English on web instead.
          */}
         <ScrollViewStyleReset />

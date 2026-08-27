@@ -63,6 +63,9 @@ export type { BottomNavProps, TabItem } from "./BottomNav";
 
 export { LanguageSwitcher } from "./LanguageSwitcher";
 
+export { SettingsSelect } from "./SettingsSelect";
+export type { SettingsSelectOption } from "./SettingsSelect";
+
 export { PhoneInput } from "./PhoneInput";
 export type { PhoneInputProps } from "./PhoneInput";
 

@@ -24,12 +24,14 @@ import {
   getReservationInvoice,
   reservationsService,
 } from "@/services/reservations.service";
+import type { ReservationWithRoom, Room } from "@/lib/types";
 import {
   reservationLifecycleStatus,
   reservationPaymentUiStatus,
   reservationReferenceFromId,
 } from "@/utils/reservationDisplay";
 import { formatCurrency } from "@/utils/currency";
+import { getPublicRoomTitle } from "@/utils/roomDisplay";
 
 export default function BookingDetailScreen() {
   const { id, cancel: cancelParam } = useLocalSearchParams<{ id: string; cancel?: string }>();
@@ -62,7 +64,10 @@ export default function BookingDetailScreen() {
         `${t("booking.reference")}: ${inv.reservation_reference}`,
         `${t("booking.check_in")}: ${inv.check_in}`,
         `${t("booking.check_out")}: ${inv.check_out}`,
-        `${t("ui.room")}: ${inv.room_number}`,
+        `${t("ui.room")}: ${getPublicRoomTitle({
+          room_name: reservation?.room_name,
+          room_number: reservation?.room_number ?? "",
+        })}`,
         `${t("booking.total")}: ${formatCurrency(inv.total_payment)}`,
         `${t("booking.nights", { defaultValue: "Nights" })}: ${inv.nights}`,
       ].join("\n");
@@ -84,10 +89,11 @@ export default function BookingDetailScreen() {
     }
   };
 
-  const { data: reservation, isLoading, error } = useQuery({
+  const { data: reservation, isLoading, error } = useQuery<ReservationWithRoom>({
     queryKey: ["reservation", id],
     queryFn: () => reservationsService.getById(id!),
     enabled: !!id,
+    retry: 1,
   });
 
   const cancelMutation = useMutation({
@@ -149,10 +155,16 @@ export default function BookingDetailScreen() {
   const checkOut = reservation.check_out
     ? format(new Date(reservation.check_out), "MMM d, yyyy")
     : "—";
-  const roomDisplay =
-    typeof reservation.room === "object" && reservation.room?.room_number
-      ? `${t("ui.room")} ${reservation.room.room_number}`
-      : `${t("ui.room")} #${reservation.room_id}`;
+  const roomRef = reservation.room;
+  const roomObj =
+    typeof roomRef === "object" && roomRef !== null ? (roomRef as Room) : undefined;
+  const roomDisplay = getPublicRoomTitle({
+    room_name: reservation.room_name ?? roomObj?.room_name,
+    room_number: reservation.room_number ?? "",
+    room_type: roomObj?.room_type,
+    room_type_name: roomObj?.room_type_name,
+    display_name: (roomObj as Room & { display_name?: string })?.display_name,
+  });
   const refLabel = reservationReferenceFromId(reservation.id);
   const lifecycle = reservationLifecycleStatus(reservation);
   const payUi = reservationPaymentUiStatus(reservation);
@@ -189,8 +201,29 @@ export default function BookingDetailScreen() {
             <Text className="text-sm text-gray-500">
               {t("ui.payment")}: {payUi}
             </Text>
-            <Text className="text-sm text-gray-500">Status: {lifecycle}</Text>
+            <Text className="text-sm text-gray-500">{t("bookings.status_line", { status: lifecycle })}</Text>
           </View>
+          {reservation.ota_source ? (
+            <View className="mt-4 pt-4 border-t border-gray-200">
+              <Text className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                {t("ota.booked_via")}
+              </Text>
+              <Text className="text-sm text-gray-800">
+                {reservation.ota_source === "booking.com" ? "Booking.com" : reservation.ota_source}
+                {reservation.ota_reservation_id
+                  ? ` · ${t("ota.ref")}: ${reservation.ota_reservation_id}`
+                  : ""}
+              </Text>
+              {reservation.ota_room_label ? (
+                <Text className="text-xs text-gray-600 mt-1" numberOfLines={3}>
+                  {reservation.ota_room_label}
+                </Text>
+              ) : null}
+              {reservation.ota_property_name ? (
+                <Text className="text-xs text-gray-500 mt-1">{reservation.ota_property_name}</Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <View className={`${rowClass} flex-wrap gap-2`}>

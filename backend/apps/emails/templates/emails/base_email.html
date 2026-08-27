@@ -3,33 +3,57 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Skyline Tours{% endblock %}</title>
+  <title>{% block title %}{{ hotel_name }}{% endblock %}</title>
   <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif; font-size: 16px; line-height: 1.5; color: #333; background: #f5f5f5; }
-    .wrapper { max-width: 600px; margin: 0 auto; padding: 20px; }
-    .card { background: #fff; border-radius: 8px; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-    .logo { font-size: 24px; font-weight: 700; color: #1a73e8; margin-bottom: 24px; }
-    h1 { font-size: 20px; margin: 0 0 16px; color: #1a1a1a; }
-    p { margin: 0 0 12px; }
-    .footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #eee; font-size: 12px; color: #666; }
-    .footer a { color: #1a73e8; text-decoration: none; }
-    .btn { display: inline-block; padding: 12px 24px; background: #1a73e8; color: #fff !important; text-decoration: none; border-radius: 6px; margin: 16px 0; }
-    .highlight { background: #f0f7ff; padding: 12px; border-radius: 6px; margin: 12px 0; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 16px; line-height: 1.55; color: #1f2937; background: #e5e7eb; }
+    .wrapper { max-width: 600px; margin: 0 auto; padding: 24px 16px; }
+    .card { background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08); border: 1px solid #e5e7eb; }
+    .brand-bar { height: 4px; background: linear-gradient(90deg, #1e40af 0%, #3b82f6 50%, #1e3a8a 100%); }
+    .inner { padding: 28px 28px 24px; }
+    .logo-img { max-width: 220px; height: auto; display: block; margin: 0 0 8px; }
+    .logo-text { font-size: 22px; font-weight: 800; color: #1e40af; letter-spacing: -0.02em; margin: 0 0 4px; }
+    .tagline { font-size: 13px; color: #6b7280; margin: 0 0 12px; }
+    .company-blurb { font-size: 14px; color: #4b5563; line-height: 1.6; margin: 0 0 22px; padding: 14px 16px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }
+    h1 { font-size: 20px; margin: 0 0 14px; color: #111827; font-weight: 700; }
+    p { margin: 0 0 12px; color: #374151; }
+    .footer { margin-top: 28px; padding: 20px 28px; background: #f9fafb; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; line-height: 1.6; }
+    .footer a { color: #1e40af; text-decoration: none; font-weight: 600; }
+    .footer a:hover { text-decoration: underline; }
+    .btn { display: inline-block; padding: 12px 22px; background: #1e40af; color: #ffffff !important; text-decoration: none; border-radius: 8px; margin: 16px 0; font-weight: 600; font-size: 15px; }
+    .highlight { background: #eff6ff; padding: 14px 16px; border-radius: 8px; margin: 14px 0; border-left: 4px solid #1e40af; }
     table.info { width: 100%; border-collapse: collapse; }
-    table.info td { padding: 8px 0; border-bottom: 1px solid #eee; }
-    table.info td:first-child { color: #666; width: 140px; }
-    @media (max-width: 600px) { .wrapper { padding: 12px; } .card { padding: 20px; } }
+    table.info td { padding: 10px 0; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
+    table.info td:first-child { color: #6b7280; width: 130px; font-size: 14px; }
+    @media (max-width: 600px) { .wrapper { padding: 12px 8px; } .inner, .footer { padding-left: 18px; padding-right: 18px; } }
   </style>
 </head>
 <body>
   <div class="wrapper">
     <div class="card">
-      <div class="logo">{{ hotel_name }}</div>
-      {% block content %}{% endblock %}
+      <div class="brand-bar"></div>
+      <div class="inner">
+        {% if brand_logo_url %}
+        <a href="{{ frontend_url }}" style="text-decoration:none;border:0;">
+          <img class="logo-img" src="{{ brand_logo_url }}" alt="{{ hotel_name }}" width="220" />
+        </a>
+        {% else %}
+        <p class="logo-text">{{ hotel_name }}</p>
+        {% endif %}
+        {% if company_tagline %}<p class="tagline">{{ company_tagline }}</p>{% endif %}
+        {% if company_description %}
+        <div class="company-blurb">{{ company_description|linebreaksbr }}</div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </div>
       <div class="footer">
-        {{ hotel_address }}<br>
-        Contact: <a href="mailto:{{ hotel_contact }}">{{ hotel_contact }}</a><br>
-        {% if unsubscribe_url %}<a href="{{ unsubscribe_url }}">Unsubscribe</a>{% endif %}
+        <strong style="color:#374151;">{{ hotel_name }}</strong>
+        {% if hotel_address %}<br>{{ hotel_address }}{% endif %}
+        <br><br>
+        <span style="color:#9ca3af;">Contact</span><br>
+        <a href="mailto:{{ hotel_contact }}">{{ hotel_contact }}</a>
+        {% if frontend_url %}<br><br><a href="{{ frontend_url }}">Website</a>{% endif %}
+        {% if unsubscribe_url %}<br><br><a href="{{ unsubscribe_url }}">Unsubscribe</a>{% endif %}
+        <p style="margin:16px 0 0;color:#9ca3af;font-size:11px;">This message was sent by {{ hotel_name }}. Please do not reply with sensitive payment details by email.</p>
       </div>
     </div>
   </div>

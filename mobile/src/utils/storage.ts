@@ -6,8 +6,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 
-import { LANG_STORAGE_KEY } from "@/i18n";
-import type { SupportedLocale } from "@/i18n";
+export { getStoredLanguage, setStoredLanguage } from "@/i18n";
 
 const PREFIX = "stayline_";
 
@@ -61,12 +60,3 @@ function getSecureStorage() {
 
 export const secureStorage = getSecureStorage();
 
-export async function getStoredLanguage(): Promise<SupportedLocale | null> {
-  const raw = await AsyncStorage.getItem(LANG_STORAGE_KEY);
-  if (raw === "en" || raw === "ar" || raw === "ur") return raw;
-  return null;
-}
-
-export async function setStoredLanguage(locale: SupportedLocale): Promise<void> {
-  await AsyncStorage.setItem(LANG_STORAGE_KEY, locale);
-}

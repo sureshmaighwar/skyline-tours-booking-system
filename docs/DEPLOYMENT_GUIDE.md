@@ -151,19 +151,19 @@ Install Certbot:
 sudo apt install -y certbot
 ```
 
-Obtain certificate (replace `api.skylinetours.com`):
+Obtain certificate (replace with your real domain, e.g. `staylinebooking.com` and `www.staylinebooking.com`):
 
 ```bash
-sudo certbot certonly --standalone -d api.skylinetours.com
-# Certificates in /etc/letsencrypt/live/api.skylinetours.com/
+sudo certbot certonly --standalone -d yourdomain.com -d www.yourdomain.com
+# Certificates in /etc/letsencrypt/live/yourdomain.com/
 ```
 
 Copy or symlink into project (so Nginx container can read them):
 
 ```bash
 sudo mkdir -p /opt/skyline-booking/nginx/ssl
-sudo cp /etc/letsencrypt/live/api.skylinetours.com/fullchain.pem /opt/skyline-booking/nginx/ssl/
-sudo cp /etc/letsencrypt/live/api.skylinetours.com/privkey.pem /opt/skyline-booking/nginx/ssl/
+sudo cp /etc/letsencrypt/live/yourdomain.com/fullchain.pem /opt/skyline-booking/nginx/ssl/
+sudo cp /etc/letsencrypt/live/yourdomain.com/privkey.pem /opt/skyline-booking/nginx/ssl/
 sudo chown -R $USER:$USER /opt/skyline-booking/nginx/ssl
 ```
 
@@ -177,7 +177,7 @@ docker compose restart nginx
 
 ```bash
 sudo crontab -e
-# Add: 0 3 * * * certbot renew --quiet --deploy-hook "cd /opt/skyline-booking && docker compose cp /etc/letsencrypt/live/api.skylinetours.com/ nginx:/etc/nginx/ssl/"
+# Add: 0 3 * * * certbot renew --quiet --deploy-hook "cd /opt/skyline-booking && docker compose cp /etc/letsencrypt/live/yourdomain.com/ nginx:/etc/nginx/ssl/"
 # Or use a script that copies certs and restarts nginx.
 ```
 
@@ -226,9 +226,120 @@ docker compose exec web python manage.py migrate --noinput
 
 ---
 
-## 11. Mobile app
+## 11. Mobile app (EAS / native)
 
-The mobile app is **not** in Docker. Build and distribute with **EAS Build** (Expo). Configure `EXPO_PUBLIC_API_URL` to point to your deployed API (e.g. `https://api.skylinetours.com/api`).
+The mobile app is **not** in Docker. Build with **EAS Build** (Expo). Set **`EXPO_PUBLIC_API_URL`** to your live API base including `/api`, for example:
+
+- Same domain as the website: `https://yourdomain.com/api`
+- Separate API host: `https://api.yourdomain.com/api`
+
+Match **`EXPO_PUBLIC_WEB_URL`** and OAuth console origins to the domain users open in the browser for web login.
+
+---
+
+## 12. VPS: Expo Web + Django on one domain (recommended)
+
+When the **marketing/booking site** (Expo web export) and the **API** share one hostname (e.g. `https://yourdomain.com`), configure the following so URLs stay consistent.
+
+**1. Django (`.env` / `.env.production` on the server)**
+
+- `ALLOWED_HOSTS` — your apex and `www` (comma-separated, no scheme).
+- `TRUST_BEHIND_PROXY=1` when TLS terminates at Nginx.
+- `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` — full `https://...` origins for the site (both apex and `www` if you use both).
+- `FRONTEND_URL` and `PAYMENT_CALLBACK_BASE_URL` — same `https://` base you show to users (see `.env.production.example`).
+
+**2. Nginx (host or container)**
+
+The repo’s sample `nginx/nginx.conf` sends all traffic to Gunicorn. For Expo Web static files, use a **site** config that:
+
+- Proxies **`/api/`** (and optionally `/admin/`, `/static/`, `/media/` as in the sample) to Gunicorn, with `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto`.
+- Serves the **Expo web `dist/`** (or `web-build/`) as **`/`** with `try_files $uri $uri/ /index.html` for client-side routing.
+
+**3. Build the web bundle on CI or your machine**
+
+```bash
+cd mobile
+# Use npm script so EXPO_PLATFORM=web is set (plain `expo export -p web` runs NativeWind Babel and can fail with PostCSS async errors).
+EXPO_PUBLIC_API_URL=https://yourdomain.com/api npm run web:build
+```
+
+Upload the export output to the directory Nginx uses as `root`. The app’s `getApiBaseUrlResolved()` also maps production web to **same-origin `/api`** when the env still points at localhost, but you should still set **`EXPO_PUBLIC_API_URL`** correctly for EAS and for clarity.
+
+**4. Database**
+
+If PostgreSQL runs on another host, set `POSTGRES_HOST` / password to match `pg_hba` and Django; a wrong password surfaces as HTTP 500 on any DB-backed endpoint.
+
+---
+
+## 13. Update an existing production VPS from GitHub (`git pull`)
+
+**Automated (recommended):** Push to **`main`** triggers GitHub Actions: Backend tests → Frontend tests → **`scripts/deploy-vps-production.sh`** on the VPS (backup, migrate, frontend build, health check). See [VPS_AUTO_DEPLOY.md](VPS_AUTO_DEPLOY.md). Pause deploy: set repository variable **`ENABLE_PRODUCTION_DEPLOY=false`**.
+
+**Manual** — use when debugging or Actions is unavailable:
+
+Use this when the app is **already live** on the server (e.g. under `/var/www/stayline/skyline_booking`), env files exist, and you only need to ship code from `main`.
+
+**On your Windows machine (push code):**
+
+1. Open **Git Bash** or **Windows Terminal** (avoid Cursor’s terminal if `git` fails due to the apostrophe in `Project's`).
+2. `cd` to the repo root using **`-LiteralPath`** in PowerShell, or `git -C "E:\Project's\Sky-Line-Tours\Room-Booking\Deployment\skyline_booking" status`.
+3. Do **not** commit real secrets: keep `mobile/.env`, root `.env`, and any `*Copy.env` files untracked (they are gitignored).
+4. `git add` / `git commit` / `git push origin main` (use the commit message suggested in the project README or chat).
+
+**On the Ubuntu VPS (pull and apply):**
+
+**If `git fetch` / `git pull` fails with `fatal: detected dubious ownership`:** Git is protecting you because `/var/www/...` is owned by another user (e.g. `root` or `www-data`) than your SSH user. Pick one approach:
+
+- **Trust this repo path** (one line, run as the same user that will run `git`):
+
+  ```bash
+  git config --global --add safe.directory /var/www/stayline/skyline_booking
+  ```
+
+- **Or align ownership** so your deploy user owns the tree (adjust user and path):
+
+  ```bash
+  sudo chown -R deploy:deploy /var/www/stayline/skyline_booking
+  ```
+
+Do **not** run `git init` on an existing clone; it is not the fix. Use `git remote -v` to confirm `origin`; avoid adding `origin` twice.
+
+```bash
+# 1) Application source (adjust path if your layout differs)
+cd /var/www/stayline/skyline_booking
+
+# 2) Save local-only files if you ever edited tracked files by mistake, then pull
+git fetch origin
+git status   # should NOT show modified .env with secrets you need to keep only on server
+git pull origin main
+
+# 3) Backend (systemd Gunicorn example — adjust service name if yours differs)
+cd backend
+source .venv/bin/activate
+pip install -r requirements.txt   # when requirements changed
+python manage.py migrate --noinput
+deactivate
+sudo systemctl restart stayline-gunicorn
+
+# 4) Optional: Celery / Redis consumers if you use them
+# sudo systemctl restart stayline-celery   # example only
+
+# 5) Expo web static site (if you serve dist/ from this repo on the same machine)
+cd /var/www/stayline/skyline_booking/mobile
+# Ensure production env for the *build* (EXPO_PUBLIC_*); server files mobile/.env are not in Git.
+npm ci
+EXPO_PUBLIC_API_URL=https://staylinebooking.com/api \
+EXPO_PUBLIC_WEB_URL=https://staylinebooking.com \
+npm run web:build
+# Deploy the new dist/ to the directory Nginx uses as root (rsync/cp — match your playbook), then:
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+**Important:**
+
+- **Never `git pull` over** server-only secrets: if `.env` is tracked by mistake, fix that in Git first. Normal setup keeps `.env` gitignored; only `.env.example` is in the repo.
+- After each web deploy, **`index.html` should load a new `index-*.js` hash**; set short cache headers for `index.html` so browsers pick up new bundles.
+- If the DB lives only on the server, **migrations run on the VPS** after pull (as above).
 
 ---
 

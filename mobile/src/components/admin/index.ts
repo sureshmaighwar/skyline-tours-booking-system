@@ -1,5 +1,7 @@
 export { ColumnSelector } from "./ColumnSelector";
 export type { ColumnSelectorProps } from "./ColumnSelector";
+export { ReportColumnGrid } from "./ReportColumnGrid";
+export type { ReportColumnGridProps } from "./ReportColumnGrid";
 export {
   getColumnsForReportType,
   REPORT_TYPES_WITH_COLUMNS,

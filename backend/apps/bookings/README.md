@@ -16,21 +16,25 @@ Reservations, temporary holds, and guest reviews.
 
 ---
 
-## API (prefix: `/api/bookings/`)
+## API (prefix: `/api/reservations/`)
+
+Mounted in root URLconf as `api/reservations/`. Detail routes use integer **`pk`** (reservation id).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `` | List current user's bookings |
-| POST | `` | Create booking (sends confirmation email via Celery) |
-| GET | `<uuid>/` | Retrieve booking |
-| PATCH | `<uuid>/` | Partial update |
-| POST | `<uuid>/cancel/` | Cancel booking |
+| GET | `` | List current user's reservations |
+| POST | `` | Create reservation (sends confirmation email via Celery) |
+| POST | `create/` | Quick-create (`create_reservation`) |
+| GET | `<pk>/` | Retrieve reservation |
+| PATCH | `<pk>/` | Partial update (staff rules) |
+| POST | `<pk>/cancel/` | Cancel reservation |
+| GET | `<pk>/invoice/` | Invoice summary |
 | GET | `holds/` | List user's holds |
 | POST | `holds/` | Create hold (schedules Celery expiry) |
-| GET/POST/etc. | `holds/<id>/` | CRUD hold |
-| GET | `reviews/` | List reviews (user's bookings) |
-| POST | `reviews/` | Create review |
-| GET/PUT/PATCH/DELETE | `reviews/<id>/` | CRUD review |
+| GET/POST/etc. | `holds/<pk>/` | CRUD hold |
+| GET | `reviews/` | List reviews |
+| POST | `reviews/` | Create review (`reservation_id` in body) |
+| GET/PUT/PATCH/DELETE | `reviews/<pk>/` | CRUD review |
 
 ---
 

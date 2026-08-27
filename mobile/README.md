@@ -50,6 +50,10 @@ Edit `.env` and set:
 
 Ensure the Django API is running (see [backend/README.md](../backend/README.md)) so the app can reach auth, rooms, and bookings.
 
+### Admin dashboard — reservations & OTA
+
+Staff users can open **Admin** in the app for reservations, system health, and door locks. Booking.com–sourced reservations show OTA fields when the backend has ingested them ([BOOKING_COM_SCRAPER_INTEGRATION.md](../docs/BOOKING_COM_SCRAPER_INTEGRATION.md)).
+
 ---
 
 ## Development

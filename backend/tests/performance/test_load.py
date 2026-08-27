@@ -7,7 +7,9 @@ from rest_framework.test import APIClient
 from apps.rooms.factories import RoomFactory
 
 
-@pytest.mark.django_db
+# TransactionTestCase: threaded APIClient connections must see DB state without
+# pytest-django's default per-test atomic block (SQLite lock / visibility).
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.slow
 @pytest.mark.performance
 def test_concurrent_room_list_reads():

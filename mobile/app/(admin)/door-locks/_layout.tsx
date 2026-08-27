@@ -9,7 +9,7 @@ export default function AdminDoorLocksStackLayout() {
       screenOptions={{
         headerShown: false,
         animation: "slide_from_right",
-        contentStyle: { backgroundColor: "#f9fafb" },
+        contentStyle: { flex: 1, backgroundColor: "#f9fafb" },
       }}
     >
       <Stack.Screen name="index" />

@@ -90,6 +90,9 @@ class ReservationSerializer(serializers.ModelSerializer):
     guest_last_name = serializers.SerializerMethodField()
     newsletter_subscribed = serializers.SerializerMethodField()
     is_guest_booking = serializers.SerializerMethodField()
+    ota_extranet_url = serializers.SerializerMethodField()
+    ota_property_name = serializers.SerializerMethodField()
+    ota_room_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
@@ -103,6 +106,11 @@ class ReservationSerializer(serializers.ModelSerializer):
             "room_name",
             "platform",
             "platform_name",
+            "ota_source",
+            "ota_reservation_id",
+            "ota_extranet_url",
+            "ota_property_name",
+            "ota_room_label",
             "creation_date",
             "check_in",
             "check_out",
@@ -164,6 +172,15 @@ class ReservationSerializer(serializers.ModelSerializer):
 
     def get_is_guest_booking(self, obj):
         return obj.is_guest_booking
+
+    def get_ota_extranet_url(self, obj):
+        return obj.ota_extranet_url
+
+    def get_ota_property_name(self, obj):
+        return obj.ota_property_name
+
+    def get_ota_room_label(self, obj):
+        return obj.ota_room_label
 
     def validate(self, attrs):
         check_in = attrs.get("check_in") or getattr(self.instance, "check_in", None)
@@ -331,6 +348,11 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
     agree_to_terms = serializers.BooleanField(required=False, default=True)
     newsletter_subscription = serializers.BooleanField(required=False, default=True)
     newsletter_subscribed = serializers.BooleanField(required=False)
+    product_announcement_opt_in = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Opt in to rare product / maintenance emails (registered customers only; stored on user).",
+    )
 
     class Meta:
         model = Reservation
@@ -352,6 +374,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             "agree_to_terms",
             "newsletter_subscription",
             "newsletter_subscribed",
+            "product_announcement_opt_in",
         ]
 
     def validate(self, attrs):
@@ -388,7 +411,8 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             if not attrs["guest_first_name"]:
                 attrs["guest_first_name"] = parts[0] if parts else ""
             if not attrs["guest_last_name"]:
-                attrs["guest_last_name"] = parts[1] if len(parts) > 1 else ""
+                # Single-token names must still yield a last name for guest validation.
+                attrs["guest_last_name"] = parts[1] if len(parts) > 1 else (parts[0] if parts else "")
 
         if not is_authenticated:
             if not guest_email:
@@ -486,6 +510,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
         newsletter_subscribed = (
             sub_explicit if sub_explicit is not None else validated_data.pop("newsletter_subscription", True)
         )
+        prod_ann = bool(validated_data.pop("product_announcement_opt_in", False))
         _ = agree_to_terms
         room = validated_data.pop("room")
         check_in = validated_data.pop("check_in")
@@ -526,6 +551,7 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
                 last_name=g_last,
                 phone=guest_phone or "",
                 role=UserRole.CUSTOMER,
+                product_announcement_opt_in=prod_ann,
             )
         else:
             if not guest_email:
@@ -567,6 +593,8 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
                 reservation.pk,
                 guest_email,
             )
+        if prod_ann and user and not is_guest_booking:
+            User.objects.filter(pk=user.pk).update(product_announcement_opt_in=True)
         return reservation
 
 
@@ -631,6 +659,11 @@ class CancellationPolicySerializer(serializers.Serializer):
         else:
             note = "No refund (cancelled less than 24 hours before check-in)."
         return {"refund_percentage": float(pct * 100), "refund_amount": amount, "policy_note": note}
+
+    @staticmethod
+    def get_refund_for_booking(booking):
+        """Alias for admin / legacy callers (same as get_refund_for_reservation)."""
+        return CancellationPolicySerializer.get_refund_for_reservation(booking)
 
 
 # Backward compatibility

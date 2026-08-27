@@ -3,36 +3,58 @@
  */
 import React from "react";
 
-import { View, Text, Pressable, Share, I18nManager, StyleSheet, Platform } from "react-native";
+import {
+  View,
+  Text,
+  Pressable,
+  Share,
+  I18nManager,
+  StyleSheet,
+  Platform,
+  useWindowDimensions,
+} from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors, displayType, radius, shadows } from "@/components/ui/theme";
+import { getPublicRoomTitle } from "@/utils/roomDisplay";
+
 export interface RoomHeaderProps {
-  roomNumber: string;
   roomTypeName: string;
   roomName?: string;
+  buildingAddress?: string;
   rating?: number;
   reviewCount?: number;
   onWishlistPress?: () => void;
   isWishlisted?: boolean;
+  hideActions?: boolean;
   onReviewCountPress?: () => void;
 }
 
 export function RoomHeader({
-  roomNumber,
   roomTypeName,
   roomName,
+  buildingAddress,
   rating = 0,
   reviewCount = 0,
   onWishlistPress,
   isWishlisted = false,
+  hideActions = false,
   onReviewCountPress,
 }: RoomHeaderProps) {
   const { t } = useTranslation();
+  const { width } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
+  const isDesktop = width >= 1024;
 
-  const displayName = roomName || `${t("ui.room")} ${roomNumber}`;
+  const displayName =
+    roomName?.trim() ||
+    getPublicRoomTitle({
+      room_name: roomName,
+      room_type_name: roomTypeName !== "—" ? roomTypeName : undefined,
+      room_number: "",
+    });
 
   const handleShare = async () => {
     try {
@@ -49,7 +71,10 @@ export function RoomHeader({
     <View style={[styles.wrap, isRTL && styles.wrapRTL]}>
       <View style={[styles.topRow, isRTL && styles.topRowRTL]}>
         <View style={[styles.titleBlock, isRTL && styles.titleBlockRTL]}>
-          <Text style={styles.roomName} numberOfLines={2}>
+          <Text
+            style={[styles.roomName, { fontSize: isDesktop ? displayType.title.fontSize : 28 }]}
+            numberOfLines={2}
+          >
             {displayName}
           </Text>
           <View style={[styles.badgeWrap, isRTL && styles.badgeWrapRTL]}>
@@ -58,29 +83,36 @@ export function RoomHeader({
               <Text style={styles.badgeText}>{roomTypeName}</Text>
             </View>
           </View>
+          {buildingAddress ? (
+            <Text style={styles.address} numberOfLines={2}>
+              {buildingAddress}
+            </Text>
+          ) : null}
         </View>
-        <View style={[styles.actions, isRTL && styles.actionsRTL]}>
-          <Pressable
-            onPress={handleShare}
-            style={styles.iconBtn}
-            accessibilityLabel={t("common.share")}
-          >
-            <MaterialCommunityIcons name="share-variant" size={24} color="#1e40af" />
-          </Pressable>
-          {onWishlistPress && (
+        {!hideActions ? (
+          <View style={[styles.actions, isRTL && styles.actionsRTL]}>
             <Pressable
-              onPress={onWishlistPress}
+              onPress={handleShare}
               style={styles.iconBtn}
-              accessibilityLabel={t("rooms.wishlist")}
+              accessibilityLabel={t("common.share")}
             >
-              <MaterialCommunityIcons
-                name={isWishlisted ? "heart" : "heart-outline"}
-                size={24}
-                color={isWishlisted ? "#ec4899" : "#6b7280"}
-              />
+              <MaterialCommunityIcons name="share-variant" size={24} color={colors.primary} />
             </Pressable>
-          )}
-        </View>
+            {onWishlistPress ? (
+              <Pressable
+                onPress={onWishlistPress}
+                style={styles.iconBtn}
+                accessibilityLabel={t("rooms.wishlist")}
+              >
+                <MaterialCommunityIcons
+                  name={isWishlisted ? "heart" : "heart-outline"}
+                  size={24}
+                  color={isWishlisted ? colors.accent : colors.gray500}
+                />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       {(rating > 0 || reviewCount > 0) && (
@@ -122,15 +154,22 @@ const styles = StyleSheet.create({
   titleBlock: { flex: 1, marginRight: 12 },
   titleBlockRTL: { marginRight: 0, marginLeft: 12 },
   roomName: {
-    fontSize: 28,
     fontWeight: "800",
-    color: "#1e40af",
+    lineHeight: 38,
+    letterSpacing: -0.5,
+    color: colors.primary,
+  },
+  address: {
+    fontSize: 14,
+    color: colors.gray600,
+    marginTop: 6,
+    lineHeight: 20,
   },
   badgeWrap: { marginTop: 8 },
   badgeWrapRTL: { flexDirection: "row-reverse" },
   badge: {
     alignSelf: "flex-start",
-    backgroundColor: "#ec4899",
+    backgroundColor: colors.accent,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 999,
@@ -153,11 +192,12 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     borderWidth: 1,
-    borderColor: "#dbeafe",
-    backgroundColor: "#fff",
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     alignItems: "center",
     justifyContent: "center",
-    ...(Platform.OS === "web" ? { cursor: "pointer", boxShadow: "0 4px 10px rgba(0,0,0,0.06)" } : {}),
+    ...shadows.card,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } as object : {}),
   },
   ratingRow: {
     flexDirection: "row",

@@ -80,7 +80,7 @@ export default function AdminCustomersScreen() {
           }
           ListEmptyComponent={
             <View style={adminStyles.emptyState}>
-              <Text style={adminStyles.emptyStateText}>No customers</Text>
+              <Text style={adminStyles.emptyStateText}>{t("admin.customers_empty")}</Text>
             </View>
           }
           renderItem={({ item, index }: { item: any; index: number }) => (
@@ -108,7 +108,9 @@ export default function AdminCustomersScreen() {
       <ConfirmDialog
         visible={confirmState.visible}
         title={confirmState.isActive ? t("admin.block") : t("admin.unblock")}
-        message={confirmState.isActive ? "Block this customer?" : "Unblock this customer?"}
+        message={
+          confirmState.isActive ? t("admin.customer_block_confirm") : t("admin.customer_unblock_confirm")
+        }
         confirmLabel={confirmState.isActive ? t("admin.block") : t("admin.unblock")}
         cancelLabel={t("common.cancel")}
         onConfirm={onConfirm}

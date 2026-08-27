@@ -92,6 +92,41 @@ class Platform(models.Model):
         return self.name
 
 
+OTA_SOURCE_BOOKING_COM = "booking.com"
+
+
+class OtaRoomMapping(models.Model):
+    """
+    Map Booking.com (or other OTA) room title text to a physical Room.
+    First match wins by descending priority, then longest substring match.
+    """
+
+    platform = models.ForeignKey(
+        Platform,
+        on_delete=models.CASCADE,
+        related_name="ota_room_mappings",
+        db_column="platform_id",
+    )
+    match_substring = models.CharField(max_length=255, db_column="match_substring")
+    room = models.ForeignKey(
+        "rooms.Room",
+        on_delete=models.CASCADE,
+        related_name="ota_room_mappings",
+        db_column="room_id",
+    )
+    priority = models.PositiveSmallIntegerField(default=0, db_column="priority")
+
+    class Meta:
+        db_table = "ota_room_mappings"
+        ordering = ["-priority", "-id"]
+        indexes = [
+            models.Index(fields=["platform_id"], name="idx_ota_room_map_platform"),
+        ]
+
+    def __str__(self):
+        return f"{self.platform_id}: {self.match_substring!r} → room {self.room_id}"
+
+
 class RoomPlatform(models.Model):
     """public.room_platforms — surrogate id + unique (room_id, platform_id)."""
 
@@ -219,6 +254,20 @@ class Reservation(models.Model):
     hold = models.BooleanField(default=False, db_column="hold")
     holding_date = models.DateTimeField(null=True, blank=True, db_column="holding_date")
     held_by = models.CharField(max_length=100, blank=True, null=True, db_column="held_by")
+    ota_source = models.CharField(
+        max_length=32,
+        blank=True,
+        null=True,
+        db_column="ota_source",
+        help_text="e.g. booking.com when imported from extranet scraper",
+    )
+    ota_reservation_id = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        db_column="ota_reservation_id",
+        help_text="External reservation id (Booking res_id)",
+    )
     created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
 
@@ -229,6 +278,20 @@ class Reservation(models.Model):
             models.Index(fields=["room_id"], name="idx_reservations_room_id"),
             models.Index(fields=["platform_id"], name="idx_reservations_platform_id"),
             models.Index(fields=["check_in", "check_out"], name="idx_reservations_dates"),
+            models.Index(
+                fields=["ota_source", "ota_reservation_id"],
+                name="idx_reservations_ota_ref",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ota_source", "ota_reservation_id"],
+                name="uniq_reservation_ota_ref",
+                condition=models.Q(ota_reservation_id__isnull=False)
+                & ~models.Q(ota_reservation_id="")
+                & models.Q(ota_source__isnull=False)
+                & ~models.Q(ota_source=""),
+            ),
         ]
 
     def __str__(self):
@@ -389,6 +452,18 @@ class Reservation(models.Model):
         if self.user_id and self.user:
             return (self.user.get_full_name() or "").strip()
         return ""
+
+    @property
+    def ota_extranet_url(self):
+        return (self._guest_meta().get("ota_extranet_url") or "").strip() or None
+
+    @property
+    def ota_property_name(self):
+        return (self._guest_meta().get("ota_property_name") or "").strip() or None
+
+    @property
+    def ota_room_label(self):
+        return (self._guest_meta().get("ota_room_label") or "").strip() or None
 
     @property
     def is_guest(self):

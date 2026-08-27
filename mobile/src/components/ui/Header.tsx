@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { colors, spacing, typography } from "./theme";
 
-const BRAND_LOGO = require("../../../assets/images/logo.png");
+import { brandLogoHorizontal } from "@/constants/brandAssets";
 
 export interface HeaderProps {
   title?: string;
@@ -53,7 +53,7 @@ export function Header({
         ) : null}
         {logo && !title ? (
           <View style={styles.logoCard}>
-            <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
+            <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
           </View>
         ) : title ? (
           <Text style={styles.title} numberOfLines={1}>

@@ -87,9 +87,11 @@ From `backend/config/urls.py`:
 - `/api/auth/`
 - `/accounts/` (allauth web OAuth endpoints)
 - `/api/rooms/`
-- `/api/bookings/`
-- `/api/locks/` and `/api/door-locks/`
-- `/api/payments/`
+- `/api/reservations/`
+- `/api/locks/`
+- `/api/transactions/`
+- `/api/integrations/booking-com/ingest/`, `/api/integrations/booking-com/report/`
+- `/api/integrations/cardlock/` (CardLock ingest)
 - `/api/maintenance/`
 - `/api/admin/`
 - `/api/contact/`
@@ -187,8 +189,8 @@ Key files:
 Functional audit:
 
 - Payment list/retrieve scoped to current user’s bookings.
-- Custom actions:
-  - `/create/`, `/<uuid>/verify/`, `/<uuid>/refund/`
+- Custom actions (mounted under `/api/transactions/`):
+  - `create/` (ledger), `payments/create/` (gateway), `payments/<uuid>/verify/`, `payments/<uuid>/refund/`
 - Webhook endpoint:
   - CSRF exempt
   - optional HMAC verification
@@ -209,7 +211,7 @@ Key files:
 Functional audit:
 
 - Lock list/admin operations and user-access checks tied to active bookings.
-- Endpoints: unlock, lock, status, card register/delete, access logs, code generation.
+- Endpoints: unlock, lock, status, card register / `card/remove`, access logs, generate-code (paths use **lock** `pk`).
 - Lock control throttled.
 - Access attempts logged and broadcast via websocket groups.
 
@@ -273,9 +275,10 @@ Functional audit:
 
 - Auth: `/api/auth/*`
 - Rooms: `/api/rooms/*`
-- Bookings: `/api/bookings/*`
-- Locks: `/api/locks/*` and `/api/door-locks/*`
-- Payments: `/api/payments/*`
+- Reservations: `/api/reservations/*`
+- Locks: `/api/locks/*`
+- Payments / transactions: `/api/transactions/*`
+- Booking.com HTTP: `/api/integrations/booking-com/*`
 - Maintenance: `/api/maintenance/*`
 - Admin: `/api/admin/*`
 - Contact: `/api/contact/`

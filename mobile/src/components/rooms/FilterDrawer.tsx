@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { Modal, Button, DatePicker } from "@/components/ui";
 import { useRoomsFiltersStore, type RoomTypeKey } from "@/store/roomsStore";
+import { toYmdLocal } from "@/utils/dateYmd";
 
 import { FilterSection } from "./FilterSection";
 
@@ -178,13 +179,13 @@ export function FilterDrawer({ visible, onClose, onApply }: FilterDrawerProps) {
         <DatePicker
           label={t("booking.check_in")}
           value={checkInDate}
-          onChange={(d) => setCheckIn(d.toISOString().split("T")[0])}
+          onChange={(d) => setCheckIn(toYmdLocal(d))}
           minimumDate={new Date()}
         />
         <DatePicker
           label={t("booking.check_out")}
           value={checkOutDate}
-          onChange={(d) => setCheckOut(d.toISOString().split("T")[0])}
+          onChange={(d) => setCheckOut(toYmdLocal(d))}
           minimumDate={checkInDate}
         />
         <View style={[styles.stepperRow, isRTL && styles.stepperRowRTL]}>

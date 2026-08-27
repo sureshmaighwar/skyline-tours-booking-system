@@ -18,7 +18,7 @@ Health checks, metrics, logging, and error tracking for the backend.
 {
   "status": "ok",
   "database": "ok",
-  "timestamp": 1234567890.123
+  "timestamp": +201221232504.123
 }
 ```
 
@@ -28,7 +28,7 @@ Health checks, metrics, logging, and error tracking for the backend.
 {
   "status": "degraded",
   "database": "error",
-  "timestamp": 1234567890.123
+  "timestamp": +201221232504.123
 }
 ```
 

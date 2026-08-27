@@ -31,7 +31,7 @@ class MaintenanceSchedule(models.Model):
     )
     scheduled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
+        on_delete=models.DO_NOTHING,
         null=True,
         blank=True,
         related_name="scheduled_maintenance",

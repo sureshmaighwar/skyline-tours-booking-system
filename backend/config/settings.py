@@ -11,10 +11,43 @@ from urllib.parse import urlunparse, urlparse
 # Load .env from project root (skyline_booking/.env) if present
 from dotenv import load_dotenv
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
-load_dotenv(ROOT_DIR / ".env")
+# override=True: values in .env must win over pre-set env (e.g. systemd
+# Environment= from an old Postgres tunnel like 127.0.0.1:15432). Without this,
+# load_dotenv leaves stale POSTGRES_* in place and Django never sees the file.
+load_dotenv(ROOT_DIR / ".env", override=True)
+
+
+def _normalize_redis_localhost_on_windows() -> None:
+    """
+    Docker Desktop on Windows publishes Redis on IPv4; `localhost` may resolve to ::1 first.
+    Celery/kombu and some clients then see "connection forcibly closed" (10054) mid-read.
+    Rewrite redis://localhost → redis://127.0.0.1 for standard env keys. Disable with
+    REDIS_USE_IPV4_LOOPBACK=0 if you rely on IPv6 loopback.
+    """
+    if sys.platform != "win32":
+        return
+    if os.environ.get("REDIS_USE_IPV4_LOOPBACK", "1").lower() in ("0", "false", "no"):
+        return
+    for key in (
+        "REDIS_URL",
+        "CHANNELS_REDIS_URL",
+        "CELERY_BROKER_URL",
+        "CELERY_RESULT_BACKEND",
+    ):
+        raw = (os.environ.get(key) or "").strip()
+        if not raw:
+            continue
+        if raw.startswith("redis://localhost:"):
+            os.environ[key] = "redis://127.0.0.1:" + raw[len("redis://localhost:") :]
+        elif raw.startswith("rediss://localhost:"):
+            os.environ[key] = "rediss://127.0.0.1:" + raw[len("rediss://localhost:") :]
+
+
+_normalize_redis_localhost_on_windows()
 
 
 def _running_tests() -> bool:
@@ -30,19 +63,60 @@ def _running_tests() -> bool:
 
 # Build paths
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-change-me-in-production-use-env",
-)
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
+# SECURITY WARNING: keep the secret key used in production secret!
+# Production: DJANGO_SECRET_KEY is mandatory. Local/tests: dev-only fallback when DEBUG or tests.
+_django_secret = (os.environ.get("DJANGO_SECRET_KEY") or "").strip()
+if _django_secret:
+    SECRET_KEY = _django_secret
+elif DEBUG or _running_tests():
+    SECRET_KEY = "django-insecure-local-dev-only-not-for-production"
+else:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set to a long random value when DJANGO_DEBUG is false."
+    )
+
 # website_sync / CardLock MDB agent: Bearer token or X-Cardlock-Ingest-Key must match this value.
 CARDLOCK_INGEST_SECRET = os.environ.get("CARDLOCK_INGEST_SECRET", "").strip()
+# Optional: Django reads CardLock.mdb directly (Windows + Microsoft Access ODBC driver + pyodbc).
+CARDLOCK_DATABASE_PATH = os.environ.get("CARDLOCK_DATABASE_PATH", "").strip()
+# Never default a real vendor password in code; set CARDLOCK_DATABASE_PASSWORD in .env when needed.
+CARDLOCK_DATABASE_PASSWORD = os.environ.get("CARDLOCK_DATABASE_PASSWORD", "").strip()
+CARDLOCK_ODBC_DRIVER = os.environ.get(
+    "CARDLOCK_ODBC_DRIVER", "Microsoft Access Driver (*.mdb, *.accdb)"
+).strip()
 
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+# DJANGO_ALLOWED_HOSTS is an alias for ALLOWED_HOSTS (comma-separated). Tests need testserver.
+_allowed_raw = (os.environ.get("DJANGO_ALLOWED_HOSTS") or os.environ.get("ALLOWED_HOSTS", "")).strip()
+if _running_tests():
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+elif _allowed_raw:
+    ALLOWED_HOSTS = [h.strip() for h in _allowed_raw.split(",") if h.strip()]
+elif DEBUG:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".localhost", "host.docker.internal"]
+else:
+    raise ImproperlyConfigured(
+        "ALLOWED_HOSTS or DJANGO_ALLOWED_HOSTS must be set when DJANGO_DEBUG is false "
+        "(comma-separated, e.g. staylinebooking.com,www.staylinebooking.com)."
+    )
+
+# Nginx / another reverse proxy terminates TLS; Gunicorn sees HTTP on a unix socket or loopback.
+# Set TRUST_BEHIND_PROXY=1 and send X-Forwarded-Proto / Host from Nginx so is_secure(), CSRF, and
+# SECURE_SSL_REDIRECT behave correctly.
+_TRUST_BEHIND_PROXY = os.environ.get("TRUST_BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes")
+if _TRUST_BEHIND_PROXY:
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Nginx / another reverse proxy terminates TLS; Gunicorn sees HTTP on a unix socket or loopback.
+# Set TRUST_BEHIND_PROXY=1 and send X-Forwarded-Proto / Host from Nginx so is_secure(), CSRF, and
+# SECURE_SSL_REDIRECT behave correctly.
+_TRUST_BEHIND_PROXY = os.environ.get("TRUST_BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes")
+if _TRUST_BEHIND_PROXY:
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Application definition (accounts must be before auth for AUTH_USER_MODEL)
 INSTALLED_APPS = [
@@ -52,9 +126,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "apps.accounts",  # Before auth so accounts_user is created first
+    "apps.accounts",
     "django.contrib.auth",
-    # Third-party
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
@@ -68,7 +141,6 @@ INSTALLED_APPS = [
     "channels",
     "django_celery_beat",
     "django_celery_results",
-    # Local apps
     "apps.rooms",
     "apps.bookings",
     "apps.door_locks",
@@ -79,6 +151,7 @@ INSTALLED_APPS = [
     "apps.emails",
     "apps.core",
 ]
+
 SITE_ID = 1
 
 MIDDLEWARE = [
@@ -137,6 +210,13 @@ DATABASES = {
     }
 }
 
+if not DEBUG and not _running_tests():
+    _pg_pwd = (os.environ.get("POSTGRES_PASSWORD") or "").strip()
+    if not _pg_pwd:
+        raise ImproperlyConfigured(
+            "POSTGRES_PASSWORD must be set when DJANGO_DEBUG is false (empty passwords are not allowed in production)."
+        )
+
 def _channels_redis_url() -> str:
     """
     Django Channels must use its own Redis logical DB (default 3) so it does not clash
@@ -172,6 +252,8 @@ else:
             "LOCATION": os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                # If Redis is down or misconfigured, do not block requests for minutes; treat cache as a miss.
+                "IGNORE_EXCEPTIONS": True,
                 "CONNECTION_POOL_KWARGS": {
                     # Shorter defaults when Redis is not running (dev) avoid multi-second stalls per cache op
                     "socket_connect_timeout": int(os.environ.get("REDIS_SOCKET_CONNECT_TIMEOUT", "1")),
@@ -195,6 +277,9 @@ CELERY_RESULT_EXTENDED = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = int(os.environ.get("CELERY_TASK_TIME_LIMIT", "300"))
 CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get("CELERY_TASK_SOFT_TIME_LIMIT", "240"))
+# Celery 5.3+: retry broker connection on startup (helps transient Docker/Redis restarts).
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_RETRY = True
 
 CELERY_BEAT_SCHEDULE = {
     "release-expired-holds": {
@@ -235,6 +320,35 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+# Optional: ingest Booking.com scraper JSON on an interval (shared path with scraper output).
+_BOOKING_COM_STATE_JSON_PATH = os.environ.get("BOOKING_COM_STATE_JSON_PATH", "").strip()
+# Default 300s (5 min): scraper often writes less frequently; override via .env.
+_BOOKING_COM_INGEST_INTERVAL = float(os.environ.get("BOOKING_COM_INGEST_INTERVAL_SECONDS", "300"))
+if _BOOKING_COM_STATE_JSON_PATH:
+    CELERY_BEAT_SCHEDULE["ingest-booking-com-json"] = {
+        "task": "apps.bookings.tasks.ingest_booking_com_from_file",
+        "schedule": _BOOKING_COM_INGEST_INTERVAL,
+    }
+
+# CardLock: Stayline ingests via HTTP POST from website_sync (no MDB reader in Django).
+# Optional beat task logs ingest health (counts / last event) for monitoring. Set to 0 to disable.
+_CARDLOCK_BEAT_INTERVAL = float(os.environ.get("CARDLOCK_INGEST_BEAT_INTERVAL_SECONDS", "120"))
+if _CARDLOCK_BEAT_INTERVAL > 0:
+    CELERY_BEAT_SCHEDULE["sync-door-lock-ingest-heartbeat"] = {
+        "task": "apps.door_locks.tasks.sync_door_lock_data",
+        "schedule": _CARDLOCK_BEAT_INTERVAL,
+    }
+
+# Booking.com OTA ingest (API + management command)
+BOOKING_COM_INGEST_SECRET = os.environ.get("BOOKING_COM_INGEST_SECRET", "").strip()
+BOOKING_COM_FALLBACK_ROOM_NUMBER = os.environ.get("BOOKING_COM_FALLBACK_ROOM_NUMBER", "").strip()
+BOOKING_COM_RECONCILE_ON_INGEST = os.environ.get(
+    "BOOKING_COM_RECONCILE_ON_INGEST", "1"
+).strip() in ("1", "true", "yes")
+BOOKING_COM_STATE_JSON_PATH = _BOOKING_COM_STATE_JSON_PATH
+# Optional: path to ``scraped_reservations_report.json`` (or mount from scraper container) for GET export API.
+BOOKING_COM_SCRAPER_REPORT_PATH = os.environ.get("BOOKING_COM_SCRAPER_REPORT_PATH", "").strip()
+
 # Django Channels - Redis as channel layer (use in-memory when USE_LOCAL_CACHE=1)
 if _USE_LOCAL_CACHE:
     CHANNEL_LAYERS = {
@@ -271,16 +385,84 @@ STATICFILES_DIRS = [BASE_DIR / "static"] if (BASE_DIR / "static").exists() else 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-# Email (development: console; production: SendGrid)
+# Email (development: console; production: SendGrid API or SMTP e.g. Gmail)
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "bookings@skylinetours.com")
 SERVER_EMAIL = os.environ.get("SERVER_EMAIL", "support@skylinetours.com")
+SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "").strip()
+# SMTP (Gmail, Microsoft 365, etc.) — use App Password for Gmail when 2FA is on.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "").strip()
+EMAIL_HOST_USER = (os.environ.get("EMAIL_HOST_USER") or os.environ.get("EMAIL_USER", "")).strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() in ("true", "1", "yes")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() in ("true", "1", "yes")
+# Gmail SMTP via XOAUTH2 (same pattern as smtplib AUTH XOAUTH2 + refresh token). Optional dedicated
+# client vars so mail can use a Desktop OAuth app while social login uses a Web client.
+GMAIL_OAUTH_CLIENT_ID = (
+    os.environ.get("GMAIL_SMTP_OAUTH_CLIENT_ID")
+    or os.environ.get("GOOGLE_CLIENT_ID")
+    or os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+).strip()
+GMAIL_OAUTH_CLIENT_SECRET = (
+    os.environ.get("GMAIL_SMTP_OAUTH_CLIENT_SECRET")
+    or os.environ.get("GOOGLE_CLIENT_SECRET")
+    or os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+).strip()
+GMAIL_OAUTH_REFRESH_TOKEN = (
+    os.environ.get("GMAIL_SMTP_OAUTH_REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN", "")
+).strip()
+# IMAP is only for reading mail in an email client; Django does not use it to send. Optional reference:
+IMAP_HOST = os.environ.get("IMAP_HOST", "").strip()
+IMAP_PORT = int(os.environ.get("IMAP_PORT", "993"))
+# Where contact-form submissions are emailed (comma-separated). If unset, code falls back to ADMINS; set explicitly for production.
+_contact_raw = os.environ.get("CONTACT_ADMIN_EMAIL", "").strip()
+CONTACT_ADMIN_EMAIL = (
+    [x.strip() for x in _contact_raw.split(",") if x.strip()] if _contact_raw else None
+)
+# HTML email branding (apps/emails templates)
+EMAIL_COMPANY_NAME = os.environ.get("EMAIL_COMPANY_NAME", "Skyline Egypt Tours")
+EMAIL_COMPANY_TAGLINE = os.environ.get("EMAIL_COMPANY_TAGLINE", "Luxury stays & tours")
+EMAIL_COMPANY_ADDRESS = os.environ.get("EMAIL_COMPANY_ADDRESS", "").strip()
+EMAIL_BRAND_LOGO_URL = os.environ.get("EMAIL_BRAND_LOGO_URL", "").strip()
+EMAIL_PUBLIC_CONTACT = (
+    os.environ.get("EMAIL_PUBLIC_CONTACT", "").strip() or SERVER_EMAIL or DEFAULT_FROM_EMAIL
+)
+# Short “about us” copy shown in HTML emails (plain text; use \n for new lines in .env or a single paragraph).
+EMAIL_COMPANY_DESCRIPTION = (os.environ.get("EMAIL_COMPANY_DESCRIPTION", "") or "").replace("\\n", "\n").strip()
+# Comma-separated ops inboxes for internal alerts (e.g. new room in catalog). Empty = skip internal room emails.
+_int_alerts = os.environ.get("EMAIL_INTERNAL_ALERTS", "").strip()
+EMAIL_INTERNAL_ALERTS = [x.strip() for x in _int_alerts.split(",") if x.strip()] if _int_alerts else []
+EMAIL_NOTIFY_BOOKING_UPDATES = os.environ.get("EMAIL_NOTIFY_BOOKING_UPDATES", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+EMAIL_INTERNAL_ROOM_UPDATES = os.environ.get("EMAIL_INTERNAL_ROOM_UPDATES", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+
 EMAIL_BACKEND = os.environ.get(
     "EMAIL_BACKEND",
     "django.core.mail.backends.console.EmailBackend",
 )
-if os.environ.get("SENDGRID_API_KEY"):
+_gmail_oauth_smtp = bool(
+    GMAIL_OAUTH_REFRESH_TOKEN
+    and GMAIL_OAUTH_CLIENT_ID
+    and GMAIL_OAUTH_CLIENT_SECRET
+    and EMAIL_HOST_USER
+    and not SENDGRID_API_KEY
+    and (not EMAIL_HOST or "gmail" in EMAIL_HOST.lower())
+)
+if SENDGRID_API_KEY:
     EMAIL_BACKEND = "apps.emails.backends.SendGridBackend"
-SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "")
+elif _gmail_oauth_smtp:
+    if not EMAIL_HOST:
+        EMAIL_HOST = "smtp.gmail.com"
+    EMAIL_BACKEND = "apps.emails.smtp_oauth2.GmailOAuth2SMTPBackend"
+elif EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_ADMIN_BCC = os.environ.get("EMAIL_ADMIN_BCC", "").split(",") if os.environ.get("EMAIL_ADMIN_BCC") else []
 CANCELLATION_POLICY_URL = os.environ.get("CANCELLATION_POLICY_URL", "")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:8081")
@@ -355,11 +537,22 @@ PAYMENT_PENDING_TIMEOUT_MINUTES = int(os.environ.get("PAYMENT_PENDING_TIMEOUT_MI
 # Booking tax rate (e.g. 0.10 = 10%) applied to room total
 BOOKING_TAX_RATE = float(os.environ.get("BOOKING_TAX_RATE", "0.10"))
 
+# Bulk phone cleanup: ISO regions to try when ``User.nationality`` is empty (Egypt/GCC first).
+_phone_guess_raw = os.environ.get(
+    "PHONE_NORMALIZE_GUESS_REGIONS",
+    "EG,SA,AE,QA,KW,BH,OM,JO,LB,IQ,US,GB,IN,PK,FR,DE,ES,IT,RU,TR",
+)
+PHONE_NORMALIZE_GUESS_REGIONS = tuple(
+    x.strip().upper()
+    for x in _phone_guess_raw.split(",")
+    if len(x.strip()) == 2 and x.strip().isalpha()
+)
+
 # Default primary key field type
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Test database: SQLite in-memory when running tests (avoids empty Postgres without public.users).
-# accounts.0001 uses SeparateDatabaseAndState with empty DB ops for User — only 0000_sqlite_bootstrap
+# accounts.0001 uses SeparateDatabaseAndState with empty DB ops for User on Postgres; RunPython bootstraps SQLite tests
 # creates physical ``users`` on SQLite. Postgres test DBs must therefore use SQLite, or use external DDL.
 # Covers: RUNNING_TESTS=1, pytest, ``manage.py test``, and wrappers (e.g. ``coverage run manage.py test``).
 if _running_tests():
@@ -447,14 +640,27 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-request-id",
     "x-csrftoken",
 ]
-# CSRF trusted origins (same as CORS for form submissions from frontend)
+# CSRF trusted origins (same as CORS for form submissions from frontend / admin login)
 _csrf_origins = os.environ.get("CSRF_TRUSTED_ORIGINS", "").strip()
-CSRF_TRUSTED_ORIGINS = _csrf_origins.split(",") if _csrf_origins else [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8081",
-    "http://127.0.0.1:8081",
-]
+if _csrf_origins:
+    CSRF_TRUSTED_ORIGINS = [x.strip() for x in _csrf_origins.split(",") if x.strip()]
+elif DEBUG:
+    CSRF_TRUSTED_ORIGINS = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+    ]
+else:
+    # Production: avoid silently trusting only localhost. Prefer CSRF_TRUSTED_ORIGINS in .env;
+    # else derive from FRONTEND_URL and PAYMENT_CALLBACK_BASE_URL when they are absolute URLs.
+    _csrf_fb: list[str] = []
+    for _u in (FRONTEND_URL, PAYMENT_CALLBACK_BASE_URL):
+        _v = (_u or "").strip().rstrip("/")
+        if _v.startswith("http://") or _v.startswith("https://"):
+            if _v not in _csrf_fb:
+                _csrf_fb.append(_v)
+    CSRF_TRUSTED_ORIGINS = _csrf_fb
 # Allow Expo and custom scheme (no origin for mobile deep links)
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "false").lower() in ("true", "1", "yes")
 if not CORS_ALLOW_ALL_ORIGINS:
@@ -509,9 +715,19 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "true").lower() in ("true", "1", "yes")
+    # Behind Nginx: prefer terminating redirects at Nginx; Django redirect needs correct proxy proto.
+    _ssl_redirect_default = "false" if _TRUST_BEHIND_PROXY else "true"
+    _ssl_redirect_raw = os.environ.get("SECURE_SSL_REDIRECT", _ssl_redirect_default)
+    SECURE_SSL_REDIRECT = _ssl_redirect_raw.strip().lower() in ("true", "1", "yes")
 else:
     SECURE_SSL_REDIRECT = False
+
+# django check --deploy: W008 expects SECURE_SSL_REDIRECT=True. When TLS terminates at Nginx and
+# SECURE_SSL_REDIRECT=False (redirect only at Nginx), silence W008. Optional extra codes: env CSV.
+_silenced = [x.strip() for x in os.environ.get("DJANGO_SILENCED_SYSTEM_CHECKS", "").split(",") if x.strip()]
+if not DEBUG and _TRUST_BEHIND_PROXY and not SECURE_SSL_REDIRECT and "security.W008" not in _silenced:
+    _silenced.append("security.W008")
+SILENCED_SYSTEM_CHECKS = _silenced
 
 # Logging: request and security loggers; INFO in production, DEBUG in development
 LOGGING = {

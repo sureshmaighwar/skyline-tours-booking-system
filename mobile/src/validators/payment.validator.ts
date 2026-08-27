@@ -68,11 +68,17 @@ export const paymentCardSchema = z.object({
   name: z.string().min(2, "errors.full_name_min"),
 });
 
+/** Matches Django `GUEST_PHONE_RE` so guest checkout does not pass client then fail on POST /reservations/. */
+const GUEST_PHONE_INTL = /^\+?[1-9]\d{7,14}$/;
+
 export const guestInfoSchema = z.object({
   fullName: z.string().min(2, "errors.full_name_min").max(50, "errors.full_name_max"),
   email: z.string().email("errors.invalid_email"),
-  phone: z.string().min(8, "errors.phone_invalid"),
-  idPassport: z.string().optional(),
+  phone: z
+    .string()
+    .trim()
+    .regex(GUEST_PHONE_INTL, "errors.guest_phone_invalid"),
+  idPassport: z.string().min(5, "errors.id_passport_min").max(50, "errors.id_passport_max"),
   specialRequests: z.string().optional(),
   termsAgree: z.literal(true, { errorMap: () => ({ message: "errors.terms_required" }) }),
 });

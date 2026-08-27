@@ -19,18 +19,6 @@ import {
 } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
-import {
-  useFonts as useNotoFonts,
-  NotoNastaliqUrdu_400Regular,
-  NotoNastaliqUrdu_500Medium,
-  NotoNastaliqUrdu_700Bold,
-} from "@expo-google-fonts/noto-nastaliq-urdu";
-import {
-  useFonts as useTajawalFonts,
-  Tajawal_400Regular,
-  Tajawal_500Medium,
-  Tajawal_700Bold,
-} from "@expo-google-fonts/tajawal";
 import * as Font from "expo-font";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -51,6 +39,7 @@ import { clearTokens } from "@/services/auth.service";
 import {
   api,
   clearProactiveRefreshSchedule,
+  getApiBaseUrlResolved,
   primeAuthSession,
   rescheduleProactiveRefreshFromStorage,
   scheduleProactiveAccessRefresh,
@@ -86,6 +75,8 @@ LogBox.ignoreLogs([
   "Failed to decode downloaded font",
   "OTS parsing error",
   "invalid sfntVersion",
+  "Image: style.resizeMode is deprecated",
+  "Image: style.tintColor is deprecated",
 ]);
 
 // Force Error Boundary correctly in Expo web layout
@@ -128,17 +119,10 @@ function AppWithProviders() {
   const user = useAuthStore((s: AuthState) => s.user);
   const { i18n } = useTranslation();
 
-  const [tajawalLoaded] = useTajawalFonts({
-    Tajawal_400Regular,
-    Tajawal_500Medium,
-    Tajawal_700Bold,
-  });
-  const [notoLoaded] = useNotoFonts({
-    NotoNastaliqUrdu_400Regular,
-    NotoNastaliqUrdu_500Medium,
-    NotoNastaliqUrdu_700Bold,
-  });
-  const fontsLoaded = tajawalLoaded && notoLoaded;
+  const localeKey: LocaleFontKey = "en";
+
+  /** Arabic/Urdu script fonts removed; all locales use the system / web stack above. */
+  const fontsLoaded = true;
 
   /**
    * Web: load Material Community Icons once before any <MaterialCommunityIcons /> mounts.
@@ -173,17 +157,13 @@ function AppWithProviders() {
     return () => clearTimeout(id);
   }, []);
 
-  const locale = (() => {
-    const code = i18n.language?.split("-")[0] || "en";
-    return (code === "ar" || code === "ur" ? code : "en") as LocaleFontKey;
-  })();
   const theme = useMemo(() => {
-    const fam = FONT_FAMILIES[locale];
+    const fam = FONT_FAMILIES[localeKey];
     /** RN Paper MD3 typescale on web hardcodes Roboto → broken /Roboto-Regular.ttf fetch; remap whole scale. */
     const webStack =
       'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
     if (Platform.OS === "web") {
-      const webFamily = locale === "en" ? webStack : `${fam.regular}, ${webStack}`;
+      const webFamily = webStack;
       return {
         ...baseTheme,
         fonts: configureFonts({
@@ -201,7 +181,7 @@ function AppWithProviders() {
         bold: { fontFamily: fam.bold },
       },
     };
-  }, [locale]);
+  }, []);
 
   const appReady =
     Platform.OS === "web"
@@ -235,7 +215,7 @@ function AppWithProviders() {
   }, [appReady]);
 
   useEffect(() => {
-    setApiBaseUrl(process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000/api");
+    setApiBaseUrl(getApiBaseUrlResolved());
     setTokenGetter(() => token ?? null);
   }, [token]);
 
@@ -322,7 +302,7 @@ function AppWithProviders() {
     );
   }
 
-  const layoutRTL = isRTL(locale);
+  const layoutRTL = isRTL(i18n.language);
   const writingDirection: "rtl" | "ltr" = layoutRTL ? "rtl" : "ltr";
   const rootViewStyle: ViewStyle | ViewStyle[] =
     Platform.OS === "web"
@@ -332,7 +312,7 @@ function AppWithProviders() {
   return (
     <GoogleAuthBridge>
       <SafeAreaProvider onLayout={onLayoutRootView}>
-        <PaperProvider theme={theme}>
+        <PaperProvider theme={theme as React.ComponentProps<typeof PaperProvider>["theme"]}>
           <View style={rootViewStyle}>
             <NavigationErrorBoundary>
               <AppNavigator>
@@ -359,7 +339,7 @@ export default function RootLayout() {
           if (isRTL(locale)) I18nManager.forceRTL(true);
           else I18nManager.forceRTL(false);
         }
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 50));
       } finally {
         if (!cancelled) setI18nReady(true);
       }
@@ -396,5 +376,8 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
+    ...(Platform.OS === "web"
+      ? ({ width: "100%", maxWidth: "100%", minHeight: "100%", alignSelf: "stretch" } as ViewStyle)
+      : null),
   },
 });

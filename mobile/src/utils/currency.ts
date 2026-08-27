@@ -1,17 +1,17 @@
 /**
- * Default currency for Egypt operations (Stayline). Use formatCurrency() for all guest-facing prices.
+ * Default display currency (USD). Use formatCurrency() for all guest- and admin-facing prices.
  */
-export const APP_CURRENCY_CODE = "EGP" as const;
+export const APP_CURRENCY_CODE = "USD" as const;
 
-/** Short code for headers and compact UI (e.g. EGP). */
+/** Short code for headers and compact UI (e.g. USD). */
 export function currencyCode(): string {
   return APP_CURRENCY_CODE;
 }
 
 /**
- * Format amount in Egyptian Pounds. Uses Intl when available.
+ * Format amount in US dollars. Uses Intl when available.
  */
-export function formatCurrency(amount: number | string, locale = "en-EG"): string {
+export function formatCurrency(amount: number | string, locale = "en-US"): string {
   const n = typeof amount === "string" ? parseFloat(amount) : amount;
   if (Number.isNaN(n)) return formatCurrency(0, locale);
   try {

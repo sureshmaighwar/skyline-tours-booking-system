@@ -1,0 +1,10 @@
+__pycache__
+*.pyc
+.git
+.env
+*.md
+.pytest_cache
+output/*.json
+output/*.csv
+.booking_browser_profile
+*.log

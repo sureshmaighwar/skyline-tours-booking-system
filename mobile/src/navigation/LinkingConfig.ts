@@ -17,6 +17,7 @@ export const linkingConfig: LinkingOptions<ReactNavigation.RootParamList> = {
   config: {
     screens: {
       "(tabs)": "",
+      dashboard: "dashboard",
       "(auth)": "auth",
       "(auth)/login": "login",
       "(auth)/register": "register",

@@ -12,6 +12,7 @@ import {
   I18nManager,
   Modal,
   Image,
+  useWindowDimensions,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -21,23 +22,31 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LanguageSwitcher, MessageDialog } from "@/components/ui";
 import { colors } from "@/components/ui/theme";
+import { brandLogoHorizontal } from "@/constants/brandAssets";
+import { AdminNavDrawer } from "@/components/layout/AdminNavDrawer";
 import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
 import { clearTokens } from "@/services/auth.service";
 import { useAuthStore } from "@/store/authStore";
 import { clearRoomsFilters } from "@/store/roomsStore";
+import { edgePaddingX } from "@/styles/responsive";
 
 const HEADER_HEIGHT = 56;
-const BRAND_LOGO = require("../../../assets/images/logo.png");
+const HEADER_HEIGHT_COMPACT = 52;
 
 export function AdminHeader() {
   const router = useRouter();
   const { t } = useTranslation();
+  const { width: windowWidth } = useWindowDimensions();
+  const compact = windowWidth < 400;
+  const padH = edgePaddingX(windowWidth);
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [adminNavOpen, setAdminNavOpen] = useState(false);
   const isRTL = I18nManager.isRTL;
+  const showAdminNavMenu = windowWidth < 560;
 
   const handleLogoPress = useCallback(() => {
     const u = useAuthStore.getState().user;
@@ -67,28 +76,62 @@ export function AdminHeader() {
     "Admin";
   const paddingTop = Platform.OS === "ios" ? Math.min(insets.top, 12) : 8;
 
-  return (
-    <View style={[styles.header, { paddingTop }]}>
-      <Pressable onPress={handleLogoPress} style={styles.logoWrap} hitSlop={8}>
-        <View style={styles.logoCard}>
-          <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
-        </View>
-      </Pressable>
+  const headerH = compact ? HEADER_HEIGHT_COMPACT : HEADER_HEIGHT;
 
-      <View style={[styles.right, isRTL && styles.rightRTL]}>
-        <View style={styles.langWrap}>
+  return (
+    <View style={[styles.header, { paddingTop, paddingHorizontal: padH, minHeight: headerH }]}>
+      <View style={[styles.leftCluster, isRTL && styles.leftClusterRTL]}>
+        {showAdminNavMenu ? (
+          <Pressable
+            onPress={() => setAdminNavOpen(true)}
+            style={styles.navMenuBtn}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.open_menu")}
+          >
+            <MaterialCommunityIcons name="menu" size={26} color={colors.primary} />
+          </Pressable>
+        ) : null}
+        <Pressable
+          onPress={handleLogoPress}
+          style={styles.logoWrap}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t("common.stayline_logo", { defaultValue: "Stayline home" })}
+        >
+          <View style={[styles.logoCard, compact && styles.logoCardCompact, showAdminNavMenu && styles.logoCardWithMenu]}>
+            <Image
+              source={brandLogoHorizontal}
+              style={
+                showAdminNavMenu
+                  ? styles.logoImageWithMenu
+                  : compact
+                    ? styles.logoImageCompact
+                    : styles.logoImage
+              }
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+          </View>
+        </Pressable>
+      </View>
+
+      <View style={[styles.right, compact && styles.rightCompact, isRTL && styles.rightRTL]}>
+        <View style={[styles.langWrap, compact && styles.langWrapCompact]}>
           <LanguageSwitcher />
         </View>
-        <Pressable style={styles.iconBtn} onPress={openNotifications} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityRole="button" accessibilityLabel={t("notifications.title", { defaultValue: "Notifications" })}>
-          <MaterialCommunityIcons name="bell-outline" size={22} color={colors.gray700} />
+        <Pressable
+          style={styles.iconBtn}
+          onPress={openNotifications}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel={t("notifications.title", { defaultValue: "Notifications" })}
+        >
+          <MaterialCommunityIcons name="bell-outline" size={compact ? 20 : 22} color={colors.gray700} />
           <View style={styles.badge} />
         </Pressable>
-        <Pressable
-          style={styles.profileBtn}
-          onPress={() => setMenuOpen(true)}
-          hitSlop={8}
-        >
-          <MaterialCommunityIcons name="account-circle-outline" size={28} color={colors.primary} />
+        <Pressable style={styles.profileBtn} onPress={() => setMenuOpen(true)} hitSlop={8}>
+          <MaterialCommunityIcons name="account-circle-outline" size={compact ? 26 : 28} color={colors.primary} />
         </Pressable>
       </View>
 
@@ -116,6 +159,8 @@ export function AdminHeader() {
         variant="info"
         onDismiss={() => setNotificationsOpen(false)}
       />
+
+      <AdminNavDrawer visible={adminNavOpen} onClose={() => setAdminNavOpen(false)} />
     </View>
   );
 }
@@ -125,11 +170,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    height: HEADER_HEIGHT,
-    paddingHorizontal: 16,
     backgroundColor: colors.white,
     borderBottomWidth: 1,
     borderBottomColor: colors.gray100,
+  },
+  leftCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  leftClusterRTL: { flexDirection: "row-reverse" },
+  navMenuBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: "center",
+    alignItems: "center",
   },
   logoWrap: {
     flexDirection: "row",
@@ -141,20 +198,37 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxHeight: HEADER_HEIGHT - 8,
+    flexShrink: 0,
+    justifyContent: "center",
     ...(Platform.OS === "web"
-      ? { boxShadow: "0 3px 12px rgba(0,0,0,0.1)" }
+      ? { boxShadow: "0 3px 12px rgba(0,0,0,0.08)" }
       : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 5 }),
   },
-  logoImage: { width: 176, height: 62 },
+  logoCardCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    maxHeight: HEADER_HEIGHT_COMPACT - 6,
+  },
+  logoCardWithMenu: {
+    paddingHorizontal: 6,
+    maxWidth: 140,
+  },
+  /** Horizontal Stayline mark — `resizeMode: contain` keeps aspect ratio */
+  logoImage: { width: 188, height: 44, flexShrink: 0 },
+  logoImageCompact: { width: 132, height: 34, flexShrink: 0 },
+  logoImageWithMenu: { width: 120, height: 30, flexShrink: 0 },
   right: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
   rightRTL: { flexDirection: "row-reverse" },
+  rightCompact: { gap: 6 },
   langWrap: { minWidth: 48 },
+  langWrapCompact: { minWidth: 40, maxWidth: 72 },
   iconBtn: { position: "relative" },
   badge: {
     position: "absolute",

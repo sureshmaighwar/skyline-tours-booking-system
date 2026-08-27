@@ -28,6 +28,8 @@ class TestBookingFlow:
                         "email": email,
                         "password": "SecurePass123!",
                         "password_confirm": "SecurePass123!",
+                        "first_name": "Flow",
+                        "last_name": "User",
                     },
                     format="json",
                 )
@@ -43,7 +45,7 @@ class TestBookingFlow:
 
         from apps.rooms.factories import RoomFactory
 
-        room = RoomFactory(status="available")
+        room = RoomFactory()
         check_in = timezone.now().date() + timedelta(days=10)
         check_out = check_in + timedelta(days=2)
         with patch("apps.emails.tasks.send_booking_confirmation") as m:

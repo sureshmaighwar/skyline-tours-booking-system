@@ -1,0 +1,18 @@
+[Unit]
+Description=Stayline Daphne ASGI (WebSockets on 8002 — do not use 8001)
+After=network.target redis-server.service stayline-gunicorn.service
+
+[Service]
+Type=simple
+User=stayline
+Group=www-data
+WorkingDirectory=/var/www/stayline/skyline_booking/backend
+Environment=PATH=/var/www/stayline/skyline_booking/backend/.venv/bin
+EnvironmentFile=-/var/www/stayline/skyline_booking/.env
+ExecStart=/var/www/stayline/skyline_booking/backend/.venv/bin/daphne \
+    -b 127.0.0.1 -p 8002 config.asgi:application
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

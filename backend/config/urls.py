@@ -8,10 +8,13 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 from config.views import health, metrics
+from apps.bookings.integrations_views import BookingComIngestView, BookingComScraperReportView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", health),
+    path("api/integrations/booking-com/ingest/", BookingComIngestView.as_view()),
+    path("api/integrations/booking-com/report/", BookingComScraperReportView.as_view()),
     path("metrics/", metrics),
     path("api/auth/", include("apps.accounts.urls")),
     path("oauth/", include("social_django.urls", namespace="social")),

@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 class TokenRefreshThrottle(CacheResilientThrottleMixin, AnonRateThrottle):
+    """Uses ``REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['token_refresh']`` (same as other auth throttles)."""
+
     scope = "token_refresh"
-    rate = "5/m"
 
 
 def _log_token_refresh_failure(message: str) -> None:

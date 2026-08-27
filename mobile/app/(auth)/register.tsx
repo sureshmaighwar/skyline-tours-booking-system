@@ -13,6 +13,7 @@ import {
   Pressable,
   I18nManager,
   StyleSheet,
+  Image,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -22,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Header } from "@/components/layout/Header";
 import { Input, Button, Toast, PhoneInput, FadeInView } from "@/components/ui";
-import { DEFAULT_COUNTRY } from "@/data/countries";
+import { COUNTRIES, DEFAULT_COUNTRY } from "@/data/countries";
 import { register as apiRegister } from "@/services/auth.service";
 import { linkGuestReservationToAccount } from "@/services/reservations.service";
 import type { AuthState } from "@/shared";
@@ -30,6 +31,7 @@ import { useAuthStore } from "@/store/authStore";
 import { trackEvent } from "@/utils/analytics";
 import { validateRegister, getPasswordStrength } from "@/validators/auth.validator";
 import { getAuthenticatedHomeRoute } from "@/config/dashboard.config";
+import { brandLogoHorizontal } from "@/constants/brandAssets";
 
 const FormWrapper =
   Platform.OS === "web"
@@ -147,10 +149,12 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
+      const countryFromDial = COUNTRIES.find((c) => c.dialCode === dialCode);
       const result = await apiRegister({
         full_name: validation.data.full_name,
         email: validation.data.email,
         phone: validation.data.phone || undefined,
+        phone_country_code: countryFromDial?.code,
         password: validation.data.password,
         terms_agree: validation.data.terms_agree,
         marketing_emails: validation.data.marketing_emails,
@@ -206,6 +210,10 @@ export default function RegisterScreen() {
       setToast({ message, variant: "error" });
       if (messageKey === "errors.email_exists") {
         setErrors((e) => ({ ...e, email: "errors.email_exists" }));
+      } else if (messageKey === "errors.phone_exists") {
+        setErrors((e) => ({ ...e, phone: "errors.phone_exists" }));
+      } else if (messageKey === "errors.phone_invalid") {
+        setErrors((e) => ({ ...e, phone: "errors.phone_invalid" }));
       } else if (messageKey === "errors.weak_password") {
         setErrors((e) => ({ ...e, password: "errors.weak_password" }));
       } else if (messageKey === "errors.validation_failed") {
@@ -226,11 +234,8 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.logoRow}>
-          <View style={[styles.logoInner, isRTL && styles.logoInnerRTL]}>
-            <View style={[styles.logoIconWrap, isRTL && styles.logoIconWrapRTL]}>
-              <MaterialCommunityIcons name="window-closed-variant" size={36} color="#1e40af" />
-            </View>
-            <Text style={styles.logoText}>Stay<Text style={styles.logoAccent}>l</Text>ine</Text>
+          <View style={[styles.logoCard, isRTL && styles.logoInnerRTL]}>
+            <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" accessibilityIgnoresInvertColors />
           </View>
         </View>
 
@@ -347,10 +352,26 @@ export default function RegisterScreen() {
               <View style={[styles.checkbox, termsAgree && styles.checkboxChecked, isRTL && styles.checkboxRTL]}>
                 {termsAgree && <MaterialCommunityIcons name="check" size={14} color="#fff" />}
               </View>
-              <View style={styles.termsTextRow}>
+              <View style={[styles.termsTextRow, { flexWrap: "wrap" }]}>
                 <Text style={styles.termsPrefix}>{t("auth.terms_agree_prefix")}</Text>
-                <Pressable onPress={() => router.push("/(auth)/terms")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })} accessibilityRole="link" accessibilityLabel={t("auth.terms_link")}>
+                <Pressable
+                  onPress={() => router.push("/(tabs)/policies/terms")}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+                  accessibilityRole="link"
+                  accessibilityLabel={t("auth.terms_link")}
+                >
                   <Text style={styles.termsLink}>{t("auth.terms_link")}</Text>
+                </Pressable>
+                <Text style={styles.termsPrefix}>{t("auth.terms_and_privacy_mid")}</Text>
+                <Pressable
+                  onPress={() => router.push("/(tabs)/policies/privacy")}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+                  accessibilityRole="link"
+                  accessibilityLabel={t("auth.privacy_link_label")}
+                >
+                  <Text style={styles.termsLink}>{t("auth.privacy_link_label")}</Text>
                 </Pressable>
               </View>
               {errors.terms_agree ? <Text style={styles.errorText}>{t(errors.terms_agree)}</Text> : null}
@@ -441,20 +462,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40 },
   logoRow: { alignItems: "center", marginBottom: 20 },
-  logoInner: { flexDirection: "row", alignItems: "center" },
-  logoInnerRTL: { flexDirection: "row-reverse" },
-  logoIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: "rgba(30,64,175,0.1)",
+  logoCard: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
+    maxWidth: 320,
+    width: "100%",
   },
-  logoIconWrapRTL: { marginRight: 0, marginLeft: 12 },
-  logoText: { fontSize: 24, fontWeight: "800", color: "#1e40af" },
-  logoAccent: { color: "#64748b" },
+  logoInnerRTL: { alignSelf: "stretch" },
+  logoImage: { width: 260, height: 72 },
   hero: { marginBottom: 20 },
   heroTitle: { fontSize: 22, fontWeight: "700", color: "#0f172a", textAlign: "center", marginBottom: 8 },
   heroSubtitle: { fontSize: 14, color: "#64748b", textAlign: "center" },

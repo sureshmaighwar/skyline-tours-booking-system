@@ -1,8 +1,13 @@
 """
 Celery tasks for bookings: release holds; email tasks delegated to apps.emails.
 """
+import logging
+import os
+
 from celery import shared_task
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 
 @shared_task
@@ -58,3 +63,38 @@ def send_booking_reminder_emails():
     """Delegate to apps.emails.tasks (kept for backwards compatibility)."""
     from apps.emails.tasks import send_booking_reminder
     return send_booking_reminder()
+
+
+@shared_task(bind=True, max_retries=3)
+def ingest_booking_com_from_file(self):
+    """
+    Poll ``BOOKING_COM_STATE_JSON_PATH`` (same file the scraper updates) and ingest.
+
+    Scheduled by Celery Beat when ``BOOKING_COM_STATE_JSON_PATH`` is set (see ``config.settings``).
+    Retries on failure (e.g. file temporarily locked) with a 5-minute backoff.
+    """
+    from django.conf import settings
+
+    path = getattr(settings, "BOOKING_COM_STATE_JSON_PATH", "") or ""
+    path = path.strip()
+    if not path:
+        return {"skipped": True, "reason": "BOOKING_COM_STATE_JSON_PATH not set"}
+
+    if not os.path.isfile(path):
+        logger.warning("Booking.com state JSON not found yet: %s", path)
+        return {"skipped": True, "reason": "file not found", "path": path}
+
+    from apps.bookings.ota_booking_com import ingest_bookings_state_file
+
+    try:
+        result = ingest_bookings_state_file(path)
+        logger.info(
+            "ingest_booking_com_from_file ok: created=%s updated=%s errors=%s",
+            result.get("created"),
+            result.get("updated"),
+            result.get("errors"),
+        )
+        return result
+    except Exception as exc:
+        logger.exception("ingest_booking_com_from_file failed for %s", path)
+        raise self.retry(exc=exc, countdown=300) from exc

@@ -1,0 +1,40 @@
+# Copy to /etc/nginx/sites-available/stayline (adjust paths and server_name).
+# Gunicorn must listen on the same unix socket path. Nginx must pass proxy headers
+# so Django sees HTTPS and the public Host (fixes CSRF / secure cookies behind TLS).
+
+upstream stayline_backend {
+    server unix:/var/www/stayline/skyline_booking/backend/gunicorn.sock fail_timeout=0;
+}
+
+server {
+    listen 80;
+    server_name staylinebooking.com www.staylinebooking.com;
+
+    client_max_body_size 50M;
+    access_log /var/log/nginx/stayline_access.log;
+    error_log /var/log/nginx/stayline_error.log warn;
+
+    location /static/ {
+        alias /var/www/stayline/skyline_booking/backend/staticfiles/;
+    }
+
+    location /media/ {
+        alias /var/www/stayline/skyline_booking/backend/media/;
+    }
+
+    location / {
+        proxy_pass http://stayline_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+}
+
+# After TLS certificates (e.g. certbot), add a second server block for 443 that
+# includes ssl_certificate / ssl_certificate_key and the same location / proxy_*.

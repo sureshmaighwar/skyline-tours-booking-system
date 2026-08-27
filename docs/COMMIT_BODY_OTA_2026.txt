@@ -1,0 +1,64 @@
+feat: Booking.com OTA ingest, CardLock auto-sync, admin & mobile updates (Apr 2026)
+
+BOOKINGS — OTA (Booking.com)
+- ota_booking_com.py: ingest service mapping scraper JSON to Reservation and guest metadata.
+- integrations_views.py: authenticated HTTP ingest endpoint for scraper POST payloads.
+- tasks.py: Celery task ingest_booking_com_from_file; Beat schedule when BOOKING_COM_STATE_JSON_PATH is set.
+- management/commands: sync_booking_com, run_booking_com_watcher, ingest_booking_com_json for CLI and workflows.
+- migrations/0005_ota_booking_com.py: schema for OTA fields and related mappings.
+- models.py, admin.py, serializers.py: OTA columns, admin list/detail, API exposure.
+
+DOOR LOCKS — CardLock (HTTP + optional MDB)
+- tasks.py: sync_door_lock_data (heartbeat plus optional RoomInfo ODBC poll).
+- cardlock_mdb_poll.py: MDB read when CARDLOCK_DATABASE_PATH is set (Windows/pyodbc).
+- management/commands/sync_cardlock_mdb.py: manual MDB sync.
+- migrations/0002_create_lock_tables_if_missing.py: create door_lock tables on legacy DBs.
+- admin_api.py, admin.py, urls.py: ingest API and admin wiring.
+- scripts/door_lock_sync_service.py: optional standalone sync helper.
+
+CONFIG / INTEGRATIONS
+- settings.py: BOOKING_COM_*, CARDLOCK_*, Celery beat entries for ingest and door-lock heartbeat.
+- urls.py: routes for Booking.com and CardLock integration views.
+- requirements.txt: dependencies including pyodbc where required for MDB.
+
+ACCOUNTS / CONTACT
+- accounts/migrations: remove 0000_sqlite_bootstrap; streamline 0001_initial for PostgreSQL-first flow.
+- contact/migrations/0002_*: Meta/options alignment for admin.
+
+ADMIN APP
+- filters.py, serializers.py, views.py: reservation filters, serializers, and view updates for OTA and health.
+
+MOBILE
+- Admin reservations list/detail: OTA-friendly fields and navigation.
+- Booking detail, layouts, Header, MobileNavDrawer, navConfig: navigation and OTA URLs.
+- ReservationCard, types, admin.service, reservations.service: types and API calls.
+- openExternalUrl.ts: safe opening of extranet links.
+- i18n en/ar/ur: new strings.
+
+DOCUMENTATION & OPS
+- BOOKING_COM_AUTO_SYNC.md, BOOKING_COM_SCRAPER_INTEGRATION.md, DOOR_LOCK_AUTO_SYNC.md (cross-links to AUTO_SYNC_QUICKSTART).
+- AUTO_SYNC_QUICKSTART.md, AUTO_SYNC_MONITORING.md: setup and monitoring.
+- DOCUMENTATION_MAP.md; docs/README.md: index (Booking.com + CardLock rows; deduped GIT_PUSH entries).
+- GIT_PUSH_GUIDE.md: Fast path section for push_to_github.bat and COMMIT_BODY_OTA_2026.txt.
+- COMMIT_MANIFEST_2026-04-14.md: commit and push instructions.
+- docker-compose.sync.yml: optional overlay mounting scraper JSON for containers.
+- README.md (skyline_booking + parent Room-Booking): OTA row, push instructions, doc links.
+- mobile/README.md: Admin & OTA subsection.
+- backend/apps/README.md: OTA/CardLock notes in app table.
+
+SCRIPTS (repo root skyline_booking/scripts/)
+- setup_auto_sync.sh, setup_auto_sync.bat, auto_sync.env.snippet: environment template and setup checks.
+- windows/*.bat, create_scheduled_tasks.ps1: Task Scheduler wrappers for manage.py sync commands.
+- scripts/README.md: index of helper scripts.
+
+REPO ROOT
+- push_to_github.bat: optional one-step git add, commit -F docs/COMMIT_BODY_OTA_2026.txt, push origin main.
+- git_helper.py: run `python git_helper.py <git-args>` when the shell cannot `cd` into a path containing apostrophes.
+
+DOCUMENTATION UPDATES
+- docs/COMMIT_BODY_OTA_2026.txt: full commit message for git commit -F.
+- docs/GIT_PUSH_GUIDE.md, DOCUMENTATION_MAP.md, docs/README.md: push instructions and index entries.
+- backend/README.md, README.md (project): integrations, scripts, docker-compose.sync.yml in tree.
+
+ENV
+- .env.example: BOOKING_COM_*, CARDLOCK_*, Redis/Celery variables for auto-sync.

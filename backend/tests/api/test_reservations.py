@@ -23,7 +23,7 @@ class TestReservationAPI:
         assert r.status_code == status.HTTP_200_OK
 
     def test_create(self, authenticated_client):
-        room = RoomFactory(status="available")
+        room = RoomFactory()
         check_in = timezone.now().date() + timedelta(days=3)
         check_out = check_in + timedelta(days=2)
         with patch("apps.emails.tasks.send_booking_confirmation") as m:

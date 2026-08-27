@@ -21,6 +21,7 @@ django-redis>=5.4,<6
 asgiref>=3.7,<4
 # Utils
 python-dotenv>=1.0,<2
+phonenumbers>=8.13,<10
 # OAuth (Google id_token verification)
 google-auth>=2.27,<3
 # django-allauth for OAuth (web flows; API uses token-based /api/auth/google and /api/auth/facebook)
@@ -34,8 +35,11 @@ requests>=2.31,<3
 # Door locks: encryption, MQTT
 cryptography>=42.0,<43
 paho-mqtt>=2.0,<3
-# Admin reports export
+# CardLock: optional direct MDB polling on Windows (Microsoft Access Database Engine + ODBC)
+pyodbc>=5.0,<6
+# Admin reports export & Booking.com .xls imports (legacy Excel binary)
 openpyxl>=3.1,<4
+xlrd==1.2.0
 reportlab>=4.0,<5
 # Email (SendGrid)
 sendgrid>=6.11,<7

@@ -6,7 +6,7 @@ import React, { useCallback } from "react";
 import { View, Text, Pressable, ScrollView, StyleSheet, I18nManager } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter, type Href } from "expo-router";
+import { useRouter } from "expo-router";
 
 import { getMenuItemsForRole, resolveRoleFromUser } from "@/config/dashboard.config";
 import { useAuthStore } from "@/store/authStore";
@@ -47,7 +47,7 @@ export function RoleMenu({ variant = "vertical" }: RoleMenuProps) {
 
   const onNavigate = useCallback(
     (path: string) => {
-      router.push(path as Href);
+      router.push(path as Parameters<typeof router.push>[0]);
     },
     [router]
   );

@@ -5,6 +5,7 @@ import logging
 import threading
 from django.conf import settings
 from django.contrib.auth import get_user_model, authenticate
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -51,6 +52,36 @@ from social_django.utils import load_backend, load_strategy
 User = get_user_model()
 logger = logging.getLogger(__name__)
 security_logger = logging.getLogger("security")
+
+
+def _queue_verification_email(user_id: int, token: str) -> None:
+    """Queue verification email; fallback to thread if Celery broker unavailable."""
+    try:
+        account_tasks.send_verification_email.delay(user_id, token)
+    except Exception:
+        def _run():
+            try:
+                account_tasks.send_verification_email.apply(args=(user_id, token))
+            except Exception as e:
+                logger.warning("Verification email failed for user_id=%s: %s", user_id, e)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+
+def _queue_password_reset_email(user_id: int, token: str, *, is_booking_com_import: bool = False) -> None:
+    try:
+        account_tasks.send_password_reset_email.delay(user_id, token, is_booking_com_import=is_booking_com_import)
+    except Exception:
+        def _run():
+            try:
+                account_tasks.send_password_reset_email.apply(
+                    args=(user_id, token),
+                    kwargs={"is_booking_com_import": is_booking_com_import},
+                )
+            except Exception as e:
+                logger.warning("Password reset email failed for user_id=%s: %s", user_id, e)
+
+        threading.Thread(target=_run, daemon=True).start()
 
 
 def _oauth_error_response(detail: str, status_code, *, provider: str, request, user=None, log_message: str | None = None):
@@ -111,46 +142,61 @@ class RegisterView(APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        user = ser.save()
-        token = create_email_verification_token(user)
-        # Queue emails; never let email failures cause 500 — registration always succeeds
+        # One atomic unit: if JWT/profile serialization fails, roll back user + verification row
+        # so the client never sees "network error" while a stray account was created.
         try:
-            self._send_verification_email(user.pk, token)
+            with transaction.atomic():
+                user = ser.save()
+                token = create_email_verification_token(user)
+                refresh = RefreshToken.for_user(user)
+                access = str(refresh.access_token)
+                refresh_s = str(refresh)
+                u = user_auth_dict(user)
+                profile = ProfileSerializer(user).data
+                payload = {
+                    "success": True,
+                    "message": "Registration successful. Please check your email for verification.",
+                    "access": access,
+                    "refresh": refresh_s,
+                    "user": u,
+                    "data": {
+                        "user": profile,
+                        "email": user.email,
+                        "tokens": {"access": access, "refresh": refresh_s},
+                    },
+                }
+                if getattr(settings, "DEBUG", False):
+                    payload["data"] = {**payload["data"], "verification_token": token}
+        except IntegrityError:
+            logger.warning("Registration integrity error (duplicate email/username)", exc_info=True)
+            return Response(
+                {
+                    "success": False,
+                    "message": "An account with this email already exists.",
+                    "errors": {
+                        "email": ["An account with this email already exists. Please sign in instead."],
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as e:
+            logger.exception("Registration failed after validation: %s", e)
+            return Response(
+                {
+                    "success": False,
+                    "message": "Registration could not be completed. Please try again in a moment.",
+                    "errors": {"non_field_errors": ["Server error during sign-up. Please try again."]},
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Queue emails after commit; failures must not change HTTP outcome
+        try:
+            _queue_verification_email(user.pk, token)
             self._send_welcome_email(user.pk)
         except Exception as e:
             logger.warning("Registration emails could not be sent for user %s: %s", user.pk, e, exc_info=True)
-        refresh = RefreshToken.for_user(user)
-        access = str(refresh.access_token)
-        refresh_s = str(refresh)
-        u = user_auth_dict(user)
-        profile = ProfileSerializer(user).data
-        payload = {
-            "success": True,
-            "message": "Registration successful. Please check your email for verification.",
-            "access": access,
-            "refresh": refresh_s,
-            "user": u,
-            "data": {
-                "user": profile,
-                "email": user.email,
-                "tokens": {"access": access, "refresh": refresh_s},
-            },
-        }
-        if getattr(settings, "DEBUG", False):
-            payload["data"] = {**payload["data"], "verification_token": token}
         return Response(payload, status=status.HTTP_201_CREATED)
-
-    def _send_verification_email(self, user_id, token):
-        """Queue verification email. If broker is down, run in thread so response is not blocked."""
-        try:
-            account_tasks.send_verification_email.delay(user_id, token)
-        except Exception:
-            def _run():
-                try:
-                    account_tasks.send_verification_email.apply(args=(user_id, token))
-                except Exception as e:
-                    logger.warning("Verification email failed for user_id=%s: %s", user_id, e)
-            threading.Thread(target=_run, daemon=True).start()
 
     def _send_welcome_email(self, user_id):
         """Queue welcome email. If broker is down, run in thread so response is not blocked."""
@@ -193,6 +239,25 @@ class LoginView(APIView):
         user = ser.validated_data["user"]
         email = ser.validated_data["email_normalized"]
         clear_failed_logins(email)
+        ap = getattr(user, "auth_provider", None) or AuthProvider.EMAIL.value
+        if ap == AuthProvider.BOOKING_COM.value and not getattr(user, "is_verified", False):
+            reset_token = create_password_reset_token(user)
+            try:
+                _queue_password_reset_email(user.pk, reset_token, is_booking_com_import=True)
+            except Exception as e:
+                logger.warning("Password reset email could not be queued for user %s: %s", user.pk, e)
+            return Response(
+                {
+                    "success": False,
+                    "requires_password_reset": True,
+                    "message": (
+                        "Please set a new password to access your account. "
+                        "A password reset link has been sent to your email."
+                    ),
+                    "email": user.email,
+                },
+                status=status.HTTP_200_OK,
+            )
         return Response(
             get_tokens_for_user(user, message="Login successful"),
             status=status.HTTP_200_OK,
@@ -303,6 +368,37 @@ class VerifyEmailView(APIView):
         )
 
 
+class ResendVerificationView(APIView):
+    """
+    POST /resend-verification - queue a new verification email for an unverified account.
+    Same privacy pattern as forgot-password: uniform 200 response (no email enumeration).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetThrottle]
+
+    def post(self, request):
+        ser = PasswordResetRequestSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        email = ser.validated_data["email"].lower().strip()
+        payload = {
+            "success": True,
+            "message": "If an account exists with this email and is not yet verified, a verification link has been sent.",
+        }
+        try:
+            user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            return Response(payload, status=status.HTTP_200_OK)
+        if getattr(user, "is_verified", False):
+            return Response(payload, status=status.HTTP_200_OK)
+        token = create_email_verification_token(user)
+        try:
+            _queue_verification_email(user.pk, token)
+        except Exception as e:
+            logger.warning("Resend verification email could not be queued for user %s: %s", user.pk, e, exc_info=True)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 class PasswordResetRequestView(APIView):
     """POST /forgot-password - send reset email via Celery."""
     permission_classes = [AllowAny]
@@ -320,7 +416,8 @@ class PasswordResetRequestView(APIView):
         except User.DoesNotExist:
             return Response(payload, status=status.HTTP_200_OK)
         token = create_password_reset_token(user)
-        account_tasks.send_password_reset_email.delay(user.pk, token)
+        is_booking = getattr(user, "auth_provider", None) == AuthProvider.BOOKING_COM.value
+        account_tasks.send_password_reset_email.delay(user.pk, token, is_booking_com_import=is_booking)
         if getattr(settings, "DEBUG", False):
             payload["reset_token"] = token
         return Response(payload, status=status.HTTP_200_OK)
@@ -341,7 +438,13 @@ class PasswordResetConfirmView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         user.set_password(ser.validated_data["new_password"])
-        user.save(update_fields=["password_hash"])
+        update_fields = ["password_hash"]
+        if getattr(user, "auth_provider", None) == AuthProvider.BOOKING_COM.value:
+            user.auth_provider = AuthProvider.EMAIL.value
+            update_fields.append("auth_provider")
+        user.is_verified = True
+        update_fields.append("is_verified")
+        user.save(update_fields=update_fields)
         return Response({"message": "Password has been reset."})
 
 

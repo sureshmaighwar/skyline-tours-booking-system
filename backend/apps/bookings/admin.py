@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Booking, BookingHold, Review, Platform
+from .models import Booking, BookingHold, Review, Platform, OtaRoomMapping
 
 
 # RoomPlatform has a composite primary key (room_id, platform_id). Django admin cannot
@@ -13,11 +13,32 @@ class PlatformAdmin(admin.ModelAdmin):
     search_fields = ("name",)
 
 
+@admin.register(OtaRoomMapping)
+class OtaRoomMappingAdmin(admin.ModelAdmin):
+    list_display = ("id", "platform", "match_substring", "room", "priority")
+    list_filter = ("platform",)
+    search_fields = ("match_substring", "room__room_number")
+    raw_id_fields = ("room",)
+
+
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ("id", "room", "user", "check_in", "check_out", "total_payment", "actually_paid", "canceled", "confirmed", "hold")
-    list_filter = ("canceled", "confirmed", "hold")
-    search_fields = ("user__email", "user__username")
+    list_display = (
+        "id",
+        "room",
+        "user",
+        "ota_source",
+        "ota_reservation_id",
+        "check_in",
+        "check_out",
+        "total_payment",
+        "actually_paid",
+        "canceled",
+        "confirmed",
+        "hold",
+    )
+    list_filter = ("canceled", "confirmed", "hold", "ota_source")
+    search_fields = ("user__email", "user__username", "ota_reservation_id", "notes")
     date_hierarchy = "check_in"
     raw_id_fields = ("user", "room", "platform")
 

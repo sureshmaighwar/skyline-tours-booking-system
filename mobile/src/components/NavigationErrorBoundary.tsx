@@ -4,6 +4,7 @@
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { View, Text, StyleSheet, Button } from "react-native";
+import { useIncidentStore } from "@/store/incidentStore";
 
 interface Props {
   children: ReactNode;
@@ -34,7 +35,21 @@ export class NavigationErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     if (isLikelyExtensionOrDevToolsError(error)) return;
-    console.error("NavigationErrorBoundary:", error, info.componentStack);
+    try {
+      useIncidentStore.getState().addIncident({
+        type: "API",
+        endpoint: "ui/navigation",
+        status: null,
+        message: error.message || "Navigation render error",
+        timestamp: new Date().toISOString(),
+        resolved: false,
+      });
+    } catch {
+      /* ignore monitoring failures */
+    }
+    if (__DEV__) {
+      console.error("NavigationErrorBoundary:", error, info.componentStack);
+    }
   }
 
   render() {

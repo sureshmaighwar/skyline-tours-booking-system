@@ -85,6 +85,8 @@ export interface Room {
   deactivation_date?: string | null;
   created_at?: string;
   updated_at?: string;
+  /** From `RoomListSerializer.display_name` */
+  display_name?: string | null;
 }
 
 /** `ReservationSerializer` + list nested `room`. */
@@ -124,14 +126,20 @@ export interface Reservation {
   guest_last_name?: string | null;
   newsletter_subscribed?: boolean;
   is_guest_booking?: boolean;
+  /** Booking.com / OTA import (when set, links to extranet in admin) */
+  ota_source?: string | null;
+  ota_reservation_id?: string | null;
+  ota_extranet_url?: string | null;
+  ota_property_name?: string | null;
+  ota_room_label?: string | null;
   /** List serializer may expose ids with legacy names */
   user_id?: number | null;
   room_id?: number;
   platform_id?: number | null;
 }
 
-/** List endpoint adds nested `room`. */
-export type ReservationWithRoom = Reservation & { room?: Room };
+/** List endpoint may return `room` as id or nested `Room` object. */
+export type ReservationWithRoom = Omit<Reservation, "room"> & { room: number | Room };
 
 /** Full transaction log row from `TransactionLogSerializer`. */
 export interface TransactionLog {

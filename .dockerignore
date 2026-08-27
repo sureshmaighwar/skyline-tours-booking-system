@@ -9,8 +9,11 @@
 *.md
 docs/
 node_modules
-mobile/
-shared/
+# Frontend image build (docker/frontend) needs mobile/ + shared/ — exclude heavy paths only
+mobile/node_modules
+mobile/dist
+mobile/.expo
+shared/node_modules
 .venv
 venv
 __pycache__

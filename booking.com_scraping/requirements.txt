@@ -1,0 +1,7 @@
+beautifulsoup4
+python-dotenv
+requests
+browser-cookie3
+cryptography
+pywin32
+playwright

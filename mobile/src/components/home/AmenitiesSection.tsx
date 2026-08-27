@@ -68,8 +68,9 @@ export function AmenitiesSection() {
 
 const styles = StyleSheet.create({
   section: {
-    backgroundColor: "#f8fafc",
-    paddingVertical: 48,
+    backgroundColor: "#fafbfc",
+    paddingTop: 52,
+    paddingBottom: 52,
     maxWidth: "100%",
   },
   sectionRTL: {
@@ -77,10 +78,11 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
-    fontWeight: "700",
-    color: "#111827",
+    fontWeight: "800",
+    color: "#0f172a",
     textAlign: "center",
     marginBottom: 32,
+    letterSpacing: -0.3,
   },
   grid: {
     justifyContent: "space-between",
@@ -100,12 +102,12 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#111827",
+    color: "#0f172a",
     marginBottom: 6,
   },
   cardDesc: {
     fontSize: 14,
-    color: "#6b7280",
+    color: "#475569",
     lineHeight: 20,
   },
 });

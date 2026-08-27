@@ -16,37 +16,25 @@ import {
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter, usePathname } from "expo-router";
+import { useRouter, usePathname, useSegments } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LanguageSwitcher } from "@/components/ui";
+import { colors, glass, surfaces } from "@/components/ui/theme";
+import { brandLogoHorizontal, brandLogoHorizontalCompact } from "@/constants/brandAssets";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { AuthState } from "@/shared";
 import { useAuthStore } from "@/store/authStore";
 import { currencyCode } from "@/utils/currency";
 
 import { MobileNavDrawer } from "./MobileNavDrawer";
+import { MAIN_NAV_ITEMS, isNavItemActive } from "./navConfig";
 
 const HEADER_HEIGHT_DESKTOP = 80;
 const HEADER_HEIGHT_MOBILE = 60;
 const TOUCH_MIN = 44;
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
-
-const NAV_LINKS: { path: string; labelKey: string }[] = [
-  { path: "/(tabs)", labelKey: "nav.home" },
-  { path: "/(tabs)/rooms", labelKey: "nav.rooms" },
-  { path: "/(tabs)/bookings", labelKey: "nav.bookings" },
-  { path: "/(tabs)/profile", labelKey: "nav.profile" },
-  { path: "/(tabs)/about", labelKey: "nav.about" },
-  { path: "/(tabs)/contact", labelKey: "nav.contact" },
-];
-const BRAND_LOGO = require("../../../assets/images/logo.png");
-
-function isPathActive(pathname: string, path: string): boolean {
-  if (path === "/(tabs)") return pathname === "/(tabs)" || pathname === "/";
-  return pathname?.startsWith(path);
-}
 
 export interface HeaderProps {
   title?: string;
@@ -57,6 +45,7 @@ export interface HeaderProps {
 export function Header({ title, showBack = false }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const segments = useSegments() as string[];
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { t } = useTranslation();
@@ -68,6 +57,11 @@ export function Header({ title, showBack = false }: HeaderProps) {
   const isDesktop = width >= 768;
   const headerHeight = isDesktop ? HEADER_HEIGHT_DESKTOP : HEADER_HEIGHT_MOBILE;
   const paddingTop = Platform.OS === "ios" ? insets.top : 12;
+  const mobileLogoSource = width < 400 ? brandLogoHorizontalCompact : brandLogoHorizontal;
+  const mobileLogoW = Math.min(200, Math.max(96, width - 140));
+  const mobileLogoH = Math.round(mobileLogoW * (32 / 160));
+
+  const navLinks = MAIN_NAV_ITEMS.filter((item) => !item.authOnly || token);
 
   const handleBack = useCallback(() => {
     try {
@@ -125,7 +119,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 <MaterialCommunityIcons
                   name={isRTL ? "arrow-right" : "arrow-left"}
                   size={24}
-                  color="#1e40af"
+                  color={colors.primary}
                 />
               </Pressable>
             ) : isDesktop ? (
@@ -139,9 +133,7 @@ export function Header({ title, showBack = false }: HeaderProps) {
                   accessibilityLabel={t("nav.home")}
                 >
                   <View style={styles.logoRow}>
-                    <View style={styles.logoCard}>
-                      <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
-                    </View>
+                    <Image source={brandLogoHorizontal} style={styles.logoImage} resizeMode="contain" />
                   </View>
                 </Pressable>
               </Animated.View>
@@ -163,14 +155,16 @@ export function Header({ title, showBack = false }: HeaderProps) {
                 accessibilityRole="link"
                 accessibilityLabel={t("nav.home")}
               >
-                <View style={styles.mobileLogoCard}>
-                  <Image source={BRAND_LOGO} style={styles.mobileLogoImage} resizeMode="cover" />
-                </View>
+                <Image
+                  source={mobileLogoSource}
+                  style={[styles.mobileLogoImage, { width: mobileLogoW, height: mobileLogoH }]}
+                  resizeMode="contain"
+                />
               </Pressable>
             ) : (
               <View style={[styles.navLinks, isRTL && styles.navLinksRTL]}>
-                {NAV_LINKS.map((item) => {
-                  const active = isPathActive(pathname || "", item.path);
+                {navLinks.map((item) => {
+                  const active = isNavItemActive(pathname || "", item.path, segments);
                   return (
                     <Pressable
                       key={item.path}
@@ -256,13 +250,18 @@ export function Header({ title, showBack = false }: HeaderProps) {
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: "#fff",
+    backgroundColor: glass.background,
     borderBottomWidth: 1,
-    borderBottomColor: "#f3f4f6",
+    borderBottomColor: colors.border,
     zIndex: 1000,
     ...(Platform.OS === "web"
-      ? { boxShadow: "0 1px 3px 0 rgb(0 0 0 / 0.06)" }
-      : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3 }),
+      ? {
+          position: "sticky",
+          top: 0,
+          boxShadow: "0 4px 24px rgba(15,23,42,0.06)",
+          backdropFilter: "blur(12px)",
+        }
+      : { elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8 }),
   },
   inner: {
     flex: 1,
@@ -307,10 +306,13 @@ const styles = StyleSheet.create({
   navLinks: { flexDirection: "row", alignItems: "center", gap: 8 },
   navLinksRTL: { flexDirection: "row-reverse" },
   navLink: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 },
-  navLinkActive: {},
+  navLinkActive: {
+    borderBottomWidth: 2,
+    borderBottomColor: colors.primary,
+  },
   navLinkPressed: { backgroundColor: "rgba(30, 64, 175, 0.06)" },
-  navLinkText: { fontSize: 16, fontWeight: "500", color: "#1e40af" },
-  navLinkTextActive: { fontWeight: "700", color: "#1e40af" },
+  navLinkText: { fontSize: 16, fontWeight: "500", color: colors.gray700 },
+  navLinkTextActive: { fontWeight: "800", color: colors.primary },
   currencyWrap: { paddingHorizontal: 10, paddingVertical: 6 },
   currencyText: { fontSize: 14, fontWeight: "600", color: "#6b7280" },
   signInBtn: {
@@ -338,13 +340,5 @@ const styles = StyleSheet.create({
   signUpBtnPressed: { opacity: 0.92 },
   signUpBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
   mobileLogoBtn: { padding: 4 },
-  mobileLogoCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  mobileLogoImage: { width: 180, height: 64 },
+  mobileLogoImage: {},
 });

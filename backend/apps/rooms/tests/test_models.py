@@ -3,8 +3,12 @@ import pytest
 from datetime import timedelta
 from django.utils import timezone
 
-from apps.rooms.models import RoomStatus
-from apps.rooms.factories import RoomFactory, RoomTypeFactory, AmenityFactory
+from apps.rooms.factories import (
+    AmenityFactory,
+    RoomFactory,
+    RoomStatusFactory,
+    RoomTypeFactory,
+)
 from apps.bookings.models import Reservation
 
 
@@ -30,23 +34,23 @@ class TestRoom:
         room = RoomFactory(room_number="101")
         assert room.pk is not None
         assert room.room_number == "101"
-        assert room.status == RoomStatus.AVAILABLE
+        assert room.status == "Available"
         assert "101" in str(room)
 
     def test_is_available_for_no_bookings(self):
-        room = RoomFactory(status=RoomStatus.AVAILABLE)
+        room = RoomFactory(room_status=RoomStatusFactory(status="Available"))
         check_in = timezone.now().date() + timedelta(days=1)
         check_out = check_in + timedelta(days=2)
         assert room.is_available_for(check_in, check_out) is True
 
     def test_is_available_for_maintenance(self):
-        room = RoomFactory(status=RoomStatus.MAINTENANCE)
+        room = RoomFactory(room_status=RoomStatusFactory(status="Maintenance"))
         check_in = timezone.now().date() + timedelta(days=1)
         check_out = check_in + timedelta(days=2)
         assert room.is_available_for(check_in, check_out) is False
 
     def test_is_available_for_overlapping_reservation(self):
-        room = RoomFactory(status=RoomStatus.AVAILABLE)
+        room = RoomFactory(room_status=RoomStatusFactory(status="Available"))
         check_in = timezone.now().date() + timedelta(days=5)
         check_out = check_in + timedelta(days=2)
         Reservation.objects.create(

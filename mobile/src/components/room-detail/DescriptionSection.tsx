@@ -8,6 +8,8 @@ import { View, Text, Pressable, useWindowDimensions, I18nManager, StyleSheet } f
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors } from "@/components/ui/theme";
+
 export interface DescriptionSectionProps {
   description?: string;
   highlights?: string[];
@@ -53,7 +55,7 @@ export function DescriptionSection({
         <View style={styles.highlights}>
           {highlights.map((item, i) => (
             <View key={i} style={[styles.highlightRow, isRTL && styles.highlightRowRTL]}>
-              <MaterialCommunityIcons name="check-circle" size={20} color="#1e40af" style={isRTL ? { marginLeft: 8 } : { marginRight: 8 }} />
+              <MaterialCommunityIcons name="check-circle" size={20} color={colors.primary} style={isRTL ? { marginLeft: 8 } : { marginRight: 8 }} />
               <Text style={styles.highlightText}>{item}</Text>
             </View>
           ))}

@@ -29,7 +29,7 @@ def verify_webhook_signature(body: bytes, signature_header: str, secret: str) ->
         return False
     sig = signature_header.strip()
     if sig.startswith("sha256="):
-        sig = sig[6:].strip()
+        sig = sig.removeprefix("sha256=").strip()
     expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected)
 

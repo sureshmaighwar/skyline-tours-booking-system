@@ -15,6 +15,7 @@ import {
   I18nManager,
   ActivityIndicator,
   useWindowDimensions,
+  ScrollView,
 } from "react-native";
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -25,7 +26,7 @@ import Animated, { FadeIn, FadeInUp } from "react-native-reanimated";
 
 import { ReservationCard, Button, SearchBar } from "@/components/ui";
 import { FadeInView, FadeInViewDelayed, SlideUpViewDelayed } from "@/components/ui/Animated";
-import { colors, spacing } from "@/components/ui/theme";
+import { colors, spacing, radius, shadows, typography } from "@/components/ui/theme";
 import { reservationsService } from "@/services/reservations.service";
 import type { ReservationWithRoom } from "@/shared";
 import { reservationLifecycleStatus } from "@/utils/reservationDisplay";
@@ -59,18 +60,16 @@ function EmptyState({
       <SlideUpViewDelayed delayMs={0} style={styles.emptyCard}>
         <View style={styles.emptyIconWrap}>
           <MaterialCommunityIcons
-            name="calendar-blank-outline"
-            size={isNarrow ? 52 : 60}
-            color={colors.primaryLight}
+            name="calendar-star"
+            size={isNarrow ? 52 : 64}
+            color={colors.primary}
           />
         </View>
         <FadeInViewDelayed delayMs={120}>
           <Text style={styles.emptyTitle}>{t("bookings.no_bookings")}</Text>
         </FadeInViewDelayed>
         <FadeInViewDelayed delayMs={180}>
-          <Text style={styles.emptySubtitle}>
-            {t("bookings.no_bookings_subtitle")}
-          </Text>
+          <Text style={styles.emptySubtitle}>{t("bookings.no_bookings_subtitle")}</Text>
         </FadeInViewDelayed>
         <FadeInViewDelayed delayMs={260}>
           <Button
@@ -89,6 +88,8 @@ function EmptyState({
 export default function BookingsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const { width: winW } = useWindowDimensions();
+  const maxContent = Math.min(640, Math.max(320, winW - spacing[4] * 2));
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [search, setSearch] = useState("");
 
@@ -97,6 +98,7 @@ export default function BookingsScreen() {
     isLoading,
     isRefetching,
     refetch,
+    isError,
   } = useQuery({
     queryKey: ["reservations", activeTab, search],
     queryFn: () =>
@@ -118,10 +120,7 @@ export default function BookingsScreen() {
   const handleBrowseRooms = () => router.push("/(tabs)/rooms");
 
   const renderItem = ({ item, index }: { item: ReservationWithRoom; index: number }) => (
-    <Animated.View
-      entering={FadeInUp.delay(index * 50).duration(320)}
-      style={styles.cardWrap}
-    >
+    <Animated.View entering={FadeInUp.delay(Math.min(index, 8) * 45).duration(320)} style={styles.cardWrap}>
       <ReservationCard
         reservation={item}
         onView={() => router.push(`/(account)/booking/${item.id}`)}
@@ -136,15 +135,29 @@ export default function BookingsScreen() {
 
   return (
     <View style={styles.page}>
-      <FadeInView style={styles.tabsWrap}>
-        <View style={[styles.tabsRow, isRTL && styles.tabsRowRTL]}>
+      <View style={[styles.hero, { maxWidth: maxContent }, styles.alignCenter]}>
+        <Animated.View entering={FadeIn.duration(280)}>
+          <View style={styles.heroIconRing}>
+            <MaterialCommunityIcons name="calendar-check" size={28} color={colors.primary} />
+          </View>
+        </Animated.View>
+        <Text style={[styles.heroSubtitle, isRTL && styles.textRTL]}>{t("bookings.hero_subtitle")}</Text>
+      </View>
+
+      <FadeInView style={[styles.tabsSection, { maxWidth: maxContent }, styles.alignCenter]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.tabsScroll, isRTL && styles.tabsScrollRTL]}
+        >
           {TABS.map(({ key, labelKey }) => (
             <Pressable
               key={key}
               onPress={() => setActiveTab(key)}
-              style={[
+              style={({ pressed }) => [
                 styles.tab,
                 activeTab === key ? styles.tabActive : styles.tabInactive,
+                pressed && styles.tabPressed,
               ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: activeTab === key }}
@@ -160,14 +173,14 @@ export default function BookingsScreen() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </FadeInView>
 
-      <FadeInView style={styles.searchWrap}>
+      <FadeInView style={[styles.searchCard, { maxWidth: maxContent }, styles.alignCenter]}>
         <SearchBar
           value={search}
           onChangeText={setSearch}
-          placeholder={t("common.search")}
+          placeholder={t("bookings.search_hint")}
           accessibilityLabel={t("common.search")}
         />
       </FadeInView>
@@ -177,29 +190,41 @@ export default function BookingsScreen() {
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>{t("common.loading")}</Text>
         </FadeInView>
+      ) : isError ? (
+        <FadeInView style={styles.errorFull}>
+          <View style={styles.errorIconWrap}>
+            <MaterialCommunityIcons name="cloud-off-outline" size={40} color={colors.error} />
+          </View>
+          <Text style={styles.errorFullTitle}>{t("bookings.load_error")}</Text>
+          <Pressable
+            onPress={() => refetch()}
+            style={({ pressed }) => [styles.errorRetry, pressed && { opacity: 0.92 }]}
+            accessibilityRole="button"
+          >
+            <MaterialCommunityIcons name="refresh" size={20} color={colors.white} />
+            <Text style={styles.errorRetryText}>{t("common.retry")}</Text>
+          </Pressable>
+        </FadeInView>
       ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={
-            filtered.length === 0
-              ? styles.listEmpty
-              : styles.listContent
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetching && !isLoading}
-              onRefresh={() => refetch()}
-              colors={[colors.primary]}
-              tintColor={colors.primary}
-            />
-          }
-          ListEmptyComponent={
-            <EmptyState onBrowseRooms={handleBrowseRooms} t={t} />
-          }
-          renderItem={renderItem}
-          showsVerticalScrollIndicator={false}
-        />
+        <View style={styles.listOuter}>
+          <FlatList
+            data={filtered}
+            keyExtractor={(item) => String(item.id)}
+            style={[styles.listFlat, { maxWidth: maxContent }]}
+            contentContainerStyle={filtered.length === 0 ? styles.listEmpty : styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetching && !isLoading}
+                onRefresh={() => refetch()}
+                colors={[colors.primary]}
+                tintColor={colors.primary}
+              />
+            }
+            ListEmptyComponent={<EmptyState onBrowseRooms={handleBrowseRooms} t={t} />}
+            renderItem={renderItem}
+            showsVerticalScrollIndicator={false}
+          />
+        </View>
       )}
     </View>
   );
@@ -208,108 +233,192 @@ export default function BookingsScreen() {
 const styles = StyleSheet.create({
   page: {
     flex: 1,
-    backgroundColor: colors.gray50 ?? "#f8fafc",
+    backgroundColor: colors.gray100,
   },
-  tabsWrap: {
-    paddingHorizontal: spacing[4] ?? 16,
-    paddingTop: spacing[3] ?? 12,
-    paddingBottom: spacing[2] ?? 8,
+  alignCenter: {
+    alignSelf: "center",
+    width: "100%",
   },
-  tabsRow: {
+  listOuter: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+  },
+  listFlat: {
+    width: "100%",
+    flex: 1,
+  },
+  hero: {
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[2],
+    paddingBottom: spacing[3],
+    alignItems: "center",
+  },
+  heroIconRing: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing[3],
+    ...shadows.sm,
+  },
+  heroSubtitle: {
+    ...typography.sm,
+    color: colors.gray600,
+    textAlign: "center",
+    lineHeight: 22,
+    maxWidth: 320,
+  },
+  textRTL: { writingDirection: "rtl", textAlign: "center" },
+  tabsSection: {
+    paddingHorizontal: spacing[4],
+    marginBottom: spacing[2],
+  },
+  tabsScroll: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing[2] ?? 8,
+    gap: 10,
+    paddingVertical: 4,
+    paddingRight: spacing[4],
   },
-  tabsRowRTL: { flexDirection: "row-reverse" },
+  tabsScrollRTL: {
+    flexDirection: "row-reverse",
+    paddingRight: 0,
+    paddingLeft: spacing[4],
+  },
   tab: {
-    paddingHorizontal: spacing[4] ?? 16,
-    paddingVertical: spacing[2] ?? 10,
-    borderRadius: 12,
+    paddingHorizontal: spacing[5],
+    paddingVertical: 12,
+    borderRadius: radius.full,
     minHeight: 44,
     justifyContent: "center",
   },
   tabActive: {
     backgroundColor: colors.primary,
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 2px 8px rgba(30, 64, 175, 0.3)" }
-      : { elevation: 2, shadowColor: colors.primary, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.2, shadowRadius: 4 }),
+    ...shadows.sm,
   },
   tabInactive: {
-    backgroundColor: colors.gray200 ?? "#e5e7eb",
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
+  tabPressed: { opacity: 0.9 },
   tabText: {
-    fontSize: 15,
-    fontWeight: "600",
+    ...typography.sm,
+    fontWeight: "800",
   },
   tabTextActive: { color: colors.white },
-  tabTextInactive: { color: colors.gray700 ?? "#374151" },
-  searchWrap: {
-    paddingHorizontal: spacing[4] ?? 16,
-    paddingBottom: spacing[3] ?? 12,
+  tabTextInactive: { color: colors.gray700 },
+  searchCard: {
+    paddingHorizontal: spacing[4],
+    marginBottom: spacing[2],
   },
+  errorFull: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: spacing[6],
+    paddingVertical: spacing[10],
+    gap: spacing[4],
+  },
+  errorIconWrap: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: colors.error + "18",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  errorFullTitle: {
+    ...typography.base,
+    fontWeight: "600",
+    color: colors.gray700,
+    textAlign: "center",
+    lineHeight: 24,
+    maxWidth: 320,
+  },
+  errorRetry: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: spacing[2],
+    paddingHorizontal: spacing[6],
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    minWidth: 160,
+    justifyContent: "center",
+  },
+  errorRetryText: { color: colors.white, fontWeight: "800", fontSize: 16 },
   loadingWrap: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    gap: spacing[4] ?? 16,
+    gap: spacing[4],
   },
   loadingText: {
-    fontSize: 15,
-    color: colors.gray500 ?? "#6b7280",
+    ...typography.base,
+    color: colors.gray500,
   },
   listEmpty: { flex: 1 },
   listContent: {
-    padding: spacing[4] ?? 16,
-    paddingBottom: spacing[10] ?? 40,
+    padding: spacing[4],
+    paddingBottom: spacing[12],
+    flexGrow: 1,
   },
-  cardWrap: { marginBottom: spacing[4] ?? 16 },
+  cardWrap: { marginBottom: spacing[4] },
   emptyContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: spacing[6] ?? 24,
-    paddingVertical: spacing[10] ?? 40,
+    paddingHorizontal: spacing[6],
+    paddingVertical: spacing[10],
+    minHeight: 360,
   },
   emptyCard: {
     backgroundColor: colors.white,
-    borderRadius: 24,
-    paddingVertical: spacing[8] ?? 32,
-    paddingHorizontal: spacing[6] ?? 24,
+    borderRadius: radius["2xl"],
+    paddingVertical: spacing[8],
+    paddingHorizontal: spacing[6],
     alignItems: "center",
     maxWidth: 400,
     width: "100%",
     borderWidth: 1,
-    borderColor: colors.border ?? "#e5e7eb",
+    borderColor: colors.border,
     ...(Platform.OS === "web"
-      ? { boxShadow: "0 4px 24px rgba(30, 64, 175, 0.08)" }
-      : { elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 }),
+      ? { boxShadow: "0 12px 40px rgba(30, 58, 138, 0.1)" }
+      : { elevation: 3, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12 }),
   },
   emptyIconWrap: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: (colors.primaryLight ?? "#3b82f6") + "18",
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: colors.primaryLight + "22",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: spacing[6] ?? 24,
+    marginBottom: spacing[6],
   },
   emptyTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: colors.gray900 ?? "#111827",
-    marginBottom: spacing[2] ?? 8,
+    ...typography.xl,
+    fontWeight: "800",
+    color: colors.gray900,
+    marginBottom: spacing[2],
     textAlign: "center",
   },
   emptySubtitle: {
-    fontSize: 15,
-    color: colors.gray500 ?? "#6b7280",
+    ...typography.base,
+    color: colors.gray500,
     textAlign: "center",
-    marginBottom: spacing[8] ?? 32,
-    paddingHorizontal: spacing[4] ?? 16,
-    lineHeight: 22,
+    marginBottom: spacing[8],
+    paddingHorizontal: spacing[4],
+    lineHeight: 24,
   },
   emptyCta: {
     width: "100%",
     minHeight: 52,
   },
+  rowReverse: { flexDirection: "row-reverse" },
 });

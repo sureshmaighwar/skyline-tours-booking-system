@@ -10,12 +10,12 @@ import { useTranslation } from "react-i18next";
 import { FadeInViewDelayed } from "@/components/ui/Animated";
 import { adminStyles } from "@/styles/adminStyles";
 
-const ROLES = [
-  { key: "super_admin", label: "Super Admin" },
-  { key: "manager", label: "Manager" },
-  { key: "receptionist", label: "Receptionist" },
-  { key: "maintenance", label: "Maintenance" },
-  { key: "customer", label: "Customer" },
+const ROLES: { key: string; labelKey: string }[] = [
+  { key: "super_admin", labelKey: "admin.role_super_admin" },
+  { key: "manager", labelKey: "admin.role_manager" },
+  { key: "receptionist", labelKey: "admin.role_receptionist" },
+  { key: "maintenance", labelKey: "admin.role_maintenance" },
+  { key: "customer", labelKey: "admin.role_customer" },
 ];
 
 export default function AdminRolesScreen() {
@@ -30,13 +30,13 @@ export default function AdminRolesScreen() {
         {ROLES.map((r, i) => (
           <FadeInViewDelayed key={r.key} delayMs={i * 40}>
             <View style={[adminStyles.listItem, { flexDirection: rowDir }, i === ROLES.length - 1 && adminStyles.listItemLast]}>
-              <Text style={[adminStyles.filterChipText, { color: "#212121" }]}>{r.label}</Text>
+              <Text style={[adminStyles.filterChipText, { color: "#212121" }]}>{t(r.labelKey)}</Text>
               <Text style={adminStyles.statLabel}>{t("admin.user_count")}: —</Text>
             </View>
           </FadeInViewDelayed>
         ))}
       </View>
-      <Text style={[adminStyles.statLabel, { marginTop: 16 }]}>Role management uses backend user roles. Permission matrix can be added when API is available.</Text>
+      <Text style={[adminStyles.statLabel, { marginTop: 16 }]}>{t("admin.roles_api_note")}</Text>
     </ScrollView>
   );
 }

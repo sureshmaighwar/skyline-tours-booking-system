@@ -15,15 +15,21 @@ __pycache__/
 dist/
 build/
 
-# Environment
+# Environment and secrets (never commit real credentials)
 .env
 .env.local
 .env.*.local
 .env.production
+secrets/
+*.pem
+*.crt
 !.env.example
 !.env.development
 !.env.staging
 !.env.production.example
+
+# Local draft commit messages (do not commit)
+.git-commit-msg-*.txt
 
 # IDE / OS
 .DS_Store
@@ -40,6 +46,7 @@ Thumbs.db
 *.db
 media/
 staticfiles/
+backend/tmp/
 *.pot
 *.mo
 
@@ -68,10 +75,28 @@ htmlcov/
 .pytest_cache/
 *.cover
 
-# Celery Beat (local schedule DB)
+# Celery Beat (local schedule DB; includes SQLite WAL sidecar files)
 celerybeat-schedule
 celerybeat-schedule.*
+celerybeat-schedule-shm
+celerybeat-schedule-wal
 
 # Misc
 *.bak
 *.tmp
+
+# Sync agents — local secrets and CardLock config (examples remain tracked)
+.env.agents
+website_sync/config.docker.json
+website_sync/config.json
+
+# One-off / generated local (do not commit)
+backend/_tmp_check_ota.py
+backend/phone_normalization_report.json
+
+# Accidental copies (do not commit)
+backend/default
+backend/skyline_booking/
+
+# Windows / editor duplicate env filenames (often contain secrets)
+*Copy.env

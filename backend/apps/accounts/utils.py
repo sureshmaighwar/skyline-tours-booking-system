@@ -37,6 +37,7 @@ def verify_email_token(token):
 
 
 def create_password_reset_token(user):
+    PasswordResetToken.objects.filter(user=user).delete()
     token = make_token()
     PasswordResetToken.objects.create(user=user, token=token)
     return token

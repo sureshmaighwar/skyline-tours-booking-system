@@ -17,11 +17,69 @@ export { REFRESH_TOKEN_KEY, TOKEN_KEY } from "@/constants/authStorageKeys";
 /**
  * Axios base URL from Expo env (must include `/api` if your Django routes live under `/api/`).
  * @example EXPO_PUBLIC_API_URL=http://localhost:8000/api
+ *
+ * **Production web:** If the bundle was built with a localhost API URL but the site is opened on a
+ * real host (e.g. staylinebooking.com), the browser cannot reach `localhost` — use same-origin `/api`.
+ * If the env API host is not the page host (VPS hostname, api.*, LAN IP, or http on an https site),
+ * the browser also cannot use it reliably — always use same-origin `/api` (Nginx should proxy `/api/`).
  */
-export const API_BASE_URL =
-  (process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/+$/, "") || "http://localhost:8000/api";
+const FALLBACK_LOCAL_API = "http://localhost:8000/api";
 
-const baseURL = API_BASE_URL;
+/** True when SPA hostname and API hostname differ only by leading `www.` */
+function hostsDifferOnlyByWww(a: string, b: string): boolean {
+  const na = a.replace(/^www\./i, "");
+  const nb = b.replace(/^www\./i, "");
+  return na === nb;
+}
+
+/** RFC1918 / local hostnames baked into EXPO_PUBLIC_API_URL are unreachable from visitors' browsers. */
+function hostnameUnreachableFromPublicWeb(hostname: string): boolean {
+  const h = (hostname || "").toLowerCase();
+  if (!h) return false;
+  if (h === "localhost" || h.endsWith(".local")) return true;
+  if (/^10\./.test(h)) return true;
+  if (/^192\.168\./.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  return false;
+}
+
+export function getApiBaseUrlResolved(): string {
+  const raw = (process.env.EXPO_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.hostname) {
+    const host = window.location.hostname;
+    const isLocalHost = host === "localhost" || host === "127.0.0.1";
+    const envPointsToLoopback = !raw || /localhost|127\.0\.0\.1/i.test(raw);
+    const pageOrigin = window.location.origin.replace(/\/+$/, "");
+    if (!isLocalHost && envPointsToLoopback) {
+      return `${pageOrigin}/api`;
+    }
+    if (!isLocalHost && raw) {
+      try {
+        const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+        const u = new URL(normalized);
+        if (hostnameUnreachableFromPublicWeb(u.hostname)) {
+          return `${pageOrigin}/api`;
+        }
+        if (window.location.protocol === "https:" && u.protocol === "http:") {
+          return `${pageOrigin}/api`;
+        }
+        if (
+          u.hostname &&
+          u.hostname !== host &&
+          !hostsDifferOnlyByWww(u.hostname, host)
+        ) {
+          return `${pageOrigin}/api`;
+        }
+      } catch {
+        /* ignore malformed EXPO_PUBLIC_API_URL */
+      }
+    }
+  }
+  return (raw || FALLBACK_LOCAL_API).replace(/\/+$/, "") || FALLBACK_LOCAL_API;
+}
+
+/** @deprecated Prefer getApiBaseUrlResolved() at runtime — import-time value can be wrong on production web. */
+export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || FALLBACK_LOCAL_API).replace(/\/+$/, "") || FALLBACK_LOCAL_API;
 
 /**
  * How many ms before access JWT `exp` to call `POST /auth/token/refresh/`.
@@ -182,7 +240,7 @@ const ADMIN_API_TIMEOUT_MS = 60_000;
 const OAUTH_API_TIMEOUT_MS = 90_000;
 
 export const api = axios.create({
-  baseURL,
+  baseURL: getApiBaseUrlResolved(),
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -199,8 +257,13 @@ function getWebCsrfToken(): string | null {
 // Request: JWT (unless skipAuth), optional CSRF (web), trace id for backend logs
 api.interceptors.request.use(
   async (config: StaylineAxiosRequestConfig) => {
+    config.baseURL = getApiBaseUrlResolved();
     const path = String(config.url ?? "");
-    if (path.includes("/admin/")) {
+    const method = String(config.method ?? "get").toLowerCase();
+    // Refresh can wait on DB/Redis in dev; default 20s was aborting sessions while the server still worked.
+    if (method === "post" && path.includes("token/refresh")) {
+      config.timeout = OAUTH_API_TIMEOUT_MS;
+    } else if (path.includes("/admin/")) {
       config.timeout = ADMIN_API_TIMEOUT_MS;
     } else if (path.includes("/auth/google/") || path.includes("/auth/facebook/")) {
       config.timeout = OAUTH_API_TIMEOUT_MS;
@@ -241,7 +304,9 @@ api.interceptors.request.use(
           config.headers.Authorization = `Bearer ${token}`;
         }
       } catch (error) {
-        console.error("Error fetching token from SecureStore", error);
+        if (__DEV__) {
+          console.error("Error fetching token from SecureStore", error);
+        }
       }
     } else {
       const token = resolveWebAccessTokenForRequest();
@@ -310,7 +375,7 @@ async function refreshAccessTokenOnce(): Promise<string | null> {
       const response = await api.post<{ access?: string; refresh?: string }>(
         "/auth/token/refresh/",
         { refresh: refreshToken },
-        { skipAuth: true }
+        { skipAuth: true } as StaylineAxiosRequestConfig
       );
       const data = response.data as { access?: string; refresh?: string };
       const newAccessToken = data.access;

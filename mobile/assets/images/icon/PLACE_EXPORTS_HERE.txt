@@ -1,0 +1,2 @@
+Copy icon-only PNGs from the Stayline export package for small UI slots (optional):
+- Use 64–128px square assets for future tab/sidebar branding.

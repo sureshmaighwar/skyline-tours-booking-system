@@ -49,6 +49,7 @@
 | 🔒 | **Smart locks** — Unlock, access logs, card management |
 | 💳 | **Payments** — Gateway integration, webhooks, refunds |
 | 🔧 | **Maintenance** — Room schedules (cleaning, repair, inspection) |
+| 🧳 | **OTA & locks sync** — Booking.com JSON/HTTP ingest, CardLock HTTP/MDB, Celery/Task Scheduler ([docs](docs/AUTO_SYNC_QUICKSTART.md)) |
 
 ---
 
@@ -85,6 +86,7 @@ npm run web             # Web (Expo)
 | [📋 DOCUMENTATION_MAP](docs/DOCUMENTATION_MAP.md) | **Start here** — where to find each doc |
 | [📂 FILE_STRUCTURE](docs/FILE_STRUCTURE.md) | File tree and URL mount points |
 | [📖 PROJECT_OVERVIEW](docs/PROJECT_OVERVIEW.md) | Module-by-module analysis |
+| [🧩 Monorepo & external modules](docs/MONOREPO_AND_EXTERNAL_MODULES.md) | Git root, `website_sync`, `booking.com_scraping`, integration map |
 | [🏛️ ARCHITECTURE](docs/ARCHITECTURE.md) | System design, data flow, app roles |
 | [🔌 API_REFERENCE](docs/API_REFERENCE.md) | REST endpoints (auth, rooms, bookings, locks, payments, maintenance) |
 | [📥 INSTALLATION_GUIDE](docs/INSTALLATION_GUIDE.md) | Step-by-step setup (Python, Postgres, Redis, Node, Docker) |
@@ -95,8 +97,11 @@ npm run web             # Web (Expo)
 | [🧪 Backend API testing](backend/docs/API_TESTING_THUNDER_CLIENT.md) | Thunder Client (URLs, body, headers) |
 | [📱 Mobile README](mobile/README.md) | React Native + Expo, EAS build, troubleshooting |
 | [🏗️ Mobile architecture](docs/MOBILE_ARCHITECTURE.md) | Navigation, state, API, offline, security |
+| [⚠️ Misfunctions & remediation](docs/MISFUNCTIONS_AND_REMEDIATION.md) | Known production issues (web deploy, navigation, Reanimated, logout, images, infra) — causes & fixes |
+| [🔐 Security rotation runbook](docs/SECURITY_ROTATION_RUNBOOK.md) | Rotate OAuth, DB, SendGrid, Django secret, CardLock/Booking ingest — ops steps (no secrets in repo) |
 | [📦 Code sharing](docs/CODE_SHARING_GUIDE.md) | Shared vs platform-specific |
 | [🔄 Migration guide](docs/MOBILE_MIGRATION_GUIDE.md) | Why React Native, what changed, what stayed same |
+| [🔀 Push to GitHub](docs/GIT_PUSH_GUIDE.md) | Branches, `push_to_github.bat`, [COMMIT_MANIFEST_2026-04-14.md](docs/COMMIT_MANIFEST_2026-04-14.md) |
 
 ---
 
@@ -144,11 +149,19 @@ cp .env.example .env
 docker compose up -d
 ```
 
+**Booking.com file ingest in Docker:** merge the scraper output mount (see [docs/AUTO_SYNC_QUICKSTART.md](docs/AUTO_SYNC_QUICKSTART.md)):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.sync.yml up -d
+```
+
 | Service | Endpoint |
 |---------|----------|
 | Backend | http://localhost:8000 |
 | PostgreSQL | localhost:5432 |
 | Redis | localhost:6379 |
+
+**Auto-sync scripts:** [scripts/setup_auto_sync.bat](scripts/setup_auto_sync.bat) / [scripts/setup_auto_sync.sh](scripts/setup_auto_sync.sh) and [scripts/windows/](scripts/windows/) — see [docs/AUTO_SYNC_QUICKSTART.md](docs/AUTO_SYNC_QUICKSTART.md) and [docs/COMMIT_MANIFEST_2026-04-14.md](docs/COMMIT_MANIFEST_2026-04-14.md).
 
 ---
 
@@ -156,43 +169,47 @@ docker compose up -d
 
 ```
 skyline_booking/
-├── backend/                 # Django 5.x API
-│   ├── config/              # Settings, URLs, ASGI/WSGI, Celery
+├── backend/                 # Django 5.x API (see backend/config/urls.py for routes)
+│   ├── config/              # settings, urls, asgi, wsgi, celery
 │   ├── apps/
 │   │   ├── accounts/        # Auth & users
 │   │   ├── rooms/           # Room catalog & availability
-│   │   ├── bookings/        # Reservations, holds, reviews
-│   │   ├── door_locks/      # Smart lock integration
+│   │   ├── bookings/        # Reservations, OTA ingest helpers, Celery tasks
+│   │   ├── door_locks/      # Smart locks + CardLock ingest
 │   │   ├── payments/        # Payments & gateway
-│   │   └── maintenance/     # Room maintenance schedules
+│   │   ├── maintenance/     # Maintenance schedules
+│   │   ├── admin/           # Staff dashboard API (/api/admin/)
+│   │   ├── contact/         # Contact + FAQs
+│   │   ├── emails/          # Templates & delivery
+│   │   └── core/            # Middleware, throttling
 │   ├── manage.py
 │   └── requirements.txt
-├── mobile/                   # React Native + Expo app
-│   ├── app/                  # Expo Router (file-based routing)
-│   │   ├── _layout.tsx      # Root layout, providers
-│   │   ├── index.tsx
-│   │   ├── (auth)/          # login, register, forgot-password
-│   │   ├── (tabs)/          # Home, Rooms, Bookings, Profile
-│   │   ├── (rooms)/         # list, [id]
+├── booking.com_scraping/    # Booking.com Gmail + extranet scraper → HTTP ingest
+│   ├── main.py
+│   ├── output/              # bookings_state.json, reports (local)
+│   └── README.md
+├── mobile/                   # React Native + Expo (Expo Router)
+│   ├── app/
+│   │   ├── (auth)/          # login, register, passwords, verify
+│   │   ├── (tabs)/          # guest: home, rooms, bookings, profile, …
+│   │   ├── (rooms)/         # catalog + [id]
 │   │   ├── (booking)/       # checkout, confirmation
-│   │   └── (account)/       # profile, bookings
-│   ├── src/                  # components, navigation, hooks, store
+│   │   ├── (account)/       # guest account screens
+│   │   ├── (admin)/         # staff dashboard (reservations, locks, …)
+│   │   └── (staff)/         # housekeeping / maintenance
+│   ├── src/
 │   ├── assets/
-│   ├── app.json              # Expo config (scheme, plugins)
-│   ├── eas.json              # EAS Build (dev, preview, production)
-│   └── ...
-├── shared/                   # Shared code (types, services, store, validators)
-│   ├── types/
-│   ├── services/
-│   ├── store/
-│   ├── utils/
-│   ├── validators/
-│   └── constants/
-├── docs/                     # Central documentation
-├── docker-compose.yml
+│   └── app.json / eas.json / package.json
+├── shared/                   # Shared TS (types, services, store, validators)
+├── docs/                     # Central documentation (FILE_STRUCTURE, API_REFERENCE, …)
+├── scripts/                  # deploy, migrate, auto-sync (bat/sh/ps1)
+├── docker-compose*.yml       # dev, prod, hub, sync, agents overlays
 ├── .env.example
+├── push_to_github.bat        # Optional Git helper
 └── README.md
 ```
+
+Full tree and URL table: **[docs/FILE_STRUCTURE.md](docs/FILE_STRUCTURE.md)**.
 
 ---
 
@@ -253,7 +270,7 @@ Copy **`.env.example`** → **`.env`** in project root (backend). Copy **`mobile
 
 | Layer | Key variables |
 |-------|----------------|
-| **Backend** | `DJANGO_SECRET_KEY`, `POSTGRES_*`, `REDIS_URL`, `CELERY_*`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` |
+| **Backend** | `DJANGO_SECRET_KEY`, `POSTGRES_*`, `REDIS_URL`, `CELERY_*`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` · **OTA / locks:** `BOOKING_COM_STATE_JSON_PATH`, `BOOKING_COM_INGEST_SECRET`, `CARDLOCK_INGEST_SECRET`, `CARDLOCK_DATABASE_PATH` (optional, Windows MDB) — see `.env.example` and [docs/AUTO_SYNC_QUICKSTART.md](docs/AUTO_SYNC_QUICKSTART.md) |
 | **Mobile** | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_SCHEME` · optional: `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_FIREBASE_API_KEY` |
 
 **CORS / Expo web:** The browser `Origin` must match an allowed entry (including host **and** port). `localhost` and `127.0.0.1` are different origins. For Expo web on port **8081**, include both `http://localhost:8081` and `http://127.0.0.1:8081` in `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` in `.env`. LAN device testing is supported via regex in Django settings when not using open CORS.

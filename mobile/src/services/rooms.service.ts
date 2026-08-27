@@ -2,6 +2,7 @@
  * Rooms API: featured rooms and full listing with filters/pagination.
  */
 import { addDays, eachDayOfInterval, format, parseISO } from "date-fns";
+import axios from "axios";
 
 import { roomsPath } from "@/constants/apiPaths";
 import type { Room } from "@/shared";
@@ -76,7 +77,7 @@ export async function getRooms(
   if (params.room_type != null && params.room_type !== "") query.room_type = params.room_type;
   if (params.min_price != null) query.min_price = params.min_price;
   if (params.max_price != null) query.max_price = params.max_price;
-  if (params.is_available != null) query.is_available = params.is_available;
+  if (params.is_available != null) query.is_available = params.is_available ? "true" : "false";
   if (params.floor_number != null) query.floor_number = params.floor_number;
   if (params.amenities) query.amenities = params.amenities;
   if (params.check_in) query.check_in = params.check_in;
@@ -110,7 +111,11 @@ export interface RoomDetail extends Room {
   min_stay_nights?: number;
   cancellation_summary?: string;
   room_size_sqft?: number;
+  /** Legacy / alternate API key for square footage */
+  size_sqft?: number;
   description?: string | null;
+  /** Per-day rows from GET room detail (same as /availability/); use when nested availability URL 404s. */
+  availability_calendar?: AvailabilityDay[];
 }
 
 export async function getRoomById(id: string | number): Promise<RoomDetail> {
@@ -128,13 +133,8 @@ export interface AvailabilityDay {
   status?: "available" | "booked" | "limited";
 }
 
-export async function getRoomAvailability(
-  id: string | number,
-  params?: { check_in?: string; check_out?: string }
-): Promise<AvailabilityDay[]> {
-  requireValidRoomId(id);
-  const res = await api.get<unknown>(roomsPath(`${id}/availability/`), { params });
-  const data = res.data as any;
+function parseAvailabilityResponseBody(resData: unknown): AvailabilityDay[] {
+  const data = resData as any;
   const raw = data?.success !== undefined && data?.data != null ? data.data : data;
   if (Array.isArray(raw)) {
     return raw.map((d: unknown) => {
@@ -160,7 +160,6 @@ export async function getRoomAvailability(
       return { date, available: status === "available", price: o.price as number | undefined, status };
     });
   }
-  // Single range response: { available, check_in, check_out } → one entry per day for calendar
   const checkIn = obj?.check_in;
   const checkOut = obj?.check_out;
   const available = obj?.available === true;
@@ -181,6 +180,32 @@ export async function getRoomAvailability(
     }));
   }
   return [];
+}
+
+/**
+ * GET room availability for a range. Tries with and without trailing slash (some reverse proxies
+ * only match one form).
+ */
+export async function getRoomAvailability(
+  id: string | number,
+  params?: { check_in?: string; check_out?: string }
+): Promise<AvailabilityDay[]> {
+  requireValidRoomId(id);
+  const suffixes = [`${id}/availability/`, `${id}/availability`] as const;
+  let last404: unknown;
+  for (const suffix of suffixes) {
+    try {
+      const res = await api.get<unknown>(roomsPath(suffix), { params });
+      return parseAvailabilityResponseBody(res.data);
+    } catch (e) {
+      if (axios.isAxiosError(e) && e.response?.status === 404) {
+        last404 = e;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw last404 instanceof Error ? last404 : new Error("Room availability not found");
 }
 
 export interface Review {
@@ -238,6 +263,8 @@ export interface CreateReservationPayload {
   guest_name?: string;
   guest_email?: string;
   guest_phone?: string;
+  /** National ID or passport — forwarded to `GuestReservationPayload` when guest fields are set. */
+  guest_id_number?: string;
   agree_to_terms?: boolean;
   newsletter_subscription?: boolean;
 }
@@ -252,6 +279,7 @@ export async function createReservation(payload: CreateReservationPayload): Prom
           full_name: payload.guest_name,
           email: payload.guest_email,
           phone: payload.guest_phone,
+          guest_id_number: (payload.guest_id_number ?? "").trim(),
           agree_to_terms: payload.agree_to_terms ?? true,
           newsletter_subscription: payload.newsletter_subscription ?? true,
         }

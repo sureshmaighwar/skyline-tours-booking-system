@@ -8,7 +8,9 @@ Roles (``UserRole``)::
 
     super_admin   — full ``/api/`` access
     manager       — rooms, reservations, transactions, locks, maintenance, admin/reports
-    receptionist  — reservations, locks (check-in/out), supporting read APIs
+    receptionist  — reservations, locks (check-in/out), supporting read APIs;
+                    admin booking routes only under ``/api/admin/reservations/`` and
+                    ``/api/admin/bookings/`` (not ``/api/admin/stats/`` etc. — those stay manager+)
     customer      — browse rooms, own reservations/transactions/locks as views allow
     staff         — maintenance workflows
     housekeeping  — room listings/status (rooms API)
@@ -50,7 +52,7 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
     Block requests whose URL prefix is not allowed for the caller's ``user_type``.
 
     Anonymous users may only hit explicitly public routes (guest browsing, auth, contact,
-    guest reservation create on collection POST).
+    guest reservation create on collection POST, transaction type/source lookups).
     """
 
     _PUBLIC_GET_PREFIXES = (
@@ -82,6 +84,9 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
                 "/api/locks/",
                 "/api/contact/",
                 "/api/faqs/",
+                # Admin reservation/booking CRUD (same ViewSet as manager); not full /api/admin/ (see stats test).
+                "/api/admin/reservations",
+                "/api/admin/bookings",
             }
         ),
         UserRole.CUSTOMER.value: frozenset(
@@ -140,6 +145,12 @@ class RoleBasedAccessMiddleware(MiddlewareMixin):
             return True
         # Payment gateway callbacks (signature verified in view)
         if path.startswith("/api/transactions/") and "webhook" in path.lower():
+            return True
+        # Read-only ledger lookups (DRF AllowAny on TransactionTypeViewSet / TransactionSourceViewSet)
+        if method in ("GET", "HEAD") and (
+            path.startswith("/api/transactions/types")
+            or path.startswith("/api/transactions/sources")
+        ):
             return True
         if path.startswith("/api/integrations/"):
             return True

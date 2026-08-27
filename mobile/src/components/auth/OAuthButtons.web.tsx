@@ -1,9 +1,9 @@
 /**
  * Google / Facebook OAuth — web (Expo web): `useGoogleLogin` (implicit access_token) + Facebook browser OAuth.
  */
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 
-import { View, Pressable, Text, StyleSheet, ActivityIndicator, I18nManager } from "react-native";
+import { View, Pressable, Text, StyleSheet, ActivityIndicator, I18nManager, Platform } from "react-native";
 
 import { useGoogleLogin } from "@react-oauth/google";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -28,10 +28,18 @@ function trKey(t: (k: string) => string, msg: string): string {
   return msg;
 }
 
+function showOAuthConsoleHint(): boolean {
+  if (typeof __DEV__ !== "undefined" && __DEV__) return true;
+  if (Platform.OS !== "web" || typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1";
+}
+
 export function OAuthButtons({ onSuccess, onError, disabled }: OAuthButtonsProps) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState<"google" | "facebook" | null>(null);
   const isRTL = I18nManager.isRTL;
+  const showDevHint = useMemo(() => showOAuthConsoleHint(), []);
 
   const googleLogin = useGoogleLogin({
     flow: "implicit",
@@ -126,7 +134,7 @@ export function OAuthButtons({ onSuccess, onError, disabled }: OAuthButtonsProps
         </Text>
       </Pressable>
 
-      <Text style={styles.hint}>{t("auth.oauth.web_native_hint")}</Text>
+      {showDevHint ? <Text style={styles.hint}>{t("auth.oauth.web_native_hint")}</Text> : null}
     </View>
   );
 }

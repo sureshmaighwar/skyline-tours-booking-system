@@ -101,21 +101,21 @@ export default function AboutScreen() {
               <MaterialCommunityIcons name="bullseye-arrow" size={20} color="#1e40af" style={[styles.storyIcon, isRTL && styles.storyIconRTL]} />
               <Text style={[styles.storyText, { textAlign }]}>
                 <Text style={styles.storyLabel}>{t("about.mission")}: </Text>
-                Delivering exceptional stays with luxury rooms, suites and apartments.
+                {t("about.mission_body")}
               </Text>
             </View>
             <View style={[styles.storyRow, rowStyle]}>
               <MaterialCommunityIcons name="eye-outline" size={20} color="#1e40af" style={[styles.storyIcon, isRTL && styles.storyIconRTL]} />
               <Text style={[styles.storyText, { textAlign }]}>
                 <Text style={styles.storyLabel}>{t("about.vision")}: </Text>
-                To be the preferred choice for travelers seeking comfort and style.
+                {t("about.vision_body")}
               </Text>
             </View>
             <View style={[styles.storyRow, rowStyle]}>
               <MaterialCommunityIcons name="heart-outline" size={20} color="#1e40af" style={[styles.storyIcon, isRTL && styles.storyIconRTL]} />
               <Text style={[styles.storyText, { textAlign }]}>
                 <Text style={styles.storyLabel}>{t("about.values")}: </Text>
-                Quality, integrity, and guest-first service.
+                {t("about.values_body")}
               </Text>
             </View>
           </View>

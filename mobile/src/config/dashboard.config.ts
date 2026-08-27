@@ -63,7 +63,6 @@ export const DASHBOARD_CONFIGS: Record<string, DashboardConfig> = {
       { id: "rooms", title: "Rooms", icon: "home", path: "/(admin)/rooms", roles: ["super_admin", "manager", "receptionist"] },
       { id: "reservations", title: "Reservations", icon: "calendar", path: "/(admin)/reservations", roles: ["super_admin", "manager", "receptionist"] },
       { id: "users", title: "Users", icon: "people", path: "/(admin)/users", roles: ["super_admin"] },
-      { id: "staff", title: "Staff", icon: "badge", path: "/(admin)/staff", roles: ["super_admin", "manager"] },
       { id: "reports", title: "Reports", icon: "analytics", path: "/(admin)/reports", roles: ["super_admin", "manager"] },
       { id: "door-locks", title: "Door Locks", icon: "lock", path: "/(admin)/door-locks", roles: ["super_admin", "manager", "receptionist"] },
       {
@@ -84,7 +83,7 @@ export const DASHBOARD_CONFIGS: Record<string, DashboardConfig> = {
       { id: "dashboard", title: "Dashboard", icon: "dashboard", path: "/(admin)/dashboard", roles: ["super_admin", "manager"] },
       { id: "rooms", title: "Rooms", icon: "home", path: "/(admin)/rooms", roles: ["super_admin", "manager", "receptionist"] },
       { id: "reservations", title: "Reservations", icon: "calendar", path: "/(admin)/reservations", roles: ["super_admin", "manager", "receptionist"] },
-      { id: "staff", title: "Staff", icon: "badge", path: "/(admin)/staff", roles: ["super_admin", "manager"] },
+      { id: "users", title: "Users", icon: "people", path: "/(admin)/users", roles: ["super_admin", "manager"] },
       { id: "reports", title: "Reports", icon: "analytics", path: "/(admin)/reports", roles: ["super_admin", "manager"] },
       { id: "door-locks", title: "Door Locks", icon: "lock", path: "/(admin)/door-locks", roles: ["super_admin", "manager", "receptionist"] },
       {
@@ -199,6 +198,10 @@ export function getAdminTabScreenNamesForRole(role: string, user: User | null): 
   if (key === "super_admin") {
     allowed.add("user-types");
     allowed.add("system-health");
+    allowed.add("ota-room-mappings");
+  }
+  if (key === "manager" || key === "receptionist") {
+    allowed.add("ota-room-mappings");
   }
   const u = user as { is_superuser?: boolean } | null;
   const showDoorLocks =

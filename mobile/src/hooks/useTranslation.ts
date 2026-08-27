@@ -1,18 +1,17 @@
 /**
  * useTranslation: wrapper around react-i18next with RTL and language change support.
- * Normalizes language to base locale (en, ar, ur) so dropdown comparison works.
+ * Normalizes language codes (including zh-Hans) for comparisons and storage.
  */
 import { useCallback, useMemo } from "react";
 
 import { useTranslation as useI18nTranslation } from "react-i18next";
 
-import { isRTL } from "@/i18n";
-import { SUPPORTED_LANGUAGES, type SupportedLocale } from "@/i18n";
+import { isRTL, normalizeAppLocale, SUPPORTED_LANGUAGES, type SupportedLocale } from "@/i18n";
+
+const SUPPORTED_SET = new Set<string>(SUPPORTED_LANGUAGES);
 
 function normalizeLocale(lng: string | undefined): SupportedLocale {
-  const base = (lng ?? "en").split("-")[0].toLowerCase();
-  if (SUPPORTED_LANGUAGES.includes(base as SupportedLocale)) return base as SupportedLocale;
-  return "en";
+  return normalizeAppLocale(lng ?? "en");
 }
 
 export function useTranslation(ns?: string) {
@@ -22,6 +21,7 @@ export function useTranslation(ns?: string) {
 
   const changeLanguage = useCallback(
     (lng: SupportedLocale) => {
+      if (!SUPPORTED_SET.has(lng)) return Promise.resolve();
       return i18n.changeLanguage(lng);
     },
     [i18n]

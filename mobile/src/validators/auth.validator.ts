@@ -3,8 +3,9 @@
  */
 import { z } from "zod";
 
+/** Align with register UI checklist and backend `validate_password_strength` special-char set. */
 const passwordStrong = z.string().refine(
-  (p) => /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>])/.test(p),
+  (p) => /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/'`~])/.test(p),
   "errors.weak_password"
 );
 

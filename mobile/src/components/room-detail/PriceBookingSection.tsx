@@ -1,7 +1,7 @@
 /**
  * Price & booking: sticky sidebar card, price 40px, dates, guests, breakdown, Book Now 56px, trust badges.
  */
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 
 import { View, Text, Pressable, I18nManager, StyleSheet, Platform } from "react-native";
 
@@ -9,7 +9,10 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { addDays } from "date-fns";
 import { useTranslation } from "react-i18next";
 
+import { PriceBlock } from "@/components/guest";
 import { Button, DatePicker } from "@/components/ui";
+import { colors } from "@/components/ui/theme";
+import { useCheckoutPricing } from "@/hooks/useCheckoutPricing";
 import { formatCurrency } from "@/utils/currency";
 
 export interface PriceBookingSectionProps {
@@ -59,16 +62,16 @@ export function PriceBookingSection({
   const isRTL = I18nManager.isRTL;
   const [policyExpanded, setPolicyExpanded] = useState(false);
 
-  const nights = useMemo(() => {
-    const diff = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
-    return Math.max(minStayNights, diff);
-  }, [checkIn, checkOut, minStayNights]);
-
-  const roomCharges = pricePerNight * nights;
-  const cleaning = cleaningFee;
-  const service = serviceFee;
-  const taxes = Math.round((roomCharges + cleaning + service) * 0.1);
-  const total = roomCharges + cleaning + service + taxes;
+  const pricing = useCheckoutPricing({
+    pricePerNight,
+    checkIn,
+    checkOut,
+    cleaningFee,
+    serviceFeeFlat: serviceFee,
+    minStayNights,
+    serviceFeeAsPercent: false,
+  });
+  const { nights, roomCharges, cleaning, serviceFee: service, taxes, total } = pricing;
 
   const onPolicyPress = () => {
     if (onCancellationPress) onCancellationPress();
@@ -149,7 +152,7 @@ export function PriceBookingSection({
         <MaterialCommunityIcons
           name={showBreakdown ? "chevron-up" : "chevron-down"}
           size={20}
-          color="#1e40af"
+          color={colors.primary}
         />
         <Text style={styles.breakdownToggleText}>{t("booking.price_breakdown")}</Text>
       </Pressable>
@@ -211,15 +214,15 @@ export function PriceBookingSection({
 
       <View style={styles.trustBadges}>
         <View style={[styles.trustRow, isRTL && styles.trustRowRTL]}>
-          <MaterialCommunityIcons name="shield-check" size={18} color="#1e40af" />
+          <MaterialCommunityIcons name="shield-check" size={18} color={colors.primary} />
           <Text style={styles.trustText}>{t("room_detail.secure_booking")}</Text>
         </View>
         <View style={[styles.trustRow, isRTL && styles.trustRowRTL]}>
-          <MaterialCommunityIcons name="tag-outline" size={18} color="#1e40af" />
+          <MaterialCommunityIcons name="tag-outline" size={18} color={colors.primary} />
           <Text style={styles.trustText}>{t("room_detail.best_price")}</Text>
         </View>
         <View style={[styles.trustRow, isRTL && styles.trustRowRTL]}>
-          <MaterialCommunityIcons name="calendar-remove" size={18} color="#1e40af" />
+          <MaterialCommunityIcons name="calendar-remove" size={18} color={colors.primary} />
           <Text style={styles.trustText}>{t("room_detail.free_cancellation")}</Text>
         </View>
       </View>

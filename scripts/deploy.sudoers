@@ -1,0 +1,22 @@
+# Passwordless sudo for GitHub Actions deploy user (install as root).
+#   sudo cp scripts/deploy.sudoers /etc/sudoers.d/deploy
+#   sudo chmod 440 /etc/sudoers.d/deploy
+#   sudo visudo -c
+#
+# Test as deploy: sudo -n /usr/sbin/nginx -t
+
+Defaults:deploy !requiretty
+
+deploy ALL=(stayline) NOPASSWD: ALL
+deploy ALL=(postgres) NOPASSWD: /usr/bin/psql
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart stayline-gunicorn
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl daemon-reload
+deploy ALL=(root) NOPASSWD: /usr/bin/bash /var/www/stayline/skyline_booking/scripts/restart-gunicorn-vps.sh
+deploy ALL=(root) NOPASSWD: /usr/sbin/nginx -t
+deploy ALL=(root) NOPASSWD: /usr/sbin/nginx
+deploy ALL=(root) NOPASSWD: /usr/bin/rm
+deploy ALL=(root) NOPASSWD: /usr/bin/chown
+deploy ALL=(root) NOPASSWD: /usr/bin/chmod
+deploy ALL=(root) NOPASSWD: /usr/bin/journalctl
+deploy ALL=(root) NOPASSWD: /usr/bin/tail

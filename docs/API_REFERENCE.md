@@ -34,49 +34,66 @@ REST API endpoints. Base URL: **`/api`** (e.g. `http://localhost:8000/api`).
 
 ---
 
-## 3. Bookings — `/api/bookings/`
+## 3. Reservations (guest API) — `/api/reservations/`
+
+Mounted from `apps.bookings.urls`. Primary model is **Reservation** (legacy code name `Booking` in places).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/bookings/` | List current user's bookings |
-| POST | `/api/bookings/` | Create booking |
-| GET | `/api/bookings/<uuid>/` | Retrieve booking by UUID |
-| PATCH | `/api/bookings/<uuid>/` | Partial update |
-| POST | `/api/bookings/<uuid>/cancel/` | Cancel booking |
-| GET | `/api/bookings/holds/` | List current user's holds |
-| POST | `/api/bookings/holds/` | Create hold (Celery schedules expiry) |
-| GET/POST | `/api/bookings/holds/<id>/` | Retrieve / update / delete hold |
-| GET | `/api/bookings/reviews/` | List reviews (user's bookings) |
-| POST | `/api/bookings/reviews/` | Create review for completed booking |
-| GET/PUT/PATCH/DELETE | `/api/bookings/reviews/<id>/` | Retrieve / update / delete review |
+| POST | `/api/reservations/create/` | Create reservation (see view `create_reservation`) |
+| GET | `/api/reservations/` | List current user’s reservations (DRF router) |
+| POST | `/api/reservations/` | Create via viewset where supported |
+| GET/PATCH/PUT/DELETE | `/api/reservations/<pk>/` | Retrieve / update reservation by **integer** `pk` |
+| POST | `/api/reservations/<pk>/cancel/` | Cancel reservation |
+| GET | `/api/reservations/<pk>/invoice/` | Invoice summary |
+| GET/POST | `/api/reservations/holds/` | List / create holds |
+| GET/PUT/PATCH/DELETE | `/api/reservations/holds/<pk>/` | Hold detail |
+| GET/POST | `/api/reservations/reviews/` | List / create reviews |
+| GET/PUT/PATCH/DELETE | `/api/reservations/reviews/<pk>/` | Review detail |
 
 ---
 
-## 4. Door locks — `/api/locks/` or `/api/door-locks/`
-
-All use **room UUID** in path. Authenticated.
+## 3b. Booking.com integrations (service auth)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/locks/<uuid:room_id>/unlock/` | Unlock room |
-| POST | `/api/locks/<uuid:room_id>/lock/` | Lock room |
-| GET | `/api/locks/<uuid:room_id>/status/` | Lock status (battery, firmware, etc.) |
-| POST | `/api/locks/<uuid:room_id>/card/` | Register card (body: card_id, etc.) |
-| DELETE | `/api/locks/<uuid:room_id>/card/<card_id>/` | Delete card |
-| GET | `/api/locks/<uuid:room_id>/access-logs/` | Access logs for that lock |
+| POST | `/api/integrations/booking-com/ingest/` | Scraper JSON ingest (`Authorization: Bearer` = `BOOKING_COM_INGEST_SECRET`) |
+| GET | `/api/integrations/booking-com/report/` | Latest formatted scraper report JSON from disk (`BOOKING_COM_SCRAPER_REPORT_PATH`) |
 
 ---
 
-## 5. Payments — `/api/payments/`
+## 4. Door locks — `/api/locks/`
+
+Uses **lock** integer `pk` (`DoorLock.id`) in path. **List** is lock-admin only; unlock/status/etc. require `user_can_access_lock`. **CardLock** ingest: `POST /api/integrations/cardlock/events/`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/payments/` | List current user's payments (via their bookings) |
-| GET | `/api/payments/<uuid>/` | Retrieve payment by UUID |
-| POST | `/api/payments/create/` | Initiate payment (body: `booking_uuid`, optional `callback_url`, `payment_method`) |
-| POST | `/api/payments/<uuid>/verify/` | Verify payment with gateway |
-| POST | `/api/payments/<uuid>/refund/` | Refund (body: optional `amount`) |
-| POST | `/api/payments/webhook/` | **Gateway webhook** (AllowAny, CSRF exempt; body: e.g. `transaction_id`, `status`) |
+| POST | `/api/locks/<pk>/unlock/` | Unlock |
+| POST | `/api/locks/<pk>/lock/` | Lock |
+| GET | `/api/locks/<pk>/status/` | Lock status (battery, firmware, etc.) |
+| POST | `/api/locks/<pk>/card/` | Register card (lock admin) |
+| POST | `/api/locks/<pk>/card/remove/` | Deactivate card (body: `card_id`; lock admin) |
+| GET | `/api/locks/<pk>/access_logs/` | Access logs for that lock |
+| POST | `/api/locks/<pk>/generate-code/` | Temporary access code |
+
+---
+
+## 5. Payments & transactions — `/api/transactions/`
+
+Mounted from `apps.payments.urls` (not `/api/payments/`).
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/transactions/create/` | Record completed **ledger** payment (not gateway redirect) |
+| GET | `/api/transactions/payments/` | List gateway payments (current user) |
+| GET | `/api/transactions/payments/<uuid>/` | Payment detail (`Payment.uuid`) |
+| POST | `/api/transactions/payments/create/` | Initiate gateway payment (`reservation_id`, optional `callback_url`, `payment_method`) |
+| POST | `/api/transactions/payments/<uuid>/verify/` | Verify with gateway |
+| POST | `/api/transactions/payments/<uuid>/refund/` | Refund (optional `amount`) |
+| GET | `/api/transactions/logs/` | Transaction log list |
+| GET | `/api/transactions/types/` | Transaction types |
+| GET | `/api/transactions/sources/` | Transaction sources |
+| POST | `/api/transactions/webhook/` | **Gateway webhook** (AllowAny where configured) |
 
 ---
 
@@ -86,12 +103,12 @@ All use **room UUID** in path. Authenticated.
 |--------|----------|-------------|
 | GET | `/api/maintenance/` | List maintenance schedules |
 | POST | `/api/maintenance/` | Create schedule (scheduled_by set from request user) |
-| GET | `/api/maintenance/<uuid>/` | Retrieve by UUID |
-| PUT/PATCH | `/api/maintenance/<uuid>/` | Update schedule |
-| DELETE | `/api/maintenance/<uuid>/` | Delete schedule |
-| POST | `/api/maintenance/<uuid>/start/` | Set status to in_progress |
-| POST | `/api/maintenance/<uuid>/complete/` | Set status to completed |
-| POST | `/api/maintenance/<uuid>/cancel/` | Set status to cancelled |
+| GET | `/api/maintenance/<pk>/` | Retrieve by integer id |
+| PUT/PATCH | `/api/maintenance/<pk>/` | Update schedule |
+| DELETE | `/api/maintenance/<pk>/` | Delete schedule |
+| POST | `/api/maintenance/<pk>/start/` | Set status to in_progress |
+| POST | `/api/maintenance/<pk>/complete/` | Set status to completed |
+| POST | `/api/maintenance/<pk>/cancel/` | Set status to cancelled |
 
 ---
 
@@ -101,7 +118,16 @@ All use **room UUID** in path. Authenticated.
 
 ---
 
-## 8. Pagination and filtering
+## 9. Contact & FAQs
+
+| Prefix | Description |
+|--------|-------------|
+| `/api/contact/` | Public contact |
+| `/api/faqs/` | FAQs |
+
+---
+
+## 10. Pagination and filtering
 
 - **DRF:** PageNumberPagination (default page size 20); override in settings or per-viewset.
 - **Rooms:** django-filter for room list (e.g. `check_in_date`, `check_out_date`, status, room type); search and ordering via DRF.

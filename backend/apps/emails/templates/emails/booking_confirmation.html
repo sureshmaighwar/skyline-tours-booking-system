@@ -1,9 +1,9 @@
 {% extends "emails/base_email.html" %}
 {% block title %}Booking Confirmation - {{ booking_reference }}{% endblock %}
 {% block content %}
-<h1>Booking Confirmation</h1>
+<h1>Booking confirmation</h1>
 <p>Hi {{ user_name }},</p>
-<p>Your booking has been created. Please complete payment to confirm your reservation.</p>
+<p>Thanks for choosing {{ hotel_name }}. Your reservation is <strong>held</strong> — please complete payment to confirm it. You’ll receive a payment receipt as soon as the transaction succeeds.</p>
 <div class="highlight">
   <strong>Reference:</strong> {{ booking_reference }}
 </div>

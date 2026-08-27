@@ -13,6 +13,11 @@ urlpatterns = [
     path("profile/", views.MeView.as_view(), name="profile"),
     path("change-password/", views.ChangePasswordView.as_view(), name="change_password"),
     path("verify-email/", views.VerifyEmailView.as_view(), name="verify_email"),
+    path(
+        "resend-verification/",
+        views.ResendVerificationView.as_view(),
+        name="resend_verification",
+    ),
     path("forgot-password/", views.PasswordResetRequestView.as_view(), name="forgot_password"),
     path("password-reset/", views.PasswordResetRequestView.as_view(), name="password_reset"),
     path(

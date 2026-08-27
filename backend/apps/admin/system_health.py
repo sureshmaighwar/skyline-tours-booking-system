@@ -141,7 +141,11 @@ def _check_celery():
 
 
 def _email_payment_flags():
-    email_configured = bool(getattr(settings, "EMAIL_HOST", None))
+    email_configured = bool(
+        getattr(settings, "EMAIL_HOST", None)
+        or getattr(settings, "SENDGRID_API_KEY", None)
+        or getattr(settings, "GMAIL_OAUTH_REFRESH_TOKEN", None)
+    )
     payment_configured = bool(
         getattr(settings, "STRIPE_SECRET_KEY", None) or getattr(settings, "PAYMENT_GATEWAY_URL", None)
     )

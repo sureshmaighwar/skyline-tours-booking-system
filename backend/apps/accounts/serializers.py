@@ -11,12 +11,12 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import AuthProvider, UserRole, role_slug_from_db_type
+from .phone_normalizer import region_from_nationality, validate_phone_number
 from .validators import validate_password_strength
 
 User = get_user_model()
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-_MOBILE_RE = re.compile(r"^\+?[0-9]{10,15}$")
 _ALLOWED_LANGUAGES = frozenset({"en", "ar", "ur", "fr", "de"})
 
 
@@ -34,6 +34,7 @@ def user_auth_dict(user):
             user.user_type.type if user.user_type_id else None
         ),
         "auth_provider": ap,
+        "is_verified": bool(getattr(user, "is_verified", False)),
     }
 
 
@@ -149,6 +150,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     auth_provider = serializers.HiddenField(default=AuthProvider.EMAIL)
+    product_announcement_opt_in = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Opt in to rare product / maintenance emails (not booking confirmations).",
+    )
 
     class Meta:
         model = User
@@ -166,6 +172,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "username",
             "role",
             "auth_provider",
+            "product_announcement_opt_in",
         ]
         extra_kwargs = {
             "id": {"read_only": True},
@@ -215,15 +222,21 @@ class RegisterSerializer(serializers.ModelSerializer):
                 {"password_confirm": "Passwords do not match."}
             )
         mobile = (attrs.get("phone") or "").strip()
-        if mobile and not _MOBILE_RE.match(mobile):
-            raise serializers.ValidationError(
-                {
-                    "mobile": (
-                        "Invalid mobile number format. Use E.164-style "
-                        "(e.g. +201004911165)."
-                    )
-                }
-            )
+        if mobile:
+            reg = region_from_nationality((attrs.get("nationality") or "").strip())
+            ok, norm, err = validate_phone_number(mobile, reg)
+            if not ok:
+                raise serializers.ValidationError(
+                    {"mobile": (err or "Invalid mobile number. Use E.164 (e.g. +201004911165).")}
+                )
+            norm_val = (norm or "").strip()
+            attrs["phone"] = norm_val
+            if norm_val and User.objects.filter(phone=norm_val).exists():
+                raise serializers.ValidationError(
+                    {
+                        "mobile": "An account with this phone number already exists. Please sign in or use a different number."
+                    }
+                )
         attrs.pop("auth_provider", None)
         attrs.setdefault("role", UserRole.CUSTOMER)
         return attrs
@@ -234,6 +247,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         email = validated_data["email"]
         username = (validated_data.pop("username", None) or "").strip() or email
         validated_data.pop("auth_provider", None)
+        prod_ann = bool(validated_data.pop("product_announcement_opt_in", False))
         return User.objects.create_user(
             username=username,
             email=email,
@@ -245,6 +259,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             phone=(validated_data.get("phone") or "").strip(),
             nationality=validated_data.get("nationality") or None,
             preferred_language=validated_data.get("preferred_language", "en"),
+            product_announcement_opt_in=prod_ann,
         )
 
 
@@ -310,6 +325,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     )
     creationdate = serializers.DateTimeField(source="created_at", read_only=True)
     user_type = serializers.SerializerMethodField()
+    product_announcement_opt_in = serializers.BooleanField(required=False)
 
     class Meta:
         model = User
@@ -325,6 +341,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "user_type",
             "creationdate",
             "is_verified",
+            "product_announcement_opt_in",
         ]
         read_only_fields = ["id", "email", "creationdate", "is_verified", "user_type"]
         extra_kwargs = {
@@ -347,11 +364,22 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def validate_mobile(self, value):
         v = (value or "").strip()
-        if v and not _MOBILE_RE.match(v):
+        if not v:
+            return v
+        inst = getattr(self, "instance", None)
+        nat = None
+        init = getattr(self, "initial_data", None)
+        if isinstance(init, dict) and init.get("nationality") is not None:
+            nat = str(init.get("nationality") or "").strip()
+        if not nat and inst:
+            nat = getattr(inst, "nationality", None)
+        reg = region_from_nationality(nat)
+        ok, norm, err = validate_phone_number(v, reg)
+        if not ok:
             raise serializers.ValidationError(
-                "Invalid mobile number format. Use E.164-style (e.g. +201004911165)."
+                err or "Invalid mobile number. Use E.164 (e.g. +201004911165)."
             )
-        return v
+        return norm or v
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):

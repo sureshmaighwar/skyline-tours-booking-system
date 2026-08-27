@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS public.Users
     
     -- Check Constraints
     CONSTRAINT users_email_check CHECK (Email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'),
-    CONSTRAINT users_mobile_check CHECK (Mobile IS NULL OR Mobile ~ '^\+?[0-9]{10,15}$'),
+    CONSTRAINT users_mobile_check CHECK (Mobile IS NULL OR Mobile ~ '^\+[0-9]{10,15}$'),
     CONSTRAINT users_language_check CHECK (Preferred_Language IN ('en', 'ar', 'ur', 'fr', 'de'))
 );
 

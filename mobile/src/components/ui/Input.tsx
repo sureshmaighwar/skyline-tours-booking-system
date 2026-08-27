@@ -4,7 +4,7 @@
  */
 import React, { useState } from "react";
 
-import { View, TextInput, Text, Pressable, I18nManager, StyleSheet } from "react-native";
+import { View, TextInput, Text, Pressable, I18nManager, StyleSheet, Platform } from "react-native";
 
 import { cn } from "./Button";
 import { colors, radius, typography } from "./theme";
@@ -37,11 +37,13 @@ export interface InputProps extends Omit<React.ComponentProps<typeof TextInput>,
   rightIcon?: React.ReactNode;
   secureTextEntry?: boolean;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
-  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "decimal-pad" | "url";
+  keyboardType?: "default" | "email-address" | "numeric" | "phone-pad" | "decimal-pad" | "url" | "number-pad";
   accessibilityLabel?: string;
   accessibilityLabelPasswordVisible?: string;
   accessibilityLabelPasswordHidden?: string;
   className?: string;
+  /** Web: forwarded to the underlying &lt;input name&gt; (helps autofill map fields correctly). */
+  name?: string;
 }
 
 export function Input({
@@ -57,6 +59,7 @@ export function Input({
   accessibilityLabelPasswordVisible,
   accessibilityLabelPasswordHidden,
   className,
+  name,
   ...props
 }: InputProps) {
   const [secure, setSecure] = useState(!!secureTextEntry);
@@ -80,6 +83,7 @@ export function Input({
           accessibilityLabel={accessibilityLabel ?? label}
           accessibilityRole="none"
           accessibilityState={props.editable === false ? { disabled: true } : undefined}
+          {...(name != null ? ({ name } as object) : {})}
           {...props}
         />
         {secureTextEntry ? (
@@ -88,6 +92,7 @@ export function Input({
             hitSlop={8}
             className="p-1"
             accessibilityRole="button"
+            {...(Platform.OS === "web" ? ({ type: "button" } as Record<string, unknown>) : {})}
             accessibilityLabel={
               secure
                 ? (accessibilityLabelPasswordHidden ?? "Show password")

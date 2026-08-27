@@ -120,7 +120,7 @@ def send_checkout_thankyou():
 
 
 @shared_task(bind=True, max_retries=3)
-def send_password_reset(self, user_id, reset_link):
+def send_password_reset(self, user_id, reset_link, is_booking_com_import=False):
     """Trigger: password reset request."""
     from django.contrib.auth import get_user_model
     from apps.emails.services import send_password_reset as do_send
@@ -129,7 +129,7 @@ def send_password_reset(self, user_id, reset_link):
         user = User.objects.get(pk=user_id)
     except User.DoesNotExist:
         return
-    if do_send(user, reset_link):
+    if do_send(user, reset_link, is_booking_com_import=is_booking_com_import):
         return True
     raise self.retry(countdown=60)
 
@@ -146,3 +146,59 @@ def send_booking_cancellation(self, booking_id, refund_amount=None):
     if do_send(booking, refund_amount=refund_amount):
         return True
     raise self.retry(countdown=60)
+
+
+@shared_task(bind=True, max_retries=3)
+def send_booking_updated(self, booking_id, change_summary=""):
+    """Trigger: reservation changed (staff or API update)."""
+    from apps.bookings.models import Booking
+    from apps.emails.services import send_booking_updated_notification as do_send
+
+    try:
+        booking = Booking.objects.select_related("room", "room__room_type", "user").get(pk=booking_id)
+    except Booking.DoesNotExist:
+        return
+    if do_send(booking, change_summary=change_summary or ""):
+        return True
+    raise self.retry(countdown=60)
+
+
+@shared_task(bind=True, max_retries=3)
+def send_booking_confirmed(self, booking_id):
+    """Trigger: reservation marked confirmed (e.g. admin) without payment receipt in same step."""
+    from apps.bookings.models import Booking
+    from apps.emails.services import send_booking_confirmed_notification as do_send
+
+    try:
+        booking = Booking.objects.select_related("room", "room__room_type", "user").get(pk=booking_id)
+    except Booking.DoesNotExist:
+        return
+    if do_send(booking):
+        return True
+    raise self.retry(countdown=60)
+
+
+@shared_task(bind=True, max_retries=3)
+def send_internal_room_catalog(self, room_id, event="created", change_summary=""):
+    """Internal ops: new/updated room catalog entry."""
+    from django.conf import settings
+    from apps.rooms.models import Room
+    from apps.emails.services import send_internal_room_catalog_email as do_send
+
+    if not getattr(settings, "EMAIL_INTERNAL_ALERTS", None):
+        return
+    try:
+        room = Room.objects.select_related("room_type", "room_status", "building").get(pk=room_id)
+    except Room.DoesNotExist:
+        return
+    if do_send(room, event=event or "created", change_summary=change_summary or ""):
+        return True
+    return
+
+
+@shared_task
+def broadcast_product_announcement(subject: str, message: str, headline: str = ""):
+    """Super-admin: email all customers who opted in to product / maintenance announcements."""
+    from apps.emails.services import broadcast_product_announcement_emails as do_broadcast
+
+    return do_broadcast(subject, message, headline or "")

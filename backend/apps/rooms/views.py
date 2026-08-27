@@ -17,7 +17,8 @@ from django_filters.rest_framework import DjangoFilterBackend
 
 from apps.bookings.models import Reservation, Platform, RoomPlatform
 
-from .models import Room, RoomType, Amenity, RoomStatus, RoomImage
+from .availability_calendar import availability_calendar_days_for_range
+from .models import Room, RoomType, RoomStatus, RoomImage
 from .serializers import (
     RoomSerializer,
     RoomImageSerializer,
@@ -27,10 +28,10 @@ from .serializers import (
     RoomAvailabilityQuerySerializer,
     RoomAvailabilityUpdateSerializer,
     RoomTypeSerializer,
-    AmenitySerializer,
     RoomPublicReviewSerializer,
     PlatformSerializer,
     RoomPlatformSerializer,
+    room_platform_amenity_catalog,
 )
 from .filters import RoomFilter
 from apps.core.permissions import RoleBasedPermission
@@ -41,6 +42,8 @@ from apps.core.authentication import OptionalJWTAuthentication
 # Pagination for rooms: 12 per page
 ROOMS_PAGE_SIZE = 12
 ROOM_TYPES_AMENITIES_CACHE_TTL = 3600  # 1 hour
+FEATURED_ROOMS_CACHE_KEY = "rooms:featured:list:v1"
+FEATURED_ROOMS_CACHE_TTL = 120  # homepage; invalidated on room CUD
 
 
 def api_response(success=True, data=None, message=None, status_code=200):
@@ -237,6 +240,7 @@ class RoomViewSet(viewsets.ModelViewSet):
     ordering_fields = [
         "websites_price_per_night",
         "room_number",
+        "room_name",
         "floor_number",
         "capacity",
         "created_at",
@@ -264,11 +268,24 @@ class RoomViewSet(viewsets.ModelViewSet):
         return [AllowAny()]
 
     def get_queryset(self):
-        return (
-            Room.objects.select_related("room_type", "room_status", "building")
-            .prefetch_related("images", _room_platform_prefetch())
-            .all()
+        qs = Room.objects.select_related("room_type", "room_status", "building").prefetch_related(
+            "images", _room_platform_prefetch()
         )
+        if self.action in ("list", "retrieve"):
+            qs = qs.filter(is_available=True, room_type__isnull=False)
+        return qs
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        cache.delete(FEATURED_ROOMS_CACHE_KEY)
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        cache.delete(FEATURED_ROOMS_CACHE_KEY)
+
+    def perform_destroy(self, instance):
+        super().perform_destroy(instance)
+        cache.delete(FEATURED_ROOMS_CACHE_KEY)
 
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
@@ -396,31 +413,17 @@ class RoomViewSet(viewsets.ModelViewSet):
         else:
             check_in = data["check_in"]
             check_out = data["check_out"]
-        available = room.is_available_for(check_in, check_out)
-        if available:
-            from apps.bookings.models import BookingHold
+        span_days = (check_out - check_in).days
+        if span_days > 400:
+            return api_response(
+                success=False,
+                data=None,
+                message="Date range too large (max 400 nights).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
 
-            now = timezone.now()
-            try:
-                has_active_hold = BookingHold.objects.filter(
-                    room=room,
-                    is_active=True,
-                    expires_at__gt=now,
-                ).exists()
-                if has_active_hold:
-                    available = False
-            except Exception:
-                # Missing migration / table in some dev DBs — ignore holds check
-                pass
-        return api_response(
-            success=True,
-            data={
-                "available": available,
-                "check_in": str(check_in),
-                "check_out": str(check_out),
-            },
-            status_code=200,
-        )
+        days_out = availability_calendar_days_for_range(room, check_in, check_out)
+        return api_response(success=True, data=days_out, status_code=200)
 
     @action(detail=False, methods=["get"], url_path="availability-check")
     def availability_check(self, request):
@@ -463,7 +466,11 @@ class RoomViewSet(viewsets.ModelViewSet):
     def featured(self, request):
         """
         GET /api/rooms/featured/ - featured rooms for homepage (available, limited, ordered).
+        Cached briefly so a slow DB/serializer path does not stall every homepage load.
         """
+        cached = cache.get(FEATURED_ROOMS_CACHE_KEY)
+        if cached is not None:
+            return api_response(success=True, data=cached, status_code=200)
         qs = (
             self.get_queryset()
             .filter(is_available=True)
@@ -471,7 +478,9 @@ class RoomViewSet(viewsets.ModelViewSet):
             .order_by("websites_price_per_night", "floor_number", "room_number")[:12]
         )
         serializer = RoomListSerializer(qs, many=True)
-        return api_response(success=True, data=serializer.data, status_code=200)
+        data = serializer.data
+        cache.set(FEATURED_ROOMS_CACHE_KEY, data, FEATURED_ROOMS_CACHE_TTL)
+        return api_response(success=True, data=data, status_code=200)
 
 
 class RoomTypeViewSet(viewsets.ReadOnlyModelViewSet):
@@ -497,28 +506,29 @@ class RoomTypeViewSet(viewsets.ReadOnlyModelViewSet):
         return api_response(success=True, data=serializer.data, status_code=200)
 
 
-class AmenityViewSet(viewsets.ReadOnlyModelViewSet):
-    """Amenities are not in new_schema; endpoint returns empty until a table is added."""
+class AmenityViewSet(viewsets.ViewSet):
+    """Catalog aligned with `room_platforms` boolean columns (wifi, tv, …) — no legacy `amenity` table."""
 
     authentication_classes = [OptionalJWTAuthentication, SessionAuthentication]
     permission_classes = [AllowAny]
-    serializer_class = AmenitySerializer
-    queryset = Amenity.objects.none()
 
     def list(self, request, *args, **kwargs):
-        cache_key = "rooms:amenities:list"
+        cache_key = "rooms:amenities:list:v4"
         data = cache.get(cache_key)
         if data is None:
-            queryset = self.filter_queryset(self.get_queryset())
-            serializer = self.get_serializer(queryset, many=True)
-            data = serializer.data
+            data = room_platform_amenity_catalog()
             cache.set(cache_key, data, ROOM_TYPES_AMENITIES_CACHE_TTL)
         return api_response(success=True, data=data, status_code=200)
 
-    def retrieve(self, request, *args, **kwargs):
-        instance = self.get_object()
-        serializer = self.get_serializer(instance)
-        return api_response(success=True, data=serializer.data, status_code=200)
+    def retrieve(self, request, pk=None, *args, **kwargs):
+        try:
+            want = int(pk)
+        except (TypeError, ValueError):
+            raise NotFound()
+        for row in room_platform_amenity_catalog():
+            if row["id"] == want:
+                return api_response(success=True, data=row, status_code=200)
+        raise NotFound()
 
 
 class PlatformViewSet(viewsets.ReadOnlyModelViewSet):

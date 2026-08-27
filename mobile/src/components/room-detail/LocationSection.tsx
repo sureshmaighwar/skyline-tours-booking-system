@@ -17,6 +17,8 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
+import { colors } from "@/components/ui/theme";
+
 export interface LocationSectionProps {
   address?: string;
   /** e.g. [{ name: "Airport", distance: "15 km" }] */
@@ -79,7 +81,7 @@ export function LocationSection({
           accessibilityRole="button"
           accessibilityLabel="Open map"
         >
-          <MaterialCommunityIcons name="map-marker" size={48} color="#1e40af" />
+          <MaterialCommunityIcons name="map-marker" size={48} color={colors.primary} />
           <Text style={styles.mapText}>Tap to open in Maps</Text>
         </Pressable>
       )}
@@ -93,7 +95,7 @@ export function LocationSection({
             style={styles.copyBtn}
             accessibilityLabel="Copy address"
           >
-            <MaterialCommunityIcons name="content-copy" size={16} color="#1e40af" />
+            <MaterialCommunityIcons name="content-copy" size={16} color={colors.primary} />
           </Pressable>
         </View>
       )}
@@ -103,7 +105,7 @@ export function LocationSection({
         style={styles.mapsLink}
         accessibilityRole="link"
       >
-        <MaterialCommunityIcons name="map-search" size={20} color="#1e40af" style={styles.mapsLinkIcon} />
+        <MaterialCommunityIcons name="map-search" size={20} color={colors.primary} style={styles.mapsLinkIcon} />
         <Text style={styles.mapsLinkText}>Open in Google Maps</Text>
         <MaterialCommunityIcons name="open-in-new" size={18} color="#64748b" />
       </Pressable>
@@ -112,7 +114,7 @@ export function LocationSection({
       <View style={styles.nearbyList}>
         {nearby.map((item, i) => (
           <View key={i} style={[styles.nearbyRow, isRTL && styles.nearbyRowRTL]}>
-            <MaterialCommunityIcons name="chevron-right" size={18} color="#1e40af" style={isRTL ? { transform: [{ scaleX: -1 }] } : undefined} />
+            <MaterialCommunityIcons name="chevron-right" size={18} color={colors.primary} style={isRTL ? { transform: [{ scaleX: -1 }] } : undefined} />
             <Text style={styles.nearbyName}>{item.name}</Text>
             <Text style={styles.nearbyDist}>{item.distance}</Text>
           </View>
@@ -161,7 +163,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   mapText: { fontSize: 14, color: "#6b7280", marginTop: 8 },
-  mapBtn: { marginTop: 12, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: "#1e40af", borderRadius: 8 },
+  mapBtn: { marginTop: 12, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: colors.primary, borderRadius: 8 },
   mapBtnText: { color: "#fff", fontWeight: "600", fontSize: 14 },
   addressRow: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
   addressRowRTL: { flexDirection: "row-reverse" },

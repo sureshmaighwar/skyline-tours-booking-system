@@ -88,7 +88,8 @@ Room-Booking/
   - `metrics/` — Metrics (e.g. Prometheus)
   - `api/auth/` — accounts
   - `accounts/` — django-allauth (web OAuth)
-  - `api/rooms/`, `api/bookings/`, `api/locks/`, `api/door-locks/`, `api/payments/`, `api/maintenance/`, `api/admin/`, `api/contact/`, `api/faqs/`
+  - `api/integrations/booking-com/ingest/`, `api/integrations/booking-com/report/`, `api/integrations/cardlock/`
+  - `api/rooms/`, `api/reservations/`, `api/locks/`, `api/transactions/`, `api/maintenance/`, `api/admin/`, `api/contact/`, `api/faqs/`
 - **asgi.py** — ASGI app (Channels routing for WebSockets).
 - **celery.py** — Celery app (broker from `CELERY_BROKER_URL`).
 - **routing.py** — WebSocket URL patterns (e.g. room availability, notifications).
@@ -110,21 +111,21 @@ Room-Booking/
 
 - **Models:** `Booking` (user, room, dates, total_price, status, payment_status, guest_count, reference), `BookingHold`, `Review`.
 - **Views:** BookingViewSet (CRUD, cancel, invoice), BookingHoldViewSet, ReviewViewSet.
-- **URLs:** `/api/bookings/`, `<uuid>/`, `<uuid>/cancel/`, `<uuid>/invoice/`, `holds/`, `reviews/`.
+- **URLs:** `/api/reservations/` (list/create), `create/`, `<int:pk>/`, `<int:pk>/cancel/`, `<int:pk>/invoice/`, `holds/`, `reviews/` (see [API_REFERENCE](API_REFERENCE.md)).
 - **Tasks:** release_expired_holds, send_booking_reminder_emails.
 
 ### 3.5 Door locks app
 
 - **Models:** `DoorLock` (room, lock_id, status, battery, etc.), `AccessLog`.
 - **Views:** DoorLockViewSet (read-only), unlock/lock/status/card/access-logs/generate-code actions.
-- **URLs:** `/api/locks/`, `/api/door-locks/` (same), `<room_id>/unlock/`, `lock/`, `status/`, `card/`, `access-logs/`, `generate-code/`.
+- **URLs:** `/api/locks/` (list admin-only; detail/actions use **lock** `pk`), `<pk>/unlock/`, `<pk>/lock/`, `<pk>/status/`, `<pk>/access_logs/`, `<pk>/card/`, `<pk>/card/remove/`, `<pk>/generate-code/`.
 - **Security:** Card IDs and codes encrypted (AES-256-GCM) via `door_locks.encryption`.
 
 ### 3.6 Payments app
 
 - **Models:** `Payment` (booking, amount, status, gateway_ref, etc.).
 - **Views:** PaymentViewSet (list, retrieve), create_payment, verify, refund; PaymentWebhookView (POST, CSRF exempt).
-- **URLs:** `/api/payments/`, `create/`, `<uuid>/verify/`, `<uuid>/refund/`, `webhook/`.
+- **URLs:** `/api/transactions/create/` (ledger payment), `/api/transactions/payments/`, `payments/<uuid>/`, `payments/create/`, `payments/<uuid>/verify/`, `payments/<uuid>/refund/`, `logs/`, `types/`, `sources/`, `webhook/`.
 - **Tasks:** handle_payment_timeout, send_payment_reminder_emails; refund via `payment_service.process_refund`.
 
 ### 3.7 Maintenance app
@@ -180,9 +181,9 @@ Base URL: `http://localhost:8000/api` (or your backend URL).
 |------|-----------|---------------|-----|
 | **Auth** | `/api/auth/` | register, login, token/refresh, me, verify-email, forgot-password, reset-password/confirm | [API_REFERENCE](API_REFERENCE.md) |
 | **Rooms** | `/api/rooms/` | list, availability-check, \<uuid\>, types, amenities | [API_REFERENCE](API_REFERENCE.md) |
-| **Bookings** | `/api/bookings/` | list, create, \<uuid\>, cancel, holds, reviews, invoice | [API_REFERENCE](API_REFERENCE.md) |
-| **Locks** | `/api/locks/` | \<room_id\>/unlock, lock, status, card, access-logs, generate-code | [API_REFERENCE](API_REFERENCE.md) |
-| **Payments** | `/api/payments/` | list, create, \<uuid\>/verify, refund, webhook | [API_REFERENCE](API_REFERENCE.md) |
+| **Reservations** | `/api/reservations/` | list, create, \<pk\>, cancel, holds, reviews, invoice | [API_REFERENCE](API_REFERENCE.md) |
+| **Locks** | `/api/locks/` | \<pk\>/unlock, lock, status, card, card/remove, access_logs, generate-code | [API_REFERENCE](API_REFERENCE.md) |
+| **Payments / transactions** | `/api/transactions/` | ledger `create/`, payments CRUD/actions, logs/types/sources, webhook | [API_REFERENCE](API_REFERENCE.md) |
 | **Maintenance** | `/api/maintenance/` | CRUD, start, complete, cancel | [API_REFERENCE](API_REFERENCE.md) |
 | **Admin** | `/api/admin/` | stats, bookings, rooms, customers, employees, reports, system-health, settings | [ADMIN_GUIDE](ADMIN_GUIDE.md) |
 | **Contact** | `/api/contact/`, `/api/faqs/` | POST contact, GET FAQs | — |
@@ -215,7 +216,7 @@ For full schema and setup, see [DATABASE_SETUP](DATABASE_SETUP.md).
 - **UI:** NativeWind (Tailwind), React Native Paper, custom components in `src/components/ui/`.
 - **State:** Zustand (auth, booking, rooms, payment, language, wishlist, etc.).
 - **API:** Axios in `src/services/api.ts` (base URL, JWT from auth store).
-- **i18n:** react-i18next; locales en, ar, ur; RTL for Arabic; persistence via AsyncStorage.
+- **i18n:** react-i18next; 12 locales (en + de, fr, es, ko, ja, zh-Hans, da, el, tr, it, ru); LTR only; persistence via AsyncStorage. See `docs/MULTILINGUAL_SETUP.md`.
 
 ### 7.2 App structure (Expo Router)
 

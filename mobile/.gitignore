@@ -7,6 +7,7 @@ dist/
 web-build/
 
 # Build artifacts
+.cache/
 *.jks
 *.p8
 *.p12
@@ -33,4 +34,5 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 
-.env.local
+# Machine translation cache (npm run i18n:fill-locales)
+scripts/.translation-cache/
