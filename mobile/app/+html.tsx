@@ -11,6 +11,8 @@
 import { ScrollViewStyleReset } from "expo-router/html";
 
 const reactDevtoolsExtensionOptIn = process.env.EXPO_PUBLIC_REACT_DEVTOOLS === "1";
+const cloudbedsImmersiveExperienceScript =
+  "https://static1.cloudbeds.com/booking-engine/latest/static/js/immersive-experience/cb-immersive-experience.js";
 
 /** Runs synchronously in <head> before the Metro bundle — must not depend on React. */
 const reactDevtoolsHookIsolationSnippet = reactDevtoolsExtensionOptIn
@@ -95,6 +97,11 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
          */}
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: fallbackCss }} />
+        <script
+          type="text/javascript"
+          data-cookieconsent="ignore"
+          src={cloudbedsImmersiveExperienceScript}
+        />
         <script src="https://cdn.tailwindcss.com" />
         <script
           dangerouslySetInnerHTML={{

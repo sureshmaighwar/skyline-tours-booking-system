@@ -5,67 +5,55 @@ import {
   StyleSheet,
   Text,
   ActivityIndicator,
+  Pressable,
+  Linking,
 } from "react-native";
 
-const CLOUDBEDS_SCRIPT =
-  "https://static1.cloudbeds.com/booking-engine/latest/static/js/immersive-experience/cb-immersive-experience.js";
-
 const PROPERTY_CODE = "W4oos4";
+const CLOUDBEDS_RESERVATION_URL = `https://us2.cloudbeds.com/reservation/${PROPERTY_CODE}`;
+const fullViewportHeight = Platform.OS === "web" ? ("100vh" as any) : "100%";
 
 export default function ExploreScreen() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    // Cloudbeds Immersive Experience only works in the browser
     if (Platform.OS !== "web") {
       return;
     }
 
-    const scriptId = "cloudbeds-immersive-experience";
-
-    const existingScript = document.getElementById(
-      scriptId
-    ) as HTMLScriptElement | null;
-
-    const checkLoaded = () => {
-      if (customElements.get("cb-immersive-experience")) {
-        setLoaded(true);
-      }
-    };
-
-    if (existingScript) {
-      checkLoaded();
-
-      if (!customElements.get("cb-immersive-experience")) {
-        existingScript.addEventListener("load", checkLoaded);
-        existingScript.addEventListener("error", () => setError(true));
-      }
-
+    if (customElements.get("cb-immersive-experience")) {
+      setLoaded(true);
       return;
     }
 
-    const script = document.createElement("script");
+    let cancelled = false;
+    const timeout = window.setTimeout(() => {
+      if (!cancelled) setError(true);
+    }, 12000);
 
-    script.id = scriptId;
-    script.src = CLOUDBEDS_SCRIPT;
-    script.async = true;
+    customElements
+      .whenDefined("cb-immersive-experience")
+      .then(() => {
+        if (cancelled) return;
+        window.clearTimeout(timeout);
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
 
-    script.onload = () => {
-      checkLoaded();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
     };
-
-    script.onerror = () => {
-      setError(true);
-    };
-
-    document.head.appendChild(script);
   }, []);
 
   if (Platform.OS !== "web") {
     return (
       <View style={styles.center}>
-        <Text>Online booking is available at staylinebooking.com</Text>
+        <Text style={styles.messageText}>Online booking is available through Cloudbeds.</Text>
+        <BookingLink />
       </View>
     );
   }
@@ -84,6 +72,7 @@ export default function ExploreScreen() {
           <Text style={styles.errorText}>
             Unable to load the booking system.
           </Text>
+          <BookingLink />
         </View>
       )}
 
@@ -101,16 +90,30 @@ export default function ExploreScreen() {
   );
 }
 
+function BookingLink() {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => {
+        void Linking.openURL(CLOUDBEDS_RESERVATION_URL);
+      }}
+      style={styles.linkButton}
+    >
+      <Text style={styles.linkButtonText}>Open booking page</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   page: {
     flex: 1,
     width: "100%",
-    minHeight: "100vh",
+    minHeight: fullViewportHeight,
     backgroundColor: "#ffffff",
   },
   center: {
     flex: 1,
-    minHeight: "100vh",
+    minHeight: fullViewportHeight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -118,8 +121,26 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 16,
   },
+  messageText: {
+    fontSize: 16,
+    color: "#111827",
+    textAlign: "center",
+  },
   errorText: {
     fontSize: 16,
     color: "#b91c1c",
+    textAlign: "center",
+  },
+  linkButton: {
+    marginTop: 16,
+    borderRadius: 8,
+    backgroundColor: "#1e40af",
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  linkButtonText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "700",
   },
 });
